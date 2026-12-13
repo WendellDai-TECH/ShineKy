@@ -2557,12 +2557,6 @@ onUnmounted(() => {
               备份与恢复仅操作启动记录与设置项，不会移动或删除本机原文件。
             </p></template
           >
-          <template v-else
-            ><h2>{{ settingsPages[settingsTab] }}</h2>
-            <p class="note">
-              此页已在功能规划中，相关系统功能将在完成权限与安全验证后逐步接入；不会显示不可用的伪操作。
-            </p></template
-          >
         </section>
       </div>
       <footer>
