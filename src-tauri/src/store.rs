@@ -1,0 +1,461 @@
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::PathBuf,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Item {
+    pub id: i64,
+    pub name: String,
+    pub target: String,
+    pub category: String,
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    pub created_at: i64,
+    pub last_launched: Option<i64>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BackupPayload {
+    pub version: u32,
+    pub exported_at: i64,
+    pub items: Vec<Item>,
+    pub settings: std::collections::HashMap<String, String>,
+}
+#[derive(Debug, Serialize)]
+pub struct BackupRestoreSummary {
+    pub restored_items: usize,
+    pub skipped_items: usize,
+    pub restored_settings: usize,
+    pub safety_backup_path: String,
+}
+pub struct Store {
+    conn: Mutex<Connection>,
+}
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+fn infer(target: &str) -> String {
+    if target.starts_with("http://") || target.starts_with("https://") {
+        "网址".into()
+    } else if std::path::Path::new(target).is_dir() {
+        "文件夹".into()
+    } else {
+        "文件".into()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn migrates_legacy_item_table_without_data_loss() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("legacy.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE item(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,target TEXT NOT NULL,kind TEXT NOT NULL,created_at INTEGER NOT NULL); INSERT INTO item(name,target,kind,created_at) VALUES('旧项目','C:/legacy.exe','文件',1);").unwrap();
+        }
+        let s = Store::at(path).unwrap();
+        let old = s.list().unwrap();
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].name, "旧项目");
+        assert_eq!(old[0].category, "常用收藏");
+        assert_eq!(old[0].last_launched, None);
+    }
+    #[test]
+    fn roundtrip_and_reopen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("test.db");
+        let s = Store::at(path.clone()).unwrap();
+        let item = s
+            .add("测试", "https://example.org", "网址", "常用收藏")
+            .unwrap();
+        assert!(s.add("重复", &item.target, "网址", "开发工具").is_err());
+        s.setting("theme", "dark").unwrap();
+        drop(s);
+        let s = Store::at(path).unwrap();
+        assert_eq!(s.list().unwrap()[0].name, "测试");
+        assert_eq!(s.list().unwrap()[0].category, "常用收藏");
+        assert_eq!(s.settings().unwrap()["theme"], "dark");
+        s.remove(item.id).unwrap();
+        assert!(s.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn removing_local_entries_preserves_original_file_and_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let database = tmp.path().join("removal.db");
+        let file = tmp.path().join("keep.txt");
+        let folder = tmp.path().join("keep-folder");
+        std::fs::write(&file, b"original file contents").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+
+        let store = Store::at(database).unwrap();
+        let file_entry = store
+            .add("文件验收", file.to_str().unwrap(), "文件", "常用收藏")
+            .unwrap();
+        let folder_entry = store
+            .add("目录验收", folder.to_str().unwrap(), "文件夹", "常用收藏")
+            .unwrap();
+
+        store.remove(file_entry.id).unwrap();
+        store.remove(folder_entry.id).unwrap();
+
+        assert!(store.by_id(file_entry.id).unwrap().is_none());
+        assert!(store.by_id(folder_entry.id).unwrap().is_none());
+        assert_eq!(std::fs::read(&file).unwrap(), b"original file contents");
+        assert!(folder.is_dir());
+        assert!(store.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn updates_item_name_category_and_target_without_losing_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let database = tmp.path().join("update.db");
+        let store = Store::at(database).unwrap();
+        let item = store
+            .add("原名称", "https://example.org", "网址", "常用收藏")
+            .unwrap();
+        let updated = store
+            .update(item.id, "新名称", "https://example.com", "网址", "开发工具")
+            .unwrap();
+        assert_eq!(updated.id, item.id);
+        assert_eq!(updated.name, "新名称");
+        assert_eq!(updated.target, "https://example.com");
+        assert_eq!(updated.category, "开发工具");
+    }
+
+    #[test]
+    fn renames_categories_and_exports_restores_backup_safely() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src_db = tmp.path().join("src.db");
+        let dst_db = tmp.path().join("dst.db");
+
+        let src = Store::at(src_db).unwrap();
+        src.add("文档", "https://example.org", "网址", "旧分类")
+            .unwrap();
+        src.setting("skin", "鸢尾紫").unwrap();
+        let moved = src.rename_category("旧分类", "新分类").unwrap();
+        assert_eq!(moved, 1);
+        assert_eq!(src.list().unwrap()[0].category, "新分类");
+
+        let json = src.export_backup_json().unwrap();
+        let dst = Store::at(dst_db).unwrap();
+        dst.add("已有项", "https://example.com", "网址", "常用收藏")
+            .unwrap();
+        let summary = dst
+            .import_backup_json(&json, "safety.json".to_string())
+            .unwrap();
+        assert_eq!(summary.restored_items, 1);
+        assert_eq!(summary.skipped_items, 0);
+        assert_eq!(dst.list().unwrap().len(), 2);
+        assert_eq!(dst.settings().unwrap()["skin"], "鸢尾紫");
+    }
+}
+impl Store {
+    pub fn data_dir() -> Result<PathBuf, String> {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+            .ok_or("找不到 Windows 本地应用数据目录")?
+            .join("ShineKy");
+        std::fs::create_dir_all(&base).map_err(|e| format!("无法创建数据目录：{e}"))?;
+        Ok(base)
+    }
+    pub fn open() -> Result<Self, String> {
+        Self::at(Self::data_dir()?.join("shineky.db"))
+    }
+    pub fn at(path: PathBuf) -> Result<Self, String> {
+        let conn = Connection::open(path).map_err(|e| format!("打开本地数据库失败：{e}"))?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(|e| e.to_string())?;
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS item(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL CHECK(length(name)>0 AND length(name)<=180),target TEXT NOT NULL CHECK(length(target)>0 AND length(target)<=4096),kind TEXT NOT NULL,category TEXT NOT NULL DEFAULT '常用收藏',created_at INTEGER NOT NULL,last_launched INTEGER);CREATE UNIQUE INDEX IF NOT EXISTS item_target_unique ON item(target COLLATE NOCASE);CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").map_err(|e|format!("初始化数据库失败：{e}"))?;
+        let has_column = |column: &str| -> Result<bool, String> {
+            let mut stmt = conn
+                .prepare("PRAGMA table_info(item)")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| e.to_string())?;
+            let names = rows
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            Ok(names.iter().any(|name| name == column))
+        };
+        if !has_column("category")? {
+            conn.execute(
+                "ALTER TABLE item ADD COLUMN category TEXT NOT NULL DEFAULT '常用收藏'",
+                [],
+            )
+            .map_err(|e| format!("升级本地数据失败：{e}"))?;
+        }
+        if !has_column("last_launched")? {
+            conn.execute("ALTER TABLE item ADD COLUMN last_launched INTEGER", [])
+                .map_err(|e| format!("升级本地数据失败：{e}"))?;
+        }
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, String> {
+        self.conn
+            .lock()
+            .map_err(|_| "本地数据库正忙，请稍后重试".into())
+    }
+    fn decode(r: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
+        Ok(Item {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            target: r.get(2)?,
+            category: r.get(3)?,
+            kind: r.get(4)?,
+            icon: None,
+            created_at: r.get(5)?,
+            last_launched: r.get(6)?,
+        })
+    }
+    pub fn list(&self) -> Result<Vec<Item>, String> {
+        let c = self.lock()?;
+        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched FROM item ORDER BY created_at DESC,id DESC").map_err(|e|e.to_string())?;
+        let result = q
+            .query_map([], Self::decode)
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string());
+        result
+    }
+    pub fn add(
+        &self,
+        name: &str,
+        target: &str,
+        kind: &str,
+        category: &str,
+    ) -> Result<Item, String> {
+        self.add_with_resolved_target(name, target, target, kind, category)
+    }
+    pub fn add_with_resolved_target(
+        &self,
+        name: &str,
+        target: &str,
+        resolved_target: &str,
+        kind: &str,
+        category: &str,
+    ) -> Result<Item, String> {
+        let c = self.lock()?;
+        if name.trim().is_empty()
+            || name.chars().count() > 180
+            || target.trim().is_empty()
+            || target.len() > 4096
+        {
+            return Err("项目名称或路径不合法".into());
+        }
+        if !["文件", "文件夹", "网址"].contains(&kind) {
+            return Err("项目类型无效".into());
+        }
+        let inferred = infer(resolved_target);
+        if kind != inferred {
+            return Err("项目类型和目标不一致；请重新选择文件、文件夹或网址".into());
+        }
+        c.execute(
+            "INSERT INTO item(name,target,category,kind,created_at) VALUES(?1,?2,?3,?4,?5)",
+            params![name, target, category, kind, now()],
+        )
+        .map_err(|e| {
+            if e.to_string().contains("UNIQUE") {
+                "该路径已经添加，请勿重复".into()
+            } else {
+                format!("添加失败：{e}")
+            }
+        })?;
+        let id = c.last_insert_rowid();
+        Self::get(&c, id)?.ok_or_else(|| "项目已保存，但读取失败".into())
+    }
+    pub fn update(
+        &self,
+        id: i64,
+        name: &str,
+        target: &str,
+        kind: &str,
+        category: &str,
+    ) -> Result<Item, String> {
+        self.update_with_resolved_target(id, name, target, target, kind, category)
+    }
+    pub fn update_with_resolved_target(
+        &self,
+        id: i64,
+        name: &str,
+        target: &str,
+        resolved_target: &str,
+        kind: &str,
+        category: &str,
+    ) -> Result<Item, String> {
+        let c = self.lock()?;
+        if name.trim().is_empty()
+            || name.chars().count() > 180
+            || target.trim().is_empty()
+            || target.len() > 4096
+        {
+            return Err("项目名称或路径不合法".into());
+        }
+        if !["文件", "文件夹", "网址"].contains(&kind) {
+            return Err("项目类型无效".into());
+        }
+        let inferred = infer(resolved_target);
+        if kind != inferred {
+            return Err("项目类型和目标不一致；请重新选择文件、文件夹或网址".into());
+        }
+        let changed = c
+            .execute(
+                "UPDATE item SET name=?1, target=?2, kind=?3, category=?4 WHERE id=?5",
+                params![name, target, kind, category, id],
+            )
+            .map_err(|e| {
+                if e.to_string().contains("UNIQUE") {
+                    "该路径已经添加，请勿重复".into()
+                } else {
+                    format!("更新失败：{e}")
+                }
+            })?;
+        if changed == 0 {
+            return Err("项目已不存在，请刷新列表".into());
+        }
+        Self::get(&c, id)?.ok_or_else(|| "项目已更新，但读取失败".into())
+    }
+    pub fn by_id(&self, id: i64) -> Result<Option<Item>, String> {
+        Self::get(&*self.lock()?, id)
+    }
+    fn get(c: &Connection, id: i64) -> Result<Option<Item>, String> {
+        c.query_row(
+            "SELECT id,name,target,category,kind,created_at,last_launched FROM item WHERE id=?1",
+            [id],
+            Self::decode,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+    pub fn remove(&self, id: i64) -> Result<(), String> {
+        let n = self
+            .lock()?
+            .execute("DELETE FROM item WHERE id=?1", [id])
+            .map_err(|e| format!("移除失败：{e}"))?;
+        if n == 0 {
+            return Err("项目已不存在，请刷新列表".into());
+        }
+        Ok(())
+    }
+    pub fn launched(&self, id: i64) -> Result<(), String> {
+        self.lock()?
+            .execute(
+                "UPDATE item SET last_launched=?1 WHERE id=?2",
+                params![now(), id],
+            )
+            .map_err(|e| format!("项目已启动，但无法记录启动时间：{e}"))?;
+        Ok(())
+    }
+    pub fn settings(&self) -> Result<std::collections::HashMap<String, String>, String> {
+        let c = self.lock()?;
+        let mut q = c
+            .prepare("SELECT key,value FROM settings")
+            .map_err(|e| e.to_string())?;
+        let result = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string());
+        result
+    }
+    pub fn setting(&self, key: &str, value: &str) -> Result<(), String> {
+        if key.is_empty() || key.len() > 80 || value.len() > 8192 {
+            return Err("设置内容超出允许范围".into());
+        }
+        self.lock()?.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![key,value]).map_err(|e|format!("保存设置失败：{e}"))?;
+        Ok(())
+    }
+    pub fn rename_category(&self, old_name: &str, new_name: &str) -> Result<usize, String> {
+        let old_trimmed = old_name.trim();
+        let new_trimmed = new_name.trim();
+        if old_trimmed.is_empty() || new_trimmed.is_empty() || new_trimmed.chars().count() > 40 {
+            return Err("分类名称不能为空，且需少于 40 字".into());
+        }
+        self.lock()?
+            .execute(
+                "UPDATE item SET category=?1 WHERE category=?2",
+                params![new_trimmed, old_trimmed],
+            )
+            .map_err(|e| format!("更新分类失败：{e}"))
+    }
+    pub fn export_backup_json(&self) -> Result<String, String> {
+        let payload = BackupPayload {
+            version: 1,
+            exported_at: now(),
+            items: self.list()?,
+            settings: self.settings()?,
+        };
+        serde_json::to_string_pretty(&payload).map_err(|e| format!("序列化备份失败：{e}"))
+    }
+    pub fn import_backup_json(
+        &self,
+        raw: &str,
+        safety_backup_path: String,
+    ) -> Result<BackupRestoreSummary, String> {
+        let payload: BackupPayload =
+            serde_json::from_str(raw).map_err(|e| format!("备份文件格式无效：{e}"))?;
+        let c = self.lock()?;
+        let mut restored_items = 0usize;
+        let mut skipped_items = 0usize;
+        for item in payload.items {
+            let name = item.name.trim();
+            let target = item.target.trim();
+            let category = item.category.trim();
+            if name.is_empty()
+                || name.chars().count() > 180
+                || target.is_empty()
+                || target.len() > 4096
+                || !["文件", "文件夹", "网址"].contains(&item.kind.as_str())
+                || category.is_empty()
+                || category.chars().count() > 40
+            {
+                skipped_items += 1;
+                continue;
+            }
+            match c.execute(
+                "INSERT INTO item(name,target,category,kind,created_at,last_launched) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![
+                    name,
+                    target,
+                    category,
+                    item.kind,
+                    if item.created_at > 0 { item.created_at } else { now() },
+                    item.last_launched
+                ],
+            ) {
+                Ok(_) => restored_items += 1,
+                Err(_) => skipped_items += 1,
+            }
+        }
+        let mut restored_settings = 0usize;
+        for (key, value) in payload.settings {
+            if !key.is_empty() && key.len() <= 80 && value.len() <= 8192 {
+                if c.execute(
+                    "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    params![key, value],
+                )
+                .is_ok()
+                {
+                    restored_settings += 1;
+                }
+            }
+        }
+        Ok(BackupRestoreSummary {
+            restored_items,
+            skipped_items,
+            restored_settings,
+            safety_backup_path,
+        })
+    }
+}

@@ -1,0 +1,3 @@
+import {defineConfig} from 'vite'
+import vue from '@vitejs/plugin-vue'
+export default defineConfig({plugins:[vue()],server:{watch:{ignored:['**/src-tauri/**','**/docs/_rea_work/**']}}})

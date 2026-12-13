@@ -1,0 +1,1585 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod icon;
+mod store;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    OnceLock,
+};
+use tauri::{Emitter, Manager};
+
+#[cfg(windows)]
+static SHORTCUT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+#[cfg(windows)]
+static PRESSED_SHORTCUT_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static PRESSED_SHORTCUT_EVENT: std::sync::atomic::AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static SHORTCUT_RECORDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static QUICK_SEARCH_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static SHORTCUT_BINDINGS: OnceLock<std::sync::RwLock<ShortcutBindings>> = OnceLock::new();
+#[cfg(windows)]
+static DOUBLE_CTRL_ENABLED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static DOUBLE_ALT_ENABLED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static CTRL_TAP_PENDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static ALT_TAP_PENDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static LAST_CTRL_TAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(windows)]
+static LAST_ALT_TAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(windows)]
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+#[cfg(windows)]
+fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
+    const VK_LCONTROL: u32 = 0xA2;
+    const VK_RCONTROL: u32 = 0xA3;
+    const VK_CONTROL: u32 = 0x11;
+    const VK_LMENU: u32 = 0xA4;
+    const VK_RMENU: u32 = 0xA5;
+    const VK_MENU: u32 = 0x12;
+    const DOUBLE_TAP_WINDOW_MS: u64 = 380;
+
+    let is_ctrl = matches!(vk, VK_LCONTROL | VK_RCONTROL | VK_CONTROL);
+    let is_alt = matches!(vk, VK_LMENU | VK_RMENU | VK_MENU);
+
+    if is_key_down {
+        if is_ctrl {
+            if DOUBLE_CTRL_ENABLED.load(Ordering::Acquire) {
+                CTRL_TAP_PENDING.store(true, Ordering::Release);
+            }
+            ALT_TAP_PENDING.store(false, Ordering::Release);
+        } else if is_alt {
+            if DOUBLE_ALT_ENABLED.load(Ordering::Acquire) {
+                ALT_TAP_PENDING.store(true, Ordering::Release);
+            }
+            CTRL_TAP_PENDING.store(false, Ordering::Release);
+        } else {
+            CTRL_TAP_PENDING.store(false, Ordering::Release);
+            ALT_TAP_PENDING.store(false, Ordering::Release);
+        }
+    } else if is_key_up {
+        if is_ctrl && DOUBLE_CTRL_ENABLED.load(Ordering::Acquire) {
+            if CTRL_TAP_PENDING.swap(false, Ordering::AcqRel) {
+                let now = now_millis();
+                let prev = LAST_CTRL_TAP_MS.swap(now, Ordering::AcqRel);
+                if prev > 0 && now.saturating_sub(prev) <= DOUBLE_TAP_WINDOW_MS {
+                    LAST_CTRL_TAP_MS.store(0, Ordering::Release);
+                    if let Some(app) = SHORTCUT_APP.get() {
+                        let _ = toggle_between_main_and_quick(app);
+                    }
+                }
+            }
+        } else if is_alt && DOUBLE_ALT_ENABLED.load(Ordering::Acquire) {
+            if ALT_TAP_PENDING.swap(false, Ordering::AcqRel) {
+                let now = now_millis();
+                let prev = LAST_ALT_TAP_MS.swap(now, Ordering::AcqRel);
+                if prev > 0 && now.saturating_sub(prev) <= DOUBLE_TAP_WINDOW_MS {
+                    LAST_ALT_TAP_MS.store(0, Ordering::Release);
+                    if let Some(app) = SHORTCUT_APP.get() {
+                        let _ = toggle_between_main_and_quick(app);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn set_shortcut_recording(recording: bool) {
+    SHORTCUT_RECORDING.store(recording, Ordering::Release);
+    if !recording {
+        PRESSED_SHORTCUT_KEY.store(0, Ordering::Release);
+        PRESSED_SHORTCUT_EVENT.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn set_quick_search_active(active: bool) {
+    QUICK_SEARCH_ACTIVE.store(active, Ordering::Release);
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn update_shortcut_bindings(shortcuts: String) -> Result<(), String> {
+    let bindings: ShortcutBindings =
+        serde_json::from_str(&shortcuts).map_err(|error| format!("快捷键配置无效：{error}"))?;
+    if let Some(current) = SHORTCUT_BINDINGS.get() {
+        *current
+            .write()
+            .map_err(|_| "快捷键配置暂时不可用".to_string())? = bindings;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+fn set_shortcut_recording(_recording: bool) {}
+#[cfg(not(windows))]
+#[tauri::command]
+fn set_quick_search_active(_active: bool) {}
+#[cfg(not(windows))]
+#[tauri::command]
+fn update_shortcut_bindings(_shortcuts: String) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(windows)]
+struct ShortcutHook(usize);
+
+#[cfg(windows)]
+impl ShortcutHook {
+    fn install(app: &tauri::AppHandle) -> Result<Self, String> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_KEYBOARD_LL};
+
+        SHORTCUT_APP
+            .set(app.clone())
+            .map_err(|_| "全局快捷键已经初始化".to_string())?;
+        let hook = unsafe {
+            SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), std::ptr::null_mut(), 0)
+        };
+        if hook.is_null() {
+            eprintln!(
+                "Alt+Space hook registration failed: {}",
+                std::io::Error::last_os_error()
+            );
+            return Err("注册 Alt+Space 全局快捷键失败".into());
+        }
+        eprintln!("Alt+Space low-level hook registered");
+        Ok(Self(hook as usize))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ShortcutHook {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(self.0 as _);
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+        WM_SYSKEYUP,
+    };
+
+    if code == HC_ACTION as i32 {
+        if SHORTCUT_RECORDING.load(Ordering::Acquire) {
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, message, data) };
+        }
+        let key = unsafe { &*(data as *const KBDLLHOOKSTRUCT) };
+        let is_key_down = message == WM_KEYDOWN as usize || message == WM_SYSKEYDOWN as usize;
+        let key_up = message == WM_KEYUP as usize || message == WM_SYSKEYUP as usize;
+        handle_double_modifier_tap(key.vkCode, is_key_down, key_up);
+        let foreground = foreground_is_shineky();
+        let has_modifier = [0x11, 0x12, 0x10, 0x5B, 0x5C]
+            .iter()
+            .any(|key| key_down(*key));
+        if is_key_down {
+            if let Some(shortcut) = matched_shortcut(key.vkCode) {
+                if has_modifier || foreground {
+                    let already_pressed = PRESSED_SHORTCUT_KEY
+                        .compare_exchange(0, key.vkCode, Ordering::AcqRel, Ordering::Acquire)
+                        .is_err();
+                    if !already_pressed && !PRESSED_SHORTCUT_EVENT.swap(true, Ordering::AcqRel) {
+                        if let Some(app) = SHORTCUT_APP.get() {
+                            let event_name = shortcut.event();
+                            let handled = if event_name == "quick-search" {
+                                toggle_quick_search(app)
+                            } else if event_name == "main-window" {
+                                toggle_between_main_and_quick(app)
+                            } else {
+                                Ok(())
+                            };
+                            match handled
+                                .and_then(|_| Ok(app.emit("global-shortcut-pressed", event_name)?))
+                            {
+                                Ok(()) => {}
+                                Err(error) => {
+                                    eprintln!("Global shortcut event emit failed: {error}")
+                                }
+                            }
+                        }
+                    }
+                    return 1;
+                }
+            }
+        }
+        if key_up {
+            if PRESSED_SHORTCUT_KEY.load(Ordering::Acquire) == key.vkCode {
+                PRESSED_SHORTCUT_KEY.store(0, Ordering::Release);
+                PRESSED_SHORTCUT_EVENT.store(false, Ordering::Release);
+                if has_modifier || foreground {
+                    return 1;
+                }
+            }
+        }
+    }
+
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, message, data) }
+}
+
+#[cfg(windows)]
+fn toggle_quick_search(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(window) = app.get_webview_window("quick_search") {
+        let visible = window.is_visible()?;
+        if visible {
+            window.hide()?;
+            QUICK_SEARCH_ACTIVE.store(false, Ordering::Release);
+        } else {
+            if let Some(main) = app.get_webview_window("main") {
+                main.hide()?;
+            }
+            window.center()?;
+            window.show()?;
+            window.set_focus()?;
+            QUICK_SEARCH_ACTIVE.store(true, Ordering::Release);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn toggle_between_main_and_quick(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(window) = app.get_webview_window("quick_search") {
+        if window.is_visible()? {
+            window.hide()?;
+            if let Some(main) = app.get_webview_window("main") {
+                main.unminimize()?;
+                main.show()?;
+                main.set_focus()?;
+            }
+            QUICK_SEARCH_ACTIVE.store(false, Ordering::Release);
+            return Ok(());
+        }
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        if main.is_visible()? {
+            main.hide()?;
+        } else {
+            main.unminimize()?;
+            main.show()?;
+            main.set_focus()?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn foreground_is_shineky() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return false;
+    }
+    let mut process_id = 0u32;
+    unsafe { GetWindowThreadProcessId(window, &mut process_id) };
+    process_id == std::process::id()
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+enum GlobalShortcut {
+    MainWindow,
+    QuickSearch,
+    Source(usize),
+    SourceNext,
+    SourcePrevious,
+    ExpandResults,
+    CloseQuick,
+    OpenSelected,
+    MoveSelectionUp,
+    MoveSelectionDown,
+}
+
+#[cfg(windows)]
+impl GlobalShortcut {
+    fn event(self) -> String {
+        match self {
+            Self::MainWindow => "main-window".into(),
+            Self::QuickSearch => "quick-search".into(),
+            Self::Source(index) => format!("source-{index}"),
+            Self::SourceNext => "source-next".into(),
+            Self::SourcePrevious => "source-previous".into(),
+            Self::ExpandResults => "expand-results".into(),
+            Self::CloseQuick => "close-quick-search".into(),
+            Self::OpenSelected => "open-selected".into(),
+            Self::MoveSelectionUp => "move-selection-up".into(),
+            Self::MoveSelectionDown => "move-selection-down".into(),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn matched_shortcut(key_code: u32) -> Option<GlobalShortcut> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        VK_CONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RMENU, VK_RSHIFT, VK_SHIFT,
+    };
+
+    let bindings_cache = SHORTCUT_BINDINGS.get()?;
+    let bindings = bindings_cache.read().ok()?;
+    let ctrl = key_down(VK_CONTROL as i32);
+    let alt = key_down(VK_MENU as i32) || key_down(VK_LMENU as i32) || key_down(VK_RMENU as i32);
+    let shift =
+        key_down(VK_SHIFT as i32) || key_down(VK_LSHIFT as i32) || key_down(VK_RSHIFT as i32);
+    let win = key_down(VK_LWIN as i32) || key_down(0x5C);
+    if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.quick_search) {
+        return Some(GlobalShortcut::QuickSearch);
+    }
+    if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.main_window) {
+        return Some(GlobalShortcut::MainWindow);
+    }
+    if QUICK_SEARCH_ACTIVE.load(Ordering::Acquire) {
+        let shortcuts = [
+            (&bindings.source_next, GlobalShortcut::SourceNext),
+            (&bindings.source_previous, GlobalShortcut::SourcePrevious),
+            (&bindings.expand_results, GlobalShortcut::ExpandResults),
+            (&bindings.close_quick, GlobalShortcut::CloseQuick),
+            (&bindings.open_selected, GlobalShortcut::OpenSelected),
+            (&bindings.move_selection_up, GlobalShortcut::MoveSelectionUp),
+            (
+                &bindings.move_selection_down,
+                GlobalShortcut::MoveSelectionDown,
+            ),
+        ];
+        for (binding, action) in shortcuts {
+            if shortcut_matches(key_code, ctrl, alt, shift, win, binding) {
+                return Some(action);
+            }
+        }
+    }
+    if ctrl || alt || shift || win {
+        for (index, shortcut) in bindings.sources.iter().enumerate() {
+            if shortcut_matches(key_code, ctrl, alt, shift, win, shortcut) {
+                return Some(GlobalShortcut::Source(index));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
+fn key_down(key: i32) -> bool {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { GetAsyncKeyState(key) < 0 }
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct ShortcutBindings {
+    main_window: String,
+    quick_search: String,
+    sources: Vec<String>,
+    source_next: String,
+    source_previous: String,
+    expand_results: String,
+    close_quick: String,
+    open_selected: String,
+    move_selection_up: String,
+    move_selection_down: String,
+}
+
+#[cfg(windows)]
+impl Default for ShortcutBindings {
+    fn default() -> Self {
+        Self {
+            main_window: "Alt+Shift+Space".into(),
+            quick_search: "Alt+Space".into(),
+            sources: ["Alt+1", "Alt+2", "Alt+3", "Alt+4"]
+                .map(str::to_string)
+                .to_vec(),
+            source_next: "Ctrl+Tab".into(),
+            source_previous: "Ctrl+Shift+Tab".into(),
+            expand_results: "F3".into(),
+            close_quick: "Escape".into(),
+            open_selected: "Enter".into(),
+            move_selection_up: "ArrowUp".into(),
+            move_selection_down: "ArrowDown".into(),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn shortcut_matches(
+    key_code: u32,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    win: bool,
+    shortcut: &str,
+) -> bool {
+    let mut parts = shortcut.split('+').map(str::trim);
+    let modifiers: Vec<_> = parts.by_ref().collect();
+    let Some(key) = modifiers.last() else {
+        return false;
+    };
+    let expects_ctrl = modifiers[..modifiers.len() - 1]
+        .iter()
+        .any(|part| part.eq_ignore_ascii_case("ctrl"));
+    let expects_alt = modifiers[..modifiers.len() - 1]
+        .iter()
+        .any(|part| part.eq_ignore_ascii_case("alt"));
+    let expects_shift = modifiers[..modifiers.len() - 1]
+        .iter()
+        .any(|part| part.eq_ignore_ascii_case("shift"));
+    let expects_win = modifiers[..modifiers.len() - 1]
+        .iter()
+        .any(|part| part.eq_ignore_ascii_case("win"));
+    if (ctrl, alt, shift, win) != (expects_ctrl, expects_alt, expects_shift, expects_win) {
+        return false;
+    }
+    let expected_key = match key.to_ascii_uppercase().as_str() {
+        "SPACE" => 0x20,
+        "ENTER" => 0x0D,
+        "TAB" => 0x09,
+        "ESCAPE" => 0x1B,
+        "ARROWUP" => 0x26,
+        "ARROWDOWN" => 0x28,
+        value if value.len() == 1 => value.as_bytes()[0] as u32,
+        value => {
+            let Some(number) = value
+                .strip_prefix('F')
+                .and_then(|number| number.parse::<u32>().ok())
+            else {
+                return match value {
+                    "BACKSPACE" => key_code == 0x08,
+                    "DELETE" => key_code == 0x2E,
+                    "HOME" => key_code == 0x24,
+                    "END" => key_code == 0x23,
+                    "PAGEUP" => key_code == 0x21,
+                    "PAGEDOWN" => key_code == 0x22,
+                    _ => false,
+                };
+            };
+            if !(1..=24).contains(&number) {
+                return false;
+            }
+            0x70 + number - 1
+        }
+    };
+    key_code == expected_key
+}
+
+#[cfg(all(test, windows))]
+mod shortcut_tests {
+    use super::shortcut_matches;
+
+    #[test]
+    fn matches_configured_modifiers_and_virtual_keys() {
+        assert!(shortcut_matches(
+            0x20,
+            false,
+            true,
+            false,
+            false,
+            "Alt+Space"
+        ));
+        assert!(!shortcut_matches(
+            0x20,
+            false,
+            false,
+            false,
+            false,
+            "Alt+Space"
+        ));
+        assert!(shortcut_matches(0x1B, false, false, false, false, "Escape"));
+        assert!(shortcut_matches(0x72, false, false, false, false, "F3"));
+        assert!(!shortcut_matches(0x89, false, false, false, false, "F26"));
+        assert!(shortcut_matches(
+            0x26, false, false, false, false, "ArrowUp"
+        ));
+        assert!(shortcut_matches(0x2E, false, false, false, false, "Delete"));
+    }
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct EnvVarEntry {
+    key: String,
+    value: String,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct DetectedBrowser {
+    name: String,
+    path: String,
+}
+
+fn valid_category_name(category: &str) -> bool {
+    let trimmed = category.trim();
+    !trimmed.is_empty()
+        && trimmed.chars().count() <= 40
+        && !trimmed.chars().any(char::is_control)
+        && trimmed != "最近使用"
+}
+
+fn expand_env_vars_with_list(raw: &str, custom_vars: &[EnvVarEntry]) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after_start = &rest[start + 1..];
+        if let Some(end) = after_start.find('%') {
+            let var_name = &after_start[..end];
+            if !var_name.is_empty()
+                && var_name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            {
+                let custom = custom_vars
+                    .iter()
+                    .find(|entry| entry.key.eq_ignore_ascii_case(var_name))
+                    .map(|entry| entry.value.clone());
+                let resolved = custom.or_else(|| std::env::var(var_name).ok());
+                if let Some(val) = resolved {
+                    out.push_str(&val);
+                    rest = &after_start[end + 1..];
+                    continue;
+                }
+            }
+            out.push('%');
+            rest = after_start;
+        } else {
+            out.push_str(&rest[start..]);
+            return out;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn load_custom_env_vars(store: &store::Store) -> Vec<EnvVarEntry> {
+    store
+        .settings()
+        .ok()
+        .and_then(|s| s.get("env_vars").cloned())
+        .and_then(|raw| serde_json::from_str::<Vec<EnvVarEntry>>(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn resolve_target_path(target: &str, store: &store::Store) -> String {
+    if target.starts_with("http://") || target.starts_with("https://") || !target.contains('%') {
+        return target.to_string();
+    }
+    let custom_vars = load_custom_env_vars(store);
+    expand_env_vars_with_list(target, &custom_vars)
+}
+
+#[tauri::command]
+fn list_items(state: tauri::State<'_, store::Store>) -> Result<Vec<store::Item>, String> {
+    let mut items = state.list()?;
+    let custom_vars = load_custom_env_vars(&state);
+    for item in &mut items {
+        let resolved = if item.target.contains('%') {
+            expand_env_vars_with_list(&item.target, &custom_vars)
+        } else {
+            item.target.clone()
+        };
+        item.icon = icon::resolve_item_icon(&item.kind, &resolved);
+    }
+    Ok(items)
+}
+
+#[derive(Debug, serde::Serialize)]
+struct DropImportResult {
+    added: Vec<store::Item>,
+    skipped_duplicates: usize,
+    failed: Vec<String>,
+}
+#[tauri::command]
+fn add_item(
+    name: String,
+    target: String,
+    kind: String,
+    category: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<store::Item, String> {
+    let n = name.trim();
+    let t = target.trim();
+    if n.is_empty() || n.len() > 180 {
+        return Err("名称不能为空，且需少于 180 字".into());
+    }
+    if t.is_empty() || t.len() > 4096 {
+        return Err("路径不能为空，且需少于 4096 字".into());
+    }
+    if t.chars().any(char::is_control) {
+        return Err("路径包含控制字符".into());
+    }
+    let resolved = resolve_target_path(t, &state);
+    if !match kind.as_str() {
+        "网址" => valid_url(t),
+        "文件" | "文件夹" => {
+            std::path::Path::new(&resolved).is_absolute()
+                && std::path::Path::new(&resolved).exists()
+        }
+        _ => false,
+    } {
+        return Err("请选择存在的本地文件、文件夹或有效 HTTP(S) 网址".into());
+    }
+    if !valid_category_name(&category) {
+        return Err("分类无效，请刷新闪启后重试".into());
+    }
+    let mut item = state.add_with_resolved_target(n, t, &resolved, &kind, category.trim())?;
+    item.icon = icon::resolve_item_icon(&item.kind, &resolved);
+    Ok(item)
+}
+#[tauri::command]
+fn update_item(
+    id: i64,
+    name: String,
+    target: String,
+    kind: String,
+    category: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<store::Item, String> {
+    let n = name.trim();
+    let t = target.trim();
+    if n.is_empty() || n.chars().count() > 180 {
+        return Err("名称不能为空，且需少于 180 字".into());
+    }
+    if t.is_empty() || t.len() > 4096 {
+        return Err("路径不能为空，且需少于 4096 字".into());
+    }
+    if t.chars().any(char::is_control) {
+        return Err("路径包含控制字符".into());
+    }
+    let resolved = resolve_target_path(t, &state);
+    if !match kind.as_str() {
+        "网址" => valid_url(t),
+        "文件" | "文件夹" => {
+            std::path::Path::new(&resolved).is_absolute()
+                && std::path::Path::new(&resolved).exists()
+        }
+        _ => false,
+    } {
+        return Err("请选择存在的本地文件、文件夹或有效 HTTP(S) 网址".into());
+    }
+    if !valid_category_name(&category) {
+        return Err("分类无效，请刷新闪启后重试".into());
+    }
+    let mut item =
+        state.update_with_resolved_target(id, n, t, &resolved, &kind, category.trim())?;
+    item.icon = icon::resolve_item_icon(&item.kind, &resolved);
+    Ok(item)
+}
+#[tauri::command]
+fn reveal_in_explorer(target: String) -> Result<(), String> {
+    let t = target.trim();
+    if t.is_empty() || t.len() > 4096 || t.chars().any(char::is_control) {
+        return Err("路径无效或超过长度限制".into());
+    }
+    let path = std::path::Path::new(t);
+    if !path.is_absolute() || !path.exists() {
+        return Err("仅支持打开存在的本地文件或文件夹所在位置".into());
+    }
+    #[cfg(windows)]
+    {
+        let normalized = t.replace('/', "\\");
+        if path.is_file() {
+            std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{normalized}"))
+                .spawn()
+                .map_err(|e| format!("无法打开所在位置：{e}"))?;
+            return Ok(());
+        }
+    }
+    open::that(path).map_err(|e| format!("无法打开所在位置：{e}"))
+}
+#[tauri::command]
+fn get_data_dir() -> Result<String, String> {
+    store::Store::data_dir().map(|p| p.to_string_lossy().into_owned())
+}
+#[tauri::command]
+fn open_data_dir() -> Result<(), String> {
+    let dir = store::Store::data_dir()?;
+    open::that(dir).map_err(|e| format!("无法打开数据目录：{e}"))
+}
+#[tauri::command]
+fn rename_category(
+    old_name: String,
+    new_name: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<usize, String> {
+    if !valid_category_name(&new_name) {
+        return Err("分类名称无效，请使用 1–40 个字符".into());
+    }
+    state.rename_category(&old_name, &new_name)
+}
+#[tauri::command]
+fn reassign_category(
+    from_category: String,
+    to_category: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<usize, String> {
+    if !valid_category_name(&to_category) {
+        return Err("目标分类名称无效".into());
+    }
+    state.rename_category(&from_category, &to_category)
+}
+#[tauri::command]
+fn check_invalid_items(state: tauri::State<'_, store::Store>) -> Result<Vec<store::Item>, String> {
+    let items = state.list()?;
+    let custom_vars = load_custom_env_vars(&state);
+    let invalid = items
+        .into_iter()
+        .filter(|item| {
+            if !matches!(item.kind.as_str(), "文件" | "文件夹") {
+                return false;
+            }
+            let resolved = if item.target.contains('%') {
+                expand_env_vars_with_list(&item.target, &custom_vars)
+            } else {
+                item.target.clone()
+            };
+            !std::path::Path::new(&resolved).exists()
+        })
+        .collect();
+    Ok(invalid)
+}
+#[tauri::command]
+fn backup_export(state: tauri::State<'_, store::Store>) -> Result<Option<String>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .set_file_name("shineky-backup.json")
+        .add_filter("ShineKy 备份文件", &["json"])
+        .save_file()
+    else {
+        return Ok(None);
+    };
+    let json = state.export_backup_json()?;
+    std::fs::write(&path, json).map_err(|e| format!("写入备份文件失败：{e}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+#[tauri::command]
+fn backup_restore(
+    state: tauri::State<'_, store::Store>,
+) -> Result<Option<store::BackupRestoreSummary>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("ShineKy 备份文件", &["json"])
+        .pick_file()
+    else {
+        return Ok(None);
+    };
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
+    let backup_dir = store::Store::data_dir()?.join("backups");
+    std::fs::create_dir_all(&backup_dir).map_err(|e| format!("无法创建安全备份目录：{e}"))?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let safety_path = backup_dir.join(format!("pre-restore-{ts}.json"));
+    let current_json = state.export_backup_json()?;
+    std::fs::write(&safety_path, current_json)
+        .map_err(|e| format!("写入恢复前安全备份失败：{e}"))?;
+    let summary = state.import_backup_json(&raw, safety_path.to_string_lossy().into_owned())?;
+    Ok(Some(summary))
+}
+#[tauri::command]
+fn detect_browsers() -> Vec<DetectedBrowser> {
+    let mut found = Vec::new();
+    let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+    let pf86 =
+        std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".into());
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let candidates = [
+        (
+            "Microsoft Edge",
+            vec![
+                format!(r"{pf86}\Microsoft\Edge\Application\msedge.exe"),
+                format!(r"{pf}\Microsoft\Edge\Application\msedge.exe"),
+            ],
+        ),
+        (
+            "Google Chrome",
+            vec![
+                format!(r"{pf}\Google\Chrome\Application\chrome.exe"),
+                format!(r"{pf86}\Google\Chrome\Application\chrome.exe"),
+                format!(r"{local}\Google\Chrome\Application\chrome.exe"),
+            ],
+        ),
+        (
+            "Mozilla Firefox",
+            vec![
+                format!(r"{pf}\Mozilla Firefox\firefox.exe"),
+                format!(r"{pf86}\Mozilla Firefox\firefox.exe"),
+            ],
+        ),
+        (
+            "Brave",
+            vec![
+                format!(r"{pf}\BraveSoftware\Brave-Browser\Application\brave.exe"),
+                format!(r"{local}\BraveSoftware\Brave-Browser\Application\brave.exe"),
+            ],
+        ),
+        (
+            "Vivaldi",
+            vec![format!(r"{local}\Vivaldi\Application\vivaldi.exe")],
+        ),
+    ];
+    for (name, paths) in candidates {
+        if let Some(existing) = paths
+            .into_iter()
+            .find(|p| std::path::Path::new(p).is_file())
+        {
+            found.push(DetectedBrowser {
+                name: name.into(),
+                path: existing,
+            });
+        }
+    }
+    found
+}
+#[tauri::command]
+fn open_web_url(url: String, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !valid_url(trimmed) {
+        return Err("仅支持打开有效的 HTTP(S) 网址".into());
+    }
+    launch_url_with_preference(trimmed, &state)
+}
+#[tauri::command]
+fn test_proxy_connection(mode: String, host: String, port: u16) -> Result<String, String> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::{Duration, Instant};
+
+    match mode.as_str() {
+        "direct" => Ok("当前为直连模式，不使用代理".into()),
+        "system" => Ok("当前使用系统代理设置".into()),
+        "manual" => {
+            let h = host.trim();
+            if h.is_empty() || port == 0 {
+                return Err("请填写有效的代理主机和端口".into());
+            }
+            let addr_text = format!("{h}:{port}");
+            let mut addrs = addr_text
+                .to_socket_addrs()
+                .map_err(|e| format!("无法解析代理地址：{e}"))?;
+            let Some(addr) = addrs.next() else {
+                return Err("代理地址未解析出可用 IP".into());
+            };
+            let start = Instant::now();
+            TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+                .map_err(|e| format!("连接代理失败：{e}"))?;
+            Ok(format!(
+                "代理端口连通（{} ms）",
+                start.elapsed().as_millis()
+            ))
+        }
+        _ => Err("未知的代理模式".into()),
+    }
+}
+#[cfg(windows)]
+fn wide_null(value: &str) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    std::ffi::OsStr::new(value)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
+}
+#[cfg(windows)]
+#[tauri::command]
+fn get_autostart() -> Result<bool, String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    };
+    let subkey = wide_null(r"Software\Microsoft\Windows\CurrentVersion\Run");
+    let value_name = wide_null("ShineKy");
+    let mut hkey: HKEY = std::ptr::null_mut();
+    let open_res =
+        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_READ, &mut hkey) };
+    if open_res != 0 {
+        return Ok(false);
+    }
+    let mut size: u32 = 0;
+    let query_res = unsafe {
+        RegQueryValueExW(
+            hkey,
+            value_name.as_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut size,
+        )
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    Ok(query_res == 0 && size > 0)
+}
+#[cfg(windows)]
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_SZ,
+    };
+    let subkey = wide_null(r"Software\Microsoft\Windows\CurrentVersion\Run");
+    let value_name = wide_null("ShineKy");
+    let mut hkey: HKEY = std::ptr::null_mut();
+    let open_res = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+    };
+    if open_res != 0 {
+        return Err("无法访问当前用户的 Windows 开机启动注册表项".into());
+    }
+    let result = if enabled {
+        let exe = std::env::current_exe().map_err(|e| format!("无法获取当前程序路径：{e}"))?;
+        let cmd = format!("\"{}\"", exe.to_string_lossy());
+        let wide_cmd = wide_null(&cmd);
+        let status = unsafe {
+            RegSetValueExW(
+                hkey,
+                value_name.as_ptr(),
+                0,
+                REG_SZ,
+                wide_cmd.as_ptr() as *const u8,
+                (wide_cmd.len() * 2) as u32,
+            )
+        };
+        if status == 0 {
+            Ok(true)
+        } else {
+            Err(format!("写入开机启动失败（错误码 {status}）"))
+        }
+    } else {
+        let status = unsafe { RegDeleteValueW(hkey, value_name.as_ptr()) };
+        if status == 0 || status == 2 {
+            Ok(false)
+        } else {
+            Err(format!("关闭开机启动失败（错误码 {status}）"))
+        }
+    };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    result
+}
+#[cfg(not(windows))]
+#[tauri::command]
+fn get_autostart() -> Result<bool, String> {
+    Ok(false)
+}
+#[cfg(not(windows))]
+#[tauri::command]
+fn set_autostart(_enabled: bool) -> Result<bool, String> {
+    Err("仅支持 Windows 系统开机启动".into())
+}
+
+fn parse_internet_shortcut_url(path: &std::path::Path) -> Option<String> {
+    let raw = std::fs::read(path).ok()?;
+    let content = String::from_utf8_lossy(&raw);
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.len() > 4 && trimmed[..4].eq_ignore_ascii_case("url=") {
+            let url = trimmed[4..].trim();
+            if valid_url(url) {
+                return Some(url.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn clean_item_name(path: &std::path::Path, strip_extension: bool) -> String {
+    let raw_name = if strip_extension {
+        path.file_stem()
+            .or_else(|| path.file_name())
+            .map(|value| value.to_string_lossy().into_owned())
+    } else {
+        path.file_name()
+            .map(|value| value.to_string_lossy().into_owned())
+    };
+    let candidate = raw_name
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+        .trim()
+        .to_string();
+    let fallback = if candidate.is_empty() {
+        path.to_string_lossy().trim().to_string()
+    } else {
+        candidate
+    };
+    fallback.chars().take(180).collect()
+}
+
+fn prepare_dropped_path(raw: &str) -> Result<(String, String, String), String> {
+    let target = raw.trim();
+    if target.is_empty() || target.len() > 4096 || target.chars().any(char::is_control) {
+        return Err("拖入路径无效或超出长度限制".into());
+    }
+    let path = std::path::Path::new(target);
+    if !path.is_absolute() || !path.exists() {
+        return Err(format!("目标不存在：{target}"));
+    }
+    if path.is_dir() {
+        let name = clean_item_name(path, false);
+        return Ok((name, target.to_string(), "文件夹".into()));
+    }
+    let ext = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| value.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext == "url" {
+        let name = clean_item_name(path, true);
+        if let Some(url) = parse_internet_shortcut_url(path) {
+            return Ok((name, url, "网址".into()));
+        }
+        return Ok((name, target.to_string(), "文件".into()));
+    }
+    let name = clean_item_name(path, true);
+    Ok((name, target.to_string(), "文件".into()))
+}
+
+fn import_dropped_paths_into(
+    paths: &[String],
+    category: &str,
+    store: &store::Store,
+) -> Result<DropImportResult, String> {
+    let effective_category = if category == "最近使用" {
+        "常用收藏"
+    } else if valid_category_name(category) {
+        category.trim()
+    } else {
+        return Err("分类无效，请刷新闪启后重试".into());
+    };
+    let mut result = DropImportResult {
+        added: Vec::new(),
+        skipped_duplicates: 0,
+        failed: Vec::new(),
+    };
+    for raw in paths {
+        match prepare_dropped_path(raw) {
+            Ok((name, target, kind)) => {
+                match store.add(&name, &target, &kind, effective_category) {
+                    Ok(item) => result.added.push(item),
+                    Err(error) if error.contains("已经添加") => {
+                        result.skipped_duplicates += 1;
+                    }
+                    Err(error) => result.failed.push(error),
+                }
+            }
+            Err(error) => result.failed.push(error),
+        }
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn add_dropped_paths(
+    paths: Vec<String>,
+    category: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<DropImportResult, String> {
+    if paths.is_empty() {
+        return Err("未检测到可添加的文件或文件夹".into());
+    }
+    let mut result = import_dropped_paths_into(&paths, &category, &state)?;
+    for item in &mut result.added {
+        item.icon = icon::resolve_item_icon(&item.kind, &item.target);
+    }
+    Ok(result)
+}
+#[cfg(windows)]
+fn apply_windows_surface(window: &tauri::WebviewWindow, frost: bool, dark: bool, corner: u8) {
+    use std::ffi::c_void;
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMSBT_NONE, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+        DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    };
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        pv_data: *mut c_void,
+        cb_data: usize,
+    }
+
+    type SetWindowCompositionAttributeFn =
+        unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> BOOL;
+
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd_raw: HWND = hwnd.0 as _;
+    let border_color = DWMWA_COLOR_NONE;
+    let dark_flag: i32 = if dark { 1 } else { 0 };
+    let backdrop = DWMSBT_NONE;
+    let corner_pref = if !frost {
+        DWMWCP_DONOTROUND
+    } else if corner == 0 {
+        DWMWCP_DONOTROUND
+    } else {
+        DWMWCP_ROUND
+    };
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd_raw,
+            DWMWA_BORDER_COLOR as u32,
+            &border_color as *const u32 as _,
+            std::mem::size_of_val(&border_color) as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd_raw,
+            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            &dark_flag as *const i32 as _,
+            std::mem::size_of_val(&dark_flag) as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd_raw,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &corner_pref as *const i32 as _,
+            std::mem::size_of_val(&corner_pref) as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd_raw,
+            DWMWA_SYSTEMBACKDROP_TYPE as u32,
+            &backdrop as *const i32 as _,
+            std::mem::size_of_val(&backdrop) as u32,
+        );
+        let module = LoadLibraryA(c"user32.dll".as_ptr() as _);
+        if !module.is_null() {
+            if let Some(proc) =
+                GetProcAddress(module, c"SetWindowCompositionAttribute".as_ptr() as _)
+            {
+                let set_wca: SetWindowCompositionAttributeFn = std::mem::transmute(proc);
+                let mut policy = if frost {
+                    // ACCENT_ENABLE_ACRYLICBLURBEHIND (4) with 1/255 alpha so CSS controls exact opacity & theme
+                    let tint = if dark { 0x0118_1412u32 } else { 0x01F8_F5F2u32 };
+                    AccentPolicy {
+                        accent_state: 4,
+                        accent_flags: 0,
+                        gradient_color: tint,
+                        animation_id: 0,
+                    }
+                } else {
+                    AccentPolicy {
+                        accent_state: 0,
+                        accent_flags: 0,
+                        gradient_color: 0,
+                        animation_id: 0,
+                    }
+                };
+                let mut data = WindowCompositionAttribData {
+                    attrib: 0x13, // WCA_ACCENT_POLICY
+                    pv_data: &mut policy as *mut _ as _,
+                    cb_data: std::mem::size_of_val(&policy),
+                };
+                set_wca(hwnd_raw, &mut data as *mut _);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn apply_window_appearance(
+    frost: bool,
+    dark: bool,
+    corner: u8,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    for window in [
+        app.get_webview_window("main"),
+        app.get_webview_window("quick_search"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        apply_windows_surface(&window, frost, dark, corner);
+    }
+    #[cfg(not(windows))]
+    let _ = (frost, dark, corner, app);
+    Ok(())
+}
+#[tauri::command]
+fn remove_item(id: i64, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+    state.remove(id)
+}
+#[tauri::command]
+fn launch_item(id: i64, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+    let item = state.by_id(id)?.ok_or("此项目已被移除，请刷新列表")?;
+    let resolved = resolve_target_path(&item.target, &state);
+    if resolved.starts_with("https://") || resolved.starts_with("http://") {
+        launch_url_with_preference(&resolved, &state)?;
+    } else {
+        launch(&resolved)?;
+    }
+    state.launched(id)
+}
+fn launch_url_with_preference(target: &str, state: &store::Store) -> Result<(), String> {
+    if !valid_url(target) {
+        return Err("网址无效".into());
+    }
+    let custom_browser = state
+        .settings()
+        .ok()
+        .and_then(|s| s.get("default_browser").cloned())
+        .filter(|path| !path.is_empty() && path != "system");
+    if let Some(browser_exe) = custom_browser {
+        let exe_path = std::path::Path::new(&browser_exe);
+        if exe_path.is_file() {
+            let file_name = exe_path
+                .file_name()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let mut command = std::process::Command::new(exe_path);
+            // Firefox has no --new-window flag; Chromium browsers open the URL reliably with it.
+            if file_name != "firefox.exe" {
+                command.arg("--new-window");
+            }
+            command
+                .arg(target)
+                .spawn()
+                .map_err(|e| format!("无法使用所选浏览器打开网址：{e}"))?;
+            return Ok(());
+        }
+    }
+    open::that(target).map_err(|e| format!("无法打开网址：{e}"))
+}
+#[tauri::command]
+fn choose_target(kind: String) -> Option<String> {
+    let dialog = rfd::FileDialog::new();
+    if kind == "folder" {
+        dialog
+            .pick_folder()
+            .map(|p| p.to_string_lossy().into_owned())
+    } else if kind == "file" {
+        dialog.pick_file().map(|p| p.to_string_lossy().into_owned())
+    } else {
+        None
+    }
+}
+#[tauri::command]
+fn choose_folder() -> Option<String> {
+    rfd::FileDialog::new()
+        .pick_folder()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+#[tauri::command]
+fn settings_get(
+    state: tauri::State<'_, store::Store>,
+) -> Result<std::collections::HashMap<String, String>, String> {
+    state.settings()
+}
+#[tauri::command]
+fn settings_set(
+    key: String,
+    value: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<(), String> {
+    state.setting(&key, &value)?;
+    #[cfg(windows)]
+    match key.as_str() {
+        "shortcuts" => update_shortcut_bindings(value)?,
+        "double_ctrl" => DOUBLE_CTRL_ENABLED.store(value == "true", Ordering::Release),
+        "double_alt" => DOUBLE_ALT_ENABLED.store(value == "true", Ordering::Release),
+        _ => {}
+    }
+    Ok(())
+}
+fn valid_url(t: &str) -> bool {
+    url::Url::parse(t)
+        .map(|u| {
+            (u.scheme() == "http" || u.scheme() == "https")
+                && u.host().is_some()
+                && u.username().is_empty()
+                && u.password().is_none()
+        })
+        .unwrap_or(false)
+}
+fn validate(target: &str) -> Result<(), String> {
+    if target.len() > 4096 || target.chars().any(char::is_control) {
+        return Err("路径无效或超过长度限制".into());
+    }
+    let path = std::path::Path::new(target);
+    if path.is_absolute() && path.exists() {
+        return Ok(());
+    }
+    if valid_url(target) {
+        return Ok(());
+    }
+    Err("请选择现存的文件、文件夹或有效 HTTP(S) 网址".into())
+}
+fn launch(target: &str) -> Result<(), String> {
+    validate(target)?;
+    if target.len() > 4096 {
+        return Err("路径过长".into());
+    }
+    if target.starts_with("https://") || target.starts_with("http://") {
+        return open::that(target).map_err(|e| format!("无法打开网址：{e}"));
+    }
+    let p = std::path::Path::new(target);
+    if !p.exists() {
+        return Err(format!("目标不存在：{target}"));
+    }
+    if p.is_dir() {
+        return open::that(p).map_err(|e| format!("无法打开文件夹：{e}"));
+    }
+    open::that(p).map_err(|e| format!("无法打开文件：{e}"))
+}
+fn restore(app: &tauri::AppHandle) {
+    if let Some(quick) = app.get_webview_window("quick_search") {
+        let _ = quick.hide();
+        let _ = quick.emit("quick-search-dismiss", ());
+    }
+    #[cfg(windows)]
+    QUICK_SEARCH_ACTIVE.store(false, Ordering::Release);
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+fn main() {
+    let db = store::Store::open().expect("无法初始化 ShineKy 本地数据库");
+    #[cfg(windows)]
+    {
+        let saved_settings = db.settings().unwrap_or_default();
+        let bindings = saved_settings
+            .get("shortcuts")
+            .cloned()
+            .and_then(|value| serde_json::from_str::<ShortcutBindings>(&value).ok())
+            .unwrap_or_default();
+        let _ = SHORTCUT_BINDINGS.set(std::sync::RwLock::new(bindings));
+        DOUBLE_CTRL_ENABLED.store(
+            saved_settings
+                .get("double_ctrl")
+                .map(|v| v == "true")
+                .unwrap_or(false),
+            Ordering::Release,
+        );
+        DOUBLE_ALT_ENABLED.store(
+            saved_settings
+                .get("double_alt")
+                .map(|v| v == "true")
+                .unwrap_or(false),
+            Ordering::Release,
+        );
+    }
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            restore(app);
+        }))
+        .manage(db)
+        .setup(|app| {
+            use tauri::{
+                menu::{Menu, MenuItem},
+                tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+            };
+            let show = MenuItem::with_id(app, "show", "打开闪启", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &quit])?;
+            TrayIconBuilder::new()
+                .tooltip("ShineKy 闪启")
+                .icon(
+                    app.default_window_icon()
+                        .cloned()
+                        .ok_or("缺少默认窗口图标")?,
+                )
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, e| {
+                    if e.id.as_ref() == "quit" {
+                        app.exit(0)
+                    } else {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.emit("tray-open-main", ());
+                        }
+                        restore(app)
+                    }
+                })
+                .on_tray_icon_event(|tray, e| {
+                    if matches!(
+                        e,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        if let Some(window) = tray.app_handle().get_webview_window("main") {
+                            let _ = window.emit("tray-open-main", ());
+                        }
+                        restore(tray.app_handle())
+                    }
+                })
+                .build(app)?;
+            #[cfg(windows)]
+            {
+                let saved = app.state::<store::Store>().settings().unwrap_or_default();
+                let frost = saved.get("frost").map(|v| v == "true").unwrap_or(false);
+                let dark = saved.get("theme").map(|v| v == "dark").unwrap_or(false);
+                let corner = saved
+                    .get("corner")
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .unwrap_or(65);
+                for window in [
+                    app.get_webview_window("main"),
+                    app.get_webview_window("quick_search"),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    apply_windows_surface(&window, frost, dark, corner);
+                }
+                if saved
+                    .get("start_hidden")
+                    .map(|v| v == "true")
+                    .unwrap_or(false)
+                {
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.hide();
+                    }
+                }
+            }
+            #[cfg(windows)]
+            match ShortcutHook::install(app.handle()) {
+                Ok(hook) => {
+                    app.manage(hook);
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    app.handle().emit("quick-search-shortcut-error", error)?;
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_items,
+            add_item,
+            update_item,
+            add_dropped_paths,
+            reveal_in_explorer,
+            get_data_dir,
+            open_data_dir,
+            rename_category,
+            reassign_category,
+            check_invalid_items,
+            backup_export,
+            backup_restore,
+            detect_browsers,
+            open_web_url,
+            test_proxy_connection,
+            get_autostart,
+            set_autostart,
+            apply_window_appearance,
+            remove_item,
+            launch_item,
+            choose_target,
+            choose_folder,
+            settings_get,
+            settings_set,
+            set_shortcut_recording,
+            set_quick_search_active,
+            update_shortcut_bindings
+        ])
+        .run(tauri::generate_context!())
+        .expect("ShineKy 启动失败")
+}
+
+#[cfg(test)]
+mod drop_import_tests {
+    use super::*;
+
+    #[test]
+    fn imports_files_folders_lnk_and_url_shortcuts_without_duplicates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("drop.db");
+        let file_path = tmp.path().join("工作笔记.txt");
+        let folder_path = tmp.path().join("项目资料");
+        let lnk_path = tmp.path().join("Visual Studio Code.lnk");
+        let url_path = tmp.path().join("闪启文档.url");
+
+        std::fs::write(&file_path, b"hello").unwrap();
+        std::fs::create_dir(&folder_path).unwrap();
+        std::fs::write(&lnk_path, b"dummy shortcut bytes").unwrap();
+        std::fs::write(
+            &url_path,
+            "[InternetShortcut]\r\nURL=https://dawnlauncher.com/zh-cn/guide\r\n",
+        )
+        .unwrap();
+
+        let store = store::Store::at(db_path).unwrap();
+        let paths = vec![
+            file_path.to_string_lossy().into_owned(),
+            folder_path.to_string_lossy().into_owned(),
+            lnk_path.to_string_lossy().into_owned(),
+            url_path.to_string_lossy().into_owned(),
+            file_path.to_string_lossy().into_owned(),
+        ];
+        let imported = import_dropped_paths_into(&paths, "最近使用", &store).unwrap();
+        assert_eq!(imported.added.len(), 4);
+        assert_eq!(imported.skipped_duplicates, 1);
+        assert!(imported.failed.is_empty());
+
+        assert_eq!(imported.added[0].name, "工作笔记");
+        assert_eq!(imported.added[0].kind, "文件");
+        assert_eq!(imported.added[0].category, "常用收藏");
+        assert_eq!(imported.added[1].name, "项目资料");
+        assert_eq!(imported.added[1].kind, "文件夹");
+        assert_eq!(imported.added[2].name, "Visual Studio Code");
+        assert_eq!(imported.added[2].kind, "文件");
+        assert_eq!(imported.added[3].name, "闪启文档");
+        assert_eq!(imported.added[3].kind, "网址");
+        assert_eq!(
+            imported.added[3].target,
+            "https://dawnlauncher.com/zh-cn/guide"
+        );
+    }
+
+    #[test]
+    fn expands_custom_env_vars_in_paths() {
+        let custom = vec![EnvVarEntry {
+            key: "WORK".into(),
+            value: r"D:\Workspace".into(),
+        }];
+        assert_eq!(
+            expand_env_vars_with_list(r"%WORK%\ShineKy\notes.txt", &custom),
+            r"D:\Workspace\ShineKy\notes.txt"
+        );
+        assert_eq!(
+            expand_env_vars_with_list(r"%work%\sub", &custom),
+            r"D:\Workspace\sub"
+        );
+        assert_eq!(
+            expand_env_vars_with_list(r"%UNKNOWN_SHINEKY_VAR%\a.txt", &custom),
+            r"%UNKNOWN_SHINEKY_VAR%\a.txt"
+        );
+    }
+}

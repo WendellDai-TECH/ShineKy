@@ -1,0 +1,42 @@
+export type LauncherKind = "文件" | "文件夹" | "网址" | "文本" | "多项目";
+export interface LauncherItem {
+  id: number;
+  name: string;
+  target: string;
+  category: string;
+  kind: LauncherKind;
+  icon?: string;
+  created_at: number;
+  last_launched: number | null;
+}
+export type UiTheme = "system" | "light" | "dark";
+export interface DropImportResult {
+  added: LauncherItem[];
+  skipped_duplicates: number;
+  failed: string[];
+}
+export interface WebSearchEngine {
+  keyword: string;
+  name: string;
+  urlTemplate: string;
+}
+export interface NetworkProxyConfig {
+  mode: "system" | "direct" | "manual";
+  host: string;
+  port: number;
+  username: string;
+}
+export interface DetectedBrowser {
+  name: string;
+  path: string;
+}
+export interface EnvVarEntry {
+  key: string;
+  value: string;
+}
+export interface BackupRestoreSummary {
+  restored_items: number;
+  skipped_items: number;
+  restored_settings: number;
+  safety_backup_path: string;
+}
