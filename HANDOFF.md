@@ -384,4 +384,8 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
 - **遗留**：
   - Everything 本地索引与命令行执行仍未接入，保持诚实空态。
   - 双击 Ctrl / Alt 切换的实机按键验证尚未执行（代码与单测路径已就绪）。
-  - 首次 Git 提交范围待用户确认（`.preview-deps/`、`.workbuddy/memory/` 是否纳入）。
+  - Everything 接入前置调查：本机已安装 Everything 1.4.1.1032（`C:\Program Files\Everything\Everything.exe`），其命令行仅支持打开搜索窗口，不返回结果；在 ShineKy 内嵌查询需要官方 `ES.exe` 命令行客户端（本机未安装）或 Everything SDK IPC。接入前需确认安装与授权边界，当前继续保持空态。
+- **Git 首次提交（已完成）**：
+  - 用户确认 `.preview-deps/` 与 `.workbuddy/memory/` 纳入提交范围。
+  - 提交 `4e44af1`（`feat: ShineKy Windows 快速启动器首次提交`），35 个文件、15,753 行插入，工作区干净。
+  - 已排除：`.workbuddy/db-backups/`（含用户路径的本机库备份）、`docs/_rea_work/`（Ghidra/REA 中间产物）、`node_modules/`、`dist/`、`src-tauri/target/`。密钥类文件扫描无命中。
