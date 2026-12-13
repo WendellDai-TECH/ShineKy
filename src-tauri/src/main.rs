@@ -48,7 +48,7 @@ fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
     const VK_LMENU: u32 = 0xA4;
     const VK_RMENU: u32 = 0xA5;
     const VK_MENU: u32 = 0x12;
-    const DOUBLE_TAP_WINDOW_MS: u64 = 380;
+    const DOUBLE_TAP_WINDOW_MS: u64 = 500;
 
     let is_ctrl = matches!(vk, VK_LCONTROL | VK_RCONTROL | VK_CONTROL);
     let is_alt = matches!(vk, VK_LMENU | VK_RMENU | VK_MENU);

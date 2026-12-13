@@ -383,7 +383,7 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
   - 编译告警：`store::update` 方法在桌面路径未被调用（保留给浏览器演示与后续调用），无错误。
 - **遗留**：
   - Everything 本地索引与命令行执行仍未接入，保持诚实空态。
-  - 双击 Ctrl / Alt 切换的实机按键验证尚未执行（代码与单测路径已就绪）。
+  - 双击 Ctrl / Alt 切换已实机验证：双击窗口从 380ms 放宽到 500ms（自动化按键含系统调度延迟时 420ms 会超出原窗口），实测双击 Alt 完成“显示 → 隐藏 → 再显示”三态切换。此前 pyautogui 注入未触发是因按键间隔超窗，非钩子失效。
   - Everything 接入前置调查：本机已安装 Everything 1.4.1.1032（`C:\Program Files\Everything\Everything.exe`），其命令行仅支持打开搜索窗口，不返回结果；在 ShineKy 内嵌查询需要官方 `ES.exe` 命令行客户端（本机未安装）或 Everything SDK IPC。接入前需确认安装与授权边界，当前继续保持空态。
 - **Git 首次提交（已完成）**：
   - 用户确认 `.preview-deps/` 与 `.workbuddy/memory/` 纳入提交范围。
