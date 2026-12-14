@@ -7,6 +7,7 @@ import type {
   IconCandidate,
   LauncherItem,
   LauncherKind,
+  LocalIconPage,
   TerminalShell,
   WebsiteMeta,
 } from "./types";
@@ -112,6 +113,42 @@ export const api = {
       };
     }
     return invoke<WebsiteMeta>("fetch_website_meta", { url });
+  },
+  async scanLocalIconDirs(
+    dirs: string[],
+    options?: {
+      query?: string;
+      sourceFilter?: string;
+      offset?: number;
+      limit?: number;
+      forceRefresh?: boolean;
+    },
+  ): Promise<LocalIconPage> {
+    if (!isTauri()) {
+      return {
+        total: 0,
+        matched: 0,
+        offset: 0,
+        has_more: false,
+        items: [],
+        missing_dirs: [],
+        sources: [],
+      };
+    }
+    return invoke<LocalIconPage>("scan_local_icon_dirs", {
+      dirs,
+      query: options?.query ?? null,
+      sourceFilter: options?.sourceFilter ?? null,
+      offset: options?.offset ?? 0,
+      limit: options?.limit ?? 48,
+      forceRefresh: options?.forceRefresh ?? false,
+    });
+  },
+  async loadLocalIconData(path: string): Promise<string> {
+    if (!isTauri()) {
+      throw new Error("读取本机图标文件需要在 ShineKy 桌面客户端中使用");
+    }
+    return invoke<string>("load_local_icon_data", { path });
   },
   async addDroppedPaths(
     paths: string[],

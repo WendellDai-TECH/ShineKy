@@ -19,7 +19,58 @@ pub struct WebsiteMeta {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalIconItem {
+    pub path: String,
+    pub name: String,
+    pub file_name: String,
+    pub source_dir: String,
+    pub rel_path: String,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalIconPage {
+    pub total: usize,
+    pub matched: usize,
+    pub offset: usize,
+    pub has_more: bool,
+    pub items: Vec<LocalIconItem>,
+    pub missing_dirs: Vec<String>,
+    pub sources: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct IndexedLocalIcon {
+    path: PathBuf,
+    name: String,
+    name_lower: String,
+    file_name: String,
+    source_dir: String,
+    rel_path: String,
+    search_haystack: String,
+}
+
+struct CachedLocalIconIndex {
+    dirs_key: Vec<String>,
+    entries: Vec<IndexedLocalIcon>,
+    missing_dirs: Vec<String>,
+    sources: Vec<String>,
+}
+
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+static LOCAL_ICON_INDEX_CACHE: OnceLock<Mutex<Option<CachedLocalIconIndex>>> = OnceLock::new();
+
+const MAX_LOCAL_ICON_DEPTH: usize = 6;
+const MAX_LOCAL_ICON_FILES: usize = 20_000;
+const MAX_LOCAL_ICON_RAW_FILE_BYTES: u64 = 12 * 1024 * 1024;
+const SKIP_DIR_NAMES: &[&str] = &[
+    "node_modules",
+    "__macosx",
+    "target",
+    "$recycle.bin",
+    "system volume information",
+];
 
 pub fn resolve_item_icon(kind: &str, target: &str) -> Option<String> {
     if kind != "文件" {
@@ -70,9 +121,25 @@ pub fn load_custom_icon_file(path: &Path) -> Result<Vec<IconCandidate>, String> 
         ext.as_str(),
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"
     ) {
+        let meta = std::fs::metadata(path).map_err(|e| format!("读取图片失败：{e}"))?;
+        if meta.len() == 0 {
+            return Err("所选图片文件内容为空".into());
+        }
+        if meta.len() > MAX_LOCAL_ICON_RAW_FILE_BYTES {
+            return Err("所选图片文件过大（超过 12MB），请改用更小的图标文件".into());
+        }
         let bytes = std::fs::read(path).map_err(|e| format!("读取图片失败：{e}"))?;
         if bytes.is_empty() {
             return Err("所选图片文件内容为空".into());
+        }
+        if ext == "png" && bytes.len() > 240_000 {
+            let data_url = encode_png_with_downscale(&bytes, 128)?;
+            return Ok(vec![IconCandidate {
+                id: format!("custom:{file_name}"),
+                label: file_name,
+                group: "自定义图标".into(),
+                data_url,
+            }]);
         }
         if bytes.len() > 380_000 {
             return Err("所选图片超过 380KB，请改用更小的图标文件".into());
@@ -134,6 +201,443 @@ pub fn load_custom_icon_file(path: &Path) -> Result<Vec<IconCandidate>, String> 
     }
 
     Err("不支持的图标格式，请选择 PNG/JPG/WEBP/SVG/ICO/EXE/DLL 文件".into())
+}
+
+pub fn scan_local_icon_dirs(
+    dirs: &[String],
+    query: Option<&str>,
+    source_filter: Option<&str>,
+    offset: usize,
+    limit: usize,
+    force_refresh: bool,
+) -> LocalIconPage {
+    let clean_dirs = normalize_icon_dirs(dirs);
+    if clean_dirs.is_empty() {
+        return LocalIconPage {
+            total: 0,
+            matched: 0,
+            offset: 0,
+            has_more: false,
+            items: Vec::new(),
+            missing_dirs: Vec::new(),
+            sources: Vec::new(),
+        };
+    }
+
+    let (entries, missing_dirs, sources) =
+        load_or_build_local_icon_index(&clean_dirs, force_refresh);
+    let total = entries.len();
+
+    let tokens: Vec<String> = query
+        .unwrap_or("")
+        .split_whitespace()
+        .map(|s| s.to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let source_key = source_filter
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "全部");
+
+    let matched_indices: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            if let Some(src) = source_key {
+                if entry.source_dir != src {
+                    return false;
+                }
+            }
+            if tokens.is_empty() {
+                return true;
+            }
+            tokens.iter().all(|tok| entry.search_haystack.contains(tok))
+        })
+        .map(|(idx, _)| idx)
+        .collect();
+
+    let matched = matched_indices.len();
+    let safe_limit = limit.clamp(1, 120);
+    let safe_offset = offset.min(matched);
+    let end = (safe_offset + safe_limit).min(matched);
+
+    let mut items = Vec::with_capacity(end.saturating_sub(safe_offset));
+    for idx in &matched_indices[safe_offset..end] {
+        let entry = &entries[*idx];
+        if let Ok(data_url) = read_local_icon_data_url(&entry.path, 96, 1_500_000) {
+            items.push(LocalIconItem {
+                path: entry.path.to_string_lossy().to_string(),
+                name: entry.name.clone(),
+                file_name: entry.file_name.clone(),
+                source_dir: entry.source_dir.clone(),
+                rel_path: entry.rel_path.clone(),
+                data_url,
+            });
+        }
+    }
+
+    LocalIconPage {
+        total,
+        matched,
+        offset: safe_offset,
+        has_more: end < matched,
+        items,
+        missing_dirs,
+        sources,
+    }
+}
+
+pub fn load_local_icon_data(path: &Path) -> Result<String, String> {
+    if !path.is_file() {
+        return Err("所选本地图标文件不存在".into());
+    }
+    read_local_icon_data_url(path, 128, 2_000_000)
+}
+
+fn normalize_icon_dirs(dirs: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for raw in dirs {
+        let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if seen.insert(key) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+fn load_or_build_local_icon_index(
+    clean_dirs: &[String],
+    force_refresh: bool,
+) -> (Vec<IndexedLocalIcon>, Vec<String>, Vec<String>) {
+    let dirs_key: Vec<String> = clean_dirs.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let cache = LOCAL_ICON_INDEX_CACHE.get_or_init(|| Mutex::new(None));
+    if !force_refresh {
+        if let Ok(guard) = cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                if cached.dirs_key == dirs_key {
+                    return (
+                        cached.entries.clone(),
+                        cached.missing_dirs.clone(),
+                        cached.sources.clone(),
+                    );
+                }
+            }
+        }
+    }
+
+    let mut entries = Vec::new();
+    let mut missing_dirs = Vec::new();
+    let mut sources = Vec::new();
+    let mut source_name_counts: HashMap<String, usize> = HashMap::new();
+
+    for dir in clean_dirs {
+        let root = PathBuf::from(dir);
+        if !root.is_dir() {
+            missing_dirs.push(dir.clone());
+            continue;
+        }
+        let base_label = root
+            .file_name()
+            .and_then(|v| v.to_str())
+            .filter(|v| !v.is_empty())
+            .unwrap_or(dir.as_str())
+            .to_string();
+        let count = source_name_counts.entry(base_label.clone()).or_insert(0);
+        *count += 1;
+        let source_label = if *count == 1 {
+            base_label
+        } else {
+            format!("{base_label} ({count})")
+        };
+        sources.push(source_label.clone());
+        walk_local_icon_dir(&root, &root, &source_label, 0, &mut entries);
+        if entries.len() >= MAX_LOCAL_ICON_FILES {
+            break;
+        }
+    }
+
+    entries.sort_by(|a, b| {
+        a.source_dir
+            .cmp(&b.source_dir)
+            .then_with(|| a.name_lower.cmp(&b.name_lower))
+            .then_with(|| a.rel_path.cmp(&b.rel_path))
+    });
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(CachedLocalIconIndex {
+            dirs_key,
+            entries: entries.clone(),
+            missing_dirs: missing_dirs.clone(),
+            sources: sources.clone(),
+        });
+    }
+
+    (entries, missing_dirs, sources)
+}
+
+fn walk_local_icon_dir(
+    root: &Path,
+    current: &Path,
+    source_label: &str,
+    depth: usize,
+    out: &mut Vec<IndexedLocalIcon>,
+) {
+    if depth > MAX_LOCAL_ICON_DEPTH || out.len() >= MAX_LOCAL_ICON_FILES {
+        return;
+    }
+    let Ok(read_dir) = std::fs::read_dir(current) else {
+        return;
+    };
+    let mut subdirs = Vec::new();
+    for entry in read_dir.flatten() {
+        if out.len() >= MAX_LOCAL_ICON_FILES {
+            break;
+        }
+        let path = entry.path();
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            let dir_name = entry.file_name().to_string_lossy().to_string();
+            let lower = dir_name.to_ascii_lowercase();
+            if dir_name.starts_with('.') || SKIP_DIR_NAMES.contains(&lower.as_str()) {
+                continue;
+            }
+            subdirs.push(path);
+            continue;
+        }
+        if !ft.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|v| v.to_str())
+            .map(|v| v.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(
+            ext.as_str(),
+            "png" | "webp" | "svg" | "ico" | "jpg" | "jpeg" | "gif"
+        ) {
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or("")
+            .to_string();
+        if file_name.is_empty() {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .and_then(|v| v.to_str())
+            .filter(|v| !v.is_empty())
+            .unwrap_or(&file_name)
+            .to_string();
+        let rel_path = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name_lower = name.to_lowercase();
+        let search_haystack = format!(
+            "{} {} {}",
+            name_lower,
+            rel_path.to_lowercase(),
+            source_label.to_lowercase()
+        );
+        out.push(IndexedLocalIcon {
+            path,
+            name,
+            name_lower,
+            file_name,
+            source_dir: source_label.to_string(),
+            rel_path,
+            search_haystack,
+        });
+    }
+    for sub in subdirs {
+        if out.len() >= MAX_LOCAL_ICON_FILES {
+            break;
+        }
+        walk_local_icon_dir(root, &sub, source_label, depth + 1, out);
+    }
+}
+
+fn read_local_icon_data_url(
+    path: &Path,
+    max_png_dim: u32,
+    max_other_bytes: usize,
+) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("读取图标文件失败：{e}"))?;
+    if meta.len() == 0 {
+        return Err("图标文件内容为空".into());
+    }
+    if meta.len() > MAX_LOCAL_ICON_RAW_FILE_BYTES {
+        return Err("图标文件超过 12MB 限制".into());
+    }
+    let ext = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .map(|v| v.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if ext == "ico" {
+        #[cfg(windows)]
+        if let Some(png_url) = extract_icon_png_data_url(path) {
+            return Ok(png_url);
+        }
+        let bytes = std::fs::read(path).map_err(|e| format!("读取图标失败：{e}"))?;
+        if bytes.len() <= 380_000 {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            return Ok(format!("data:image/x-icon;base64,{encoded}"));
+        }
+        return Err("ICO 图标文件过大".into());
+    }
+
+    let bytes = std::fs::read(path).map_err(|e| format!("读取图标失败：{e}"))?;
+    if ext == "png" {
+        if bytes.len() <= 140_000 || max_png_dim == 0 {
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            return Ok(format!("data:image/png;base64,{encoded}"));
+        }
+        return encode_png_with_downscale(&bytes, max_png_dim);
+    }
+    if ext == "svg" {
+        if bytes.len() > 512_000 {
+            return Err("SVG 图标超过 512KB".into());
+        }
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Ok(format!("data:image/svg+xml;base64,{encoded}"));
+    }
+    let mime = match ext.as_str() {
+        "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        _ => return Err("不支持的图标格式".into()),
+    };
+    if bytes.len() > max_other_bytes {
+        return Err("图片文件超过体积限制".into());
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{encoded}"))
+}
+
+fn encode_png_with_downscale(bytes: &[u8], max_dim: u32) -> Result<String, String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(
+        png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA,
+    );
+    let mut reader = match decoder.read_info() {
+        Ok(r) => r,
+        Err(_) => {
+            if bytes.len() <= 380_000 {
+                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                return Ok(format!("data:image/png;base64,{encoded}"));
+            }
+            return Err("无法解析该 PNG 图片".into());
+        }
+    };
+    let mut buf = vec![0u8; reader.output_buffer_size().unwrap_or(0)];
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|e| format!("解码 PNG 失败：{e}"))?;
+    let src_w = info.width;
+    let src_h = info.height;
+    if src_w == 0 || src_h == 0 {
+        return Err("PNG 尺寸无效".into());
+    }
+    let raw = &buf[..info.buffer_size()];
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => raw.to_vec(),
+        png::ColorType::Rgb => {
+            let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+            for chunk in raw.chunks_exact(3) {
+                out.extend_from_slice(&[chunk[0], chunk[1], chunk[2], 255]);
+            }
+            out
+        }
+        png::ColorType::GrayscaleAlpha => {
+            let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+            for chunk in raw.chunks_exact(2) {
+                out.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
+            }
+            out
+        }
+        png::ColorType::Grayscale => {
+            let mut out = Vec::with_capacity((src_w * src_h * 4) as usize);
+            for &g in raw {
+                out.extend_from_slice(&[g, g, g, 255]);
+            }
+            out
+        }
+        _ => return Err("暂不支持该 PNG 色彩格式".into()),
+    };
+
+    let (dst_w, dst_h, resized) = if src_w <= max_dim && src_h <= max_dim {
+        (src_w, src_h, rgba)
+    } else {
+        let scale = (max_dim as f64 / src_w as f64).min(max_dim as f64 / src_h as f64);
+        let dw = ((src_w as f64 * scale).round() as u32).max(1);
+        let dh = ((src_h as f64 * scale).round() as u32).max(1);
+        let mut dst = vec![0u8; (dw * dh * 4) as usize];
+        for y in 0..dh {
+            let sy0 = (y as u64 * src_h as u64 / dh as u64) as u32;
+            let sy1 = (((y + 1) as u64 * src_h as u64 + dh as u64 - 1) / dh as u64)
+                .max(sy0 as u64 + 1)
+                .min(src_h as u64) as u32;
+            for x in 0..dw {
+                let sx0 = (x as u64 * src_w as u64 / dw as u64) as u32;
+                let sx1 = (((x + 1) as u64 * src_w as u64 + dw as u64 - 1) / dw as u64)
+                    .max(sx0 as u64 + 1)
+                    .min(src_w as u64) as u32;
+                let mut r_sum = 0u64;
+                let mut g_sum = 0u64;
+                let mut b_sum = 0u64;
+                let mut a_sum = 0u64;
+                let mut count = 0u64;
+                for sy in sy0..sy1 {
+                    let row_off = (sy * src_w) as usize;
+                    for sx in sx0..sx1 {
+                        let idx = (row_off + sx as usize) * 4;
+                        let a = rgba[idx + 3] as u64;
+                        r_sum += rgba[idx] as u64 * a;
+                        g_sum += rgba[idx + 1] as u64 * a;
+                        b_sum += rgba[idx + 2] as u64 * a;
+                        a_sum += a;
+                        count += 1;
+                    }
+                }
+                let dst_idx = ((y * dw + x) * 4) as usize;
+                if a_sum > 0 && count > 0 {
+                    dst[dst_idx] = ((r_sum + a_sum / 2) / a_sum).min(255) as u8;
+                    dst[dst_idx + 1] = ((g_sum + a_sum / 2) / a_sum).min(255) as u8;
+                    dst[dst_idx + 2] = ((b_sum + a_sum / 2) / a_sum).min(255) as u8;
+                    dst[dst_idx + 3] = ((a_sum + count / 2) / count).min(255) as u8;
+                }
+            }
+        }
+        (dw, dh, dst)
+    };
+
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, dst_w, dst_h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|e| format!("写入 PNG 头失败：{e}"))?;
+        writer
+            .write_image_data(&resized)
+            .map_err(|e| format!("编码 PNG 失败：{e}"))?;
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+    Ok(format!("data:image/png;base64,{encoded}"))
 }
 
 pub fn fetch_website_meta(raw_url: &str) -> WebsiteMeta {
@@ -1541,5 +2045,109 @@ mod tests {
             hrefs,
             vec!["/assets/favicon.ico", "https://cdn.example.com/apple.png"]
         );
+    }
+
+    fn make_noisy_png(width: u32, height: u32) -> Vec<u8> {
+        let mut rgba = vec![0u8; (width * height * 4) as usize];
+        let mut seed: u32 = 0x1234_5678;
+        for px in rgba.chunks_exact_mut(4) {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            px[0] = (seed >> 24) as u8;
+            px[1] = (seed >> 16) as u8;
+            px[2] = (seed >> 8) as u8;
+            px[3] = 255;
+        }
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_image_data(&rgba).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn scans_local_icon_dirs_recursively_with_search_pagination_and_skip_hidden() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pack_a = tmp.path().join("CraftEcho");
+        let nested = pack_a.join("drawable-nodpi");
+        let git_dir = pack_a.join(".git");
+        let pack_b = tmp.path().join("Thiings");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(&git_dir).unwrap();
+        std::fs::create_dir_all(&pack_b).unwrap();
+
+        let tiny_svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><rect width='24' height='24'/></svg>";
+        std::fs::write(nested.join("wechat.svg"), tiny_svg).unwrap();
+        std::fs::write(nested.join("telegram.svg"), tiny_svg).unwrap();
+        std::fs::write(nested.join("readme.txt"), b"ignore me").unwrap();
+        std::fs::write(git_dir.join("hidden.svg"), tiny_svg).unwrap();
+        std::fs::write(pack_b.join("rune-stone.png"), make_noisy_png(32, 32)).unwrap();
+
+        let missing = tmp.path().join("NotExists");
+        let dirs = vec![
+            pack_a.to_string_lossy().to_string(),
+            pack_b.to_string_lossy().to_string(),
+            missing.to_string_lossy().to_string(),
+        ];
+
+        let page1 = scan_local_icon_dirs(&dirs, None, None, 0, 2, true);
+        assert_eq!(page1.total, 3);
+        assert_eq!(page1.matched, 3);
+        assert_eq!(page1.items.len(), 2);
+        assert!(page1.has_more);
+        assert_eq!(page1.missing_dirs.len(), 1);
+        assert_eq!(page1.sources, vec!["CraftEcho", "Thiings"]);
+
+        let page2 = scan_local_icon_dirs(&dirs, None, None, 2, 2, false);
+        assert_eq!(page2.items.len(), 1);
+        assert!(!page2.has_more);
+
+        let searched = scan_local_icon_dirs(&dirs, Some("rune thiings"), None, 0, 10, false);
+        assert_eq!(searched.matched, 1);
+        assert_eq!(searched.items[0].name, "rune-stone");
+        assert!(searched.items[0]
+            .data_url
+            .starts_with("data:image/png;base64,"));
+
+        let filtered_src = scan_local_icon_dirs(&dirs, None, Some("CraftEcho"), 0, 10, false);
+        assert_eq!(filtered_src.matched, 2);
+        assert!(filtered_src
+            .items
+            .iter()
+            .all(|i| i.source_dir == "CraftEcho"));
+    }
+
+    #[test]
+    fn auto_downscales_oversized_png_in_custom_and_local_loader() {
+        let tmp = tempfile::tempdir().unwrap();
+        let big_png = make_noisy_png(512, 512);
+        assert!(
+            big_png.len() > 380_000,
+            "expected noisy 512x512 png > 380KB, got {}",
+            big_png.len()
+        );
+        let file = tmp.path().join("thiings-3d.png");
+        std::fs::write(&file, &big_png).unwrap();
+
+        let picked = load_custom_icon_file(&file).expect("should auto-downscale oversized png");
+        assert_eq!(picked.len(), 1);
+        assert!(picked[0].data_url.starts_with("data:image/png;base64,"));
+        let raw_b64 = picked[0]
+            .data_url
+            .strip_prefix("data:image/png;base64,")
+            .unwrap();
+        let decoded_png = base64::engine::general_purpose::STANDARD
+            .decode(raw_b64)
+            .unwrap();
+        let decoder = png::Decoder::new(std::io::Cursor::new(&decoded_png));
+        let reader = decoder.read_info().unwrap();
+        assert_eq!(reader.info().width, 128);
+        assert_eq!(reader.info().height, 128);
+
+        let local_url = load_local_icon_data(&file).expect("local loader should downscale png");
+        assert!(local_url.starts_with("data:image/png;base64,"));
     }
 }

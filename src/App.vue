@@ -57,6 +57,7 @@ import type {
   IconCandidate,
   LauncherItem,
   LobeIconEntry,
+  LocalIconItem,
   NetworkProxyConfig,
   TerminalShell,
   UiTheme,
@@ -406,7 +407,22 @@ const addDialogOpen = ref(false),
   lobeIconsCatalog = ref<LobeIconEntry[]>([]),
   lobeSearch = ref(""),
   lobeStyle = ref<"auto" | "dark" | "transparent">("auto"),
-  lobeShowAll = ref(false);
+  lobeShowAll = ref(false),
+  localIconDirs = ref<string[]>([]),
+  localIconPickerOpen = ref(false),
+  localIconLoading = ref(false),
+  localIconLoadingMore = ref(false),
+  localIconItems = ref<LocalIconItem[]>([]),
+  localIconTotal = ref(0),
+  localIconMatched = ref(0),
+  localIconHasMore = ref(false),
+  localIconMissingDirs = ref<string[]>([]),
+  localIconSources = ref<string[]>([]),
+  localIconSourceFilter = ref("全部"),
+  localIconSearch = ref(""),
+  localIconSelectedPath = ref<string | null>(null);
+let localIconSearchTimer = 0;
+let localIconLoadSeq = 0;
 const badgeColorPresets = [
   "#3b82f6",
   "#6366f1",
@@ -544,6 +560,7 @@ function buildLobeIconDataUrl(
 async function toggleLobePicker() {
   lobePickerOpen.value = !lobePickerOpen.value;
   if (!lobePickerOpen.value) return;
+  localIconPickerOpen.value = false;
   if (!lobeIconsCatalog.value.length && !lobeIconsLoading.value) {
     lobeIconsLoading.value = true;
     try {
@@ -581,8 +598,182 @@ const totalLobeMatches = computed(() => {
 });
 function selectLobeIcon(entry: LobeIconEntry) {
   addCustomIcon.value = buildLobeIconDataUrl(entry, lobeStyle.value);
+  localIconSelectedPath.value = null;
   toast(`已选用 Lobe 图标：${entry.name}`);
 }
+function folderDisplayName(dirPath: string) {
+  const clean = dirPath.replace(/[\\/]+$/, "");
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || clean;
+}
+async function persistLocalIconDirs(next: string[]) {
+  localIconDirs.value = next;
+  await api.settingsSet("local_icon_dirs", JSON.stringify(next));
+}
+async function loadLocalIcons(options?: {
+  reset?: boolean;
+  forceRefresh?: boolean;
+}) {
+  if (!desktop) return;
+  if (!localIconDirs.value.length) {
+    localIconItems.value = [];
+    localIconTotal.value = 0;
+    localIconMatched.value = 0;
+    localIconHasMore.value = false;
+    localIconMissingDirs.value = [];
+    localIconSources.value = [];
+    localIconSourceFilter.value = "全部";
+    return;
+  }
+  const reset = options?.reset !== false;
+  const offset = reset ? 0 : localIconItems.value.length;
+  const seq = ++localIconLoadSeq;
+  if (reset) localIconLoading.value = true;
+  else localIconLoadingMore.value = true;
+  try {
+    const page = await api.scanLocalIconDirs(localIconDirs.value, {
+      query: localIconSearch.value.trim(),
+      sourceFilter: localIconSourceFilter.value,
+      offset,
+      limit: 48,
+      forceRefresh: Boolean(options?.forceRefresh),
+    });
+    if (seq !== localIconLoadSeq) return;
+    localIconTotal.value = page.total;
+    localIconMatched.value = page.matched;
+    localIconHasMore.value = page.has_more;
+    localIconMissingDirs.value = page.missing_dirs;
+    localIconSources.value = page.sources;
+    if (
+      localIconSourceFilter.value !== "全部" &&
+      !page.sources.includes(localIconSourceFilter.value)
+    ) {
+      localIconSourceFilter.value = "全部";
+    }
+    if (reset) {
+      localIconItems.value = page.items;
+    } else {
+      const seen = new Set(localIconItems.value.map((i) => i.path));
+      localIconItems.value = [
+        ...localIconItems.value,
+        ...page.items.filter((i) => !seen.has(i.path)),
+      ];
+    }
+  } catch (e) {
+    if (seq === localIconLoadSeq) notifyError(e);
+  } finally {
+    if (seq === localIconLoadSeq) {
+      localIconLoading.value = false;
+      localIconLoadingMore.value = false;
+    }
+  }
+}
+async function toggleLocalIconPicker() {
+  localIconPickerOpen.value = !localIconPickerOpen.value;
+  if (!localIconPickerOpen.value) return;
+  lobePickerOpen.value = false;
+  if (desktop && localIconDirs.value.length) {
+    await loadLocalIcons({ reset: true, forceRefresh: false });
+  }
+}
+async function addLocalIconDir() {
+  if (!desktop) {
+    return toast("选择本地图标库目录需要在 ShineKy 桌面客户端中使用");
+  }
+  try {
+    const picked = await api.chooseFolder();
+    if (!picked) return;
+    const normalized = picked.trim().replace(/[\\/]+$/, "");
+    if (!normalized) return;
+    const exists = localIconDirs.value.some(
+      (d) => d.trim().replace(/[\\/]+$/, "").toLowerCase() === normalized.toLowerCase(),
+    );
+    if (exists) {
+      toast("该图标目录已在列表中");
+      return;
+    }
+    await persistLocalIconDirs([...localIconDirs.value, normalized]);
+    toast(`已添加本地图标目录：${folderDisplayName(normalized)}`);
+    await loadLocalIcons({ reset: true, forceRefresh: true });
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function removeLocalIconDir(dir: string) {
+  const next = localIconDirs.value.filter((d) => d !== dir);
+  await persistLocalIconDirs(next);
+  localIconSourceFilter.value = "全部";
+  toast(`已移除图标目录：${folderDisplayName(dir)}（未删除原文件）`);
+  await loadLocalIcons({ reset: true, forceRefresh: true });
+}
+async function openLocalIconDir(dir: string) {
+  try {
+    await api.openLocalPath(dir);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function normalizeIconDataUrlForStore(dataUrl: string): Promise<string> {
+  if (
+    dataUrl.length <= 260_000 ||
+    dataUrl.startsWith("data:image/svg+xml") ||
+    dataUrl.startsWith("data:image/gif")
+  ) {
+    return dataUrl;
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("图片解码失败"));
+      el.src = dataUrl;
+    });
+    const maxDim = 128;
+    const w = img.naturalWidth || maxDim;
+    const h = img.naturalHeight || maxDim;
+    const scale = Math.min(1, maxDim / w, maxDim / h);
+    const dw = Math.max(1, Math.round(w * scale));
+    const dh = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = dw;
+    canvas.height = dh;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, dw, dh);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return dataUrl;
+  }
+}
+async function selectLocalIcon(item: LocalIconItem) {
+  try {
+    const raw = await api.loadLocalIconData(item.path);
+    addCustomIcon.value = await normalizeIconDataUrlForStore(raw);
+    localIconSelectedPath.value = item.path;
+    toast(`已选用本地图标：${item.name}`);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+watch([localIconSearch, localIconSourceFilter], () => {
+  if (!localIconPickerOpen.value) return;
+  window.clearTimeout(localIconSearchTimer);
+  localIconSearchTimer = window.setTimeout(() => {
+    void loadLocalIcons({ reset: true, forceRefresh: false });
+  }, 150);
+});
+watch([screen, settingsTab], ([curScreen, curTab]) => {
+  if (
+    curScreen === "settings" &&
+    curTab === 3 &&
+    desktop &&
+    localIconDirs.value.length &&
+    localIconTotal.value === 0 &&
+    !localIconLoading.value
+  ) {
+    void loadLocalIcons({ reset: true, forceRefresh: false });
+  }
+});
 function resetIconPickerState(existingCustomIcon: string | null = null, existingAutoIcon: string | null = null) {
   addCustomIcon.value = existingCustomIcon;
   addOriginalIcon.value = existingAutoIcon;
@@ -596,6 +787,10 @@ function resetIconPickerState(existingCustomIcon: string | null = null, existing
   lobePickerOpen.value = false;
   lobeSearch.value = "";
   lobeShowAll.value = false;
+  localIconPickerOpen.value = false;
+  localIconSearch.value = "";
+  localIconSourceFilter.value = "全部";
+  localIconSelectedPath.value = null;
 }
 async function loadIconCandidatesNow() {
   if (!addDialogOpen.value || !desktop) return;
@@ -650,6 +845,7 @@ async function pickCustomIconFile() {
       ),
     ];
     addCustomIcon.value = picked[0].data_url;
+    localIconSelectedPath.value = null;
     iconGroupFilter.value = "全部";
     toast(
       picked.length > 1
@@ -2460,6 +2656,20 @@ async function syncSettings() {
     envVars.value = [];
   }
   try {
+    const savedIconDirs = JSON.parse(conf.local_icon_dirs || "null") as
+      | string[]
+      | null;
+    if (Array.isArray(savedIconDirs)) {
+      localIconDirs.value = savedIconDirs
+        .map((d) => String(d).trim())
+        .filter(Boolean);
+    } else {
+      localIconDirs.value = [];
+    }
+  } catch {
+    localIconDirs.value = [];
+  }
+  try {
     const saved = JSON.parse(conf.shortcuts || "null") as Partial<typeof defaultShortcuts> | null;
     shortcuts.value = {
       mainWindow: saved?.mainWindow || defaultShortcuts.mainWindow,
@@ -3417,7 +3627,62 @@ onUnmounted(() => {
                   bad.target
                 }}</span>
               </div>
-            </div></template
+            </div>
+            <h2>本地图标库目录</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span>已配置图标目录</span>
+                <div class="row-actions">
+                  <button
+                    v-if="localIconDirs.length"
+                    class="text-button"
+                    @click="loadLocalIcons({ reset: true, forceRefresh: true })"
+                  >
+                    重新扫描
+                  </button>
+                  <button class="primary-button" @click="addLocalIconDir">
+                    <FolderOpen />添加目录…
+                  </button>
+                </div>
+              </div>
+              <div v-if="!localIconDirs.length" class="setting-row">
+                <span>尚未添加本机图标文件夹</span>
+                <span class="muted-text">支持 PNG / WEBP / SVG / ICO / JPG / GIF</span>
+              </div>
+              <div
+                v-for="dir in localIconDirs"
+                :key="dir"
+                class="setting-row local-icon-dir-row"
+              >
+                <div class="local-icon-dir-info">
+                  <strong>{{ folderDisplayName(dir) }}</strong>
+                  <span class="path-ellipsis" :title="dir">{{ dir }}</span>
+                </div>
+                <div class="row-actions">
+                  <span
+                    v-if="localIconMissingDirs.includes(dir)"
+                    class="dir-missing-badge"
+                    >目录不存在</span
+                  >
+                  <button class="text-button" @click="openLocalIconDir(dir)">
+                    打开
+                  </button>
+                  <button
+                    class="text-button danger-btn"
+                    @click="removeLocalIconDir(dir)"
+                  >
+                    移除
+                  </button>
+                </div>
+              </div>
+              <div v-if="localIconDirs.length && localIconTotal > 0" class="setting-row">
+                <span>已索引图标数量</span>
+                <span>共 {{ localIconTotal }} 个（仅读取不修改原文件）</span>
+              </div>
+            </div>
+            <p class="note">
+              添加本机图标目录（例如下载到本地的 CraftEcho-Icons、Thiings 或个人图标包）后，在新建/编辑项目时可直接通过「本地图标库」按文件名搜索选用；移除目录仅解除关联，不会删除硬盘上的文件。
+            </p></template
           >
           <template v-else-if="settingsTab === 4"
             ><h2>快速搜索</h2>
@@ -4117,7 +4382,10 @@ onUnmounted(() => {
                   v-if="addCustomIcon"
                   type="button"
                   class="text-button"
-                  @click="addCustomIcon = null"
+                  @click="
+                    addCustomIcon = null;
+                    localIconSelectedPath = null;
+                  "
                 >
                   默认图标
                 </button>
@@ -4132,11 +4400,140 @@ onUnmounted(() => {
                   v-if="desktop"
                   type="button"
                   class="text-button"
+                  @click="toggleLocalIconPicker"
+                >
+                  {{ localIconPickerOpen ? "收起本地库" : "本地图标库" }}
+                </button>
+                <button
+                  v-if="desktop"
+                  type="button"
+                  class="text-button"
                   @click="pickCustomIconFile"
                 >
                   自选图标/图片…
                 </button>
               </div>
+            </div>
+            <div v-if="localIconPickerOpen" class="lobe-picker-panel">
+              <div v-if="!localIconDirs.length" class="local-icon-empty">
+                <p>
+                  尚未配置本地图标库目录。选择一个包含 PNG / WEBP / SVG / ICO 的本机文件夹即可直接搜索选用（自动递归扫描子目录，不复制不修改原文件）。
+                </p>
+                <button
+                  type="button"
+                  class="primary-button"
+                  @click="addLocalIconDir"
+                >
+                  <FolderOpen />选择本地图标文件夹…
+                </button>
+              </div>
+              <template v-else>
+                <div class="lobe-picker-bar">
+                  <div class="local-icon-bar-top">
+                    <input
+                      v-model="localIconSearch"
+                      placeholder="按文件名或子目录搜索本地图标…"
+                      class="lobe-search-input"
+                      @keydown.enter.prevent
+                    />
+                    <button
+                      type="button"
+                      class="text-button"
+                      title="添加更多本地图标文件夹"
+                      @click="addLocalIconDir"
+                    >
+                      + 目录
+                    </button>
+                    <button
+                      type="button"
+                      class="text-button"
+                      title="重新扫描本地图标文件夹"
+                      @click="loadLocalIcons({ reset: true, forceRefresh: true })"
+                    >
+                      刷新
+                    </button>
+                  </div>
+                  <div
+                    v-if="localIconSources.length > 1"
+                    class="lobe-style-tabs local-source-tabs"
+                  >
+                    <button
+                      type="button"
+                      :class="{ active: localIconSourceFilter === '全部' }"
+                      @click="localIconSourceFilter = '全部'"
+                    >
+                      全部
+                    </button>
+                    <button
+                      v-for="src in localIconSources"
+                      :key="src"
+                      type="button"
+                      :class="{ active: localIconSourceFilter === src }"
+                      @click="localIconSourceFilter = src"
+                    >
+                      {{ src }}
+                    </button>
+                  </div>
+                </div>
+                <div v-if="localIconMissingDirs.length" class="local-icon-warn">
+                  部分已配置目录当前不可访问：{{
+                    localIconMissingDirs.map(folderDisplayName).join("、")
+                  }}
+                </div>
+                <div v-if="localIconLoading" class="icon-picker-tip">
+                  正在扫描本地图标库目录…
+                </div>
+                <div
+                  v-else-if="!localIconItems.length"
+                  class="icon-picker-tip"
+                >
+                  {{
+                    localIconSearch.trim()
+                      ? "未找到匹配的本地图标，请尝试其他关键词"
+                      : "所选目录下未发现 PNG / WEBP / SVG / ICO / JPG / GIF 图标文件"
+                  }}
+                </div>
+                <template v-else>
+                  <div class="icon-grid-picker lobe-grid">
+                    <button
+                      v-for="item in localIconItems"
+                      :key="item.path"
+                      type="button"
+                      class="icon-swatch"
+                      :class="{
+                        active:
+                          Boolean(addCustomIcon) &&
+                          localIconSelectedPath === item.path,
+                      }"
+                      :title="`${item.source_dir} / ${item.rel_path}`"
+                      @click="selectLocalIcon(item)"
+                    >
+                      <img
+                        :src="item.data_url"
+                        :alt="item.name"
+                        loading="lazy"
+                        draggable="false"
+                      />
+                      <small>{{ item.name }}</small>
+                    </button>
+                  </div>
+                  <div class="lobe-picker-foot">
+                    <span>
+                      已显示 {{ localIconItems.length }} / {{ localIconMatched }}
+                      个匹配（共 {{ localIconTotal }} 个本地图标）
+                    </span>
+                    <button
+                      v-if="localIconHasMore"
+                      type="button"
+                      class="text-button"
+                      :disabled="localIconLoadingMore"
+                      @click="loadLocalIcons({ reset: false, forceRefresh: false })"
+                    >
+                      {{ localIconLoadingMore ? "加载中…" : "加载更多" }}
+                    </button>
+                  </div>
+                </template>
+              </template>
             </div>
             <div v-if="lobePickerOpen" class="lobe-picker-panel">
               <div class="lobe-picker-bar">
@@ -4245,7 +4642,10 @@ onUnmounted(() => {
                 class="icon-swatch"
                 :class="{ active: !addCustomIcon }"
                 title="使用本软件默认图标"
-                @click="addCustomIcon = null"
+                @click="
+                  addCustomIcon = null;
+                  localIconSelectedPath = null;
+                "
               >
                 <Globe v-if="addType === '网址'" />
                 <Folder v-else-if="addType === '文件夹'" />
@@ -4259,7 +4659,10 @@ onUnmounted(() => {
                 class="icon-swatch"
                 :class="{ active: addCustomIcon === cand.data_url }"
                 :title="`${cand.group} · ${cand.label}`"
-                @click="addCustomIcon = cand.data_url"
+                @click="
+                  addCustomIcon = cand.data_url;
+                  localIconSelectedPath = null;
+                "
               >
                 <img :src="cand.data_url" :alt="cand.label" draggable="false" />
                 <small>{{ cand.label }}</small>

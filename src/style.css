@@ -1296,6 +1296,7 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
 .icon-picker-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 .icon-preview-box {
@@ -1335,7 +1336,9 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
 }
 .icon-picker-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
   flex: none;
 }
 .sheet .icon-picker-actions button,
@@ -1902,6 +1905,84 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   background: none;
   color: var(--accent);
   font-size: 11px;
+}
+.local-icon-bar-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.local-icon-bar-top .lobe-search-input {
+  flex: 1;
+  min-width: 0;
+}
+.sheet .local-icon-bar-top .text-button {
+  flex: none;
+  padding: 4px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--accent);
+  font-size: 11px;
+}
+.local-source-tabs {
+  flex-wrap: wrap;
+}
+.local-icon-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 2px;
+}
+.local-icon-empty p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.local-icon-warn {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--line));
+  background: color-mix(in srgb, #f59e0b 10%, var(--paper));
+  color: #b45309;
+  font-size: 11px;
+}
+[data-theme="dark"] .local-icon-warn {
+  color: #fbbf24;
+}
+.local-icon-dir-row {
+  gap: 10px;
+}
+.local-icon-dir-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.local-icon-dir-info strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.local-icon-dir-info .path-ellipsis {
+  font-size: 11px;
+  color: var(--muted);
+}
+.dir-missing-badge {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  color: #b91c1c;
+  background: color-mix(in srgb, #ef4444 12%, var(--paper));
+  border: 1px solid color-mix(in srgb, #ef4444 35%, var(--line));
+}
+[data-theme="dark"] .dir-missing-badge {
+  color: #fca5a5;
+}
+.muted-text {
+  font-size: 12px;
+  color: var(--muted);
 }
 .shortcut-button,
 .switch-button {

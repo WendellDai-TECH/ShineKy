@@ -72,3 +72,20 @@ export interface LobeIconEntry {
   svg: string;
   q?: string;
 }
+export interface LocalIconItem {
+  path: string;
+  name: string;
+  file_name: string;
+  source_dir: string;
+  rel_path: string;
+  data_url: string;
+}
+export interface LocalIconPage {
+  total: number;
+  matched: number;
+  offset: number;
+  has_more: boolean;
+  items: LocalIconItem[];
+  missing_dirs: string[];
+  sources: string[];
+}

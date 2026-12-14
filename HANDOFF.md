@@ -417,8 +417,8 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
 - **构建与测试结果**：
   - `npm run build`（`vue-tsc --noEmit && vite build`）：通过。
   - `cargo fmt --manifest-path src-tauri/Cargo.toml --check`：通过。
-  - `cargo test --manifest-path src-tauri/Cargo.toml`：18/18 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化、`custom_icon` 持久化与备份恢复、多图标与系统文件夹图标提取、HTML 标题与 Favicon 解析、快捷方式文件名清洗）。
-  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe` 已重启运行。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：20/20 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化、`custom_icon` 持久化与备份恢复、多图标与系统文件夹图标提取、HTML 标题与 Favicon 解析、快捷方式文件名清洗、本地图标库递归扫描/检索/分页及大尺寸 PNG 自动缩图）。
+  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe`（13,030,912 字节）已重启运行（PID 69488）。
 - **项目图标自由选择与网站标题/Favicon 抓取**：
   - `store.rs` 为 `item` 表自动迁移新增 `custom_icon` 列，备份导出/恢复同步兼容旧数据并保留用户自选图标。
   - `icon.rs` 新增 `list_icon_candidates`、`load_custom_icon_file` 与基于 Windows 原生 `WinHTTP` 的 `fetch_website_meta`：
@@ -430,3 +430,5 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
   - 新增 `src-tauri/src/shell_actions.rs`，为项目右键菜单补全：以管理员身份运行(A)、打开方式(W)、打开文件所在位置(F)、原生 Windows 资源管理器菜单(X)（`IShellFolder` + `IContextMenu`）、复制完整路径(C)、创建桌面快捷方式(S)、新建项目(N)、按名称排序(R)、编辑项目信息(E)、更换图标与删除，并支持菜单展开时按字母键触发。
   - 顶部标题栏实现基于窗口宽度的响应式收纳：`<=980px` 时将「设置」「快捷键说明」「关于」统一收纳在 `...` 更多菜单中；窗口拉宽超过 `980px`、`1080px`、`1180px` 时依次移出到顶部直接以仅图标按钮显示，全展开时「关于」位于关闭按钮左侧。
   - 新增「关于 ShineKy 闪启」弹窗（版权归属 **Wendell Dai**，包含版本、诊断信息复制、数据隐私声明、软件版权与免责协议、第三方开源组件列表与退出入口）及「快捷键说明」弹窗（动态读取当前自定义热键、来源直达及折叠操作说明）。
+    - **本地自选图标库目录**：在「设置 → 项目 → 本地图标库目录」与项目图标选择器「本地图标库」面板支持添加多个本机图标文件夹（持久化至 SQLite `settings.local_icon_dirs`，只读不修改不删除原文件）。Rust 侧（`scan_local_icon_dirs` / `load_local_icon_data`）支持最多 6 层递归扫描（自动跳过 `.git`、`node_modules` 等目录，支持 PNG/WEBP/SVG/ICO/JPG/GIF）、内存索引缓存、多关键词与目录分组过滤、48 项按需分页预览，以及大尺寸 PNG（如 512–1024px 的 3D 图标，最高 12MB）自动盒滤波缩图至 96px/128px；同时升级「自选图标/图片…」单个大 PNG 的自动缩图，前端对超体积 WEBP/JPG 在保存前经 `<canvas>` 压至 128px 以保持 `shineky.db` 轻量。
+    - **第三方图标集授权核查**：已核查 `gaodeng/CraftEcho-Icons`（仅外壳代码开源，图标素材不授权二次分发/商用）与 `thiings.co`（免费版仅限个人非商逐个下载且须署名、禁止全库抓取与再分发；付费版亦禁止作为独立图标素材包再分发），均不内置打包进 ShineKy；用户下载到本机的个人图标可直接挂入「本地图标库目录」检索选用。

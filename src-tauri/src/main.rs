@@ -796,6 +796,40 @@ async fn fetch_website_meta(url: String) -> Result<icon::WebsiteMeta, String> {
         .map_err(|e| format!("获取网页信息异常：{e}"))
 }
 #[tauri::command]
+async fn scan_local_icon_dirs(
+    dirs: Vec<String>,
+    query: Option<String>,
+    source_filter: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+    force_refresh: Option<bool>,
+) -> Result<icon::LocalIconPage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        icon::scan_local_icon_dirs(
+            &dirs,
+            query.as_deref(),
+            source_filter.as_deref(),
+            offset.unwrap_or(0),
+            limit.unwrap_or(48),
+            force_refresh.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| format!("扫描本地图标库异常：{e}"))
+}
+#[tauri::command]
+async fn load_local_icon_data(path: String) -> Result<String, String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.chars().any(char::is_control) {
+        return Err("图标文件路径无效".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        icon::load_local_icon_data(std::path::Path::new(&trimmed))
+    })
+    .await
+    .map_err(|e| format!("读取本地图标异常：{e}"))?
+}
+#[tauri::command]
 fn reveal_in_explorer(target: String) -> Result<(), String> {
     let t = target.trim();
     if t.is_empty() || t.len() > 4096 || t.chars().any(char::is_control) {
@@ -1749,6 +1783,8 @@ fn main() {
             list_icon_candidates,
             pick_custom_icon,
             fetch_website_meta,
+            scan_local_icon_dirs,
+            load_local_icon_data,
             add_dropped_paths,
             reveal_in_explorer,
             get_data_dir,
