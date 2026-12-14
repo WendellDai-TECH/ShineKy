@@ -9,6 +9,137 @@ mod shell_actions;
 mod store;
 mod updater;
 mod withicons;
+
+struct TrayLabels {
+    show: &'static str,
+    settings: &'static str,
+    quit: &'static str,
+    tooltip: &'static str,
+}
+
+/// Tray labels depend on the effective UI language. "system" follows Windows,
+/// and any unsupported locale falls back to English.
+fn tray_labels(language: &str) -> TrayLabels {
+    let effective = if language == "system" || language.is_empty() {
+        let locale = sys_locale();
+        TrayLabels {
+            show: match locale.as_str() {
+                l if l.starts_with("zh") => "打开闪启",
+                l if l.starts_with("ja") => "ShineKy を開く",
+                l if l.starts_with("ko") => "ShineKy 열기",
+                l if l.starts_with("de") => "ShineKy öffnen",
+                l if l.starts_with("es") => "Abrir ShineKy",
+                l if l.starts_with("fr") => "Ouvrir ShineKy",
+                _ => "Open ShineKy",
+            },
+            settings: match locale.as_str() {
+                l if l.starts_with("zh") => "设置",
+                l if l.starts_with("ja") => "設定",
+                l if l.starts_with("ko") => "설정",
+                l if l.starts_with("de") => "Einstellungen",
+                l if l.starts_with("es") => "Configuración",
+                l if l.starts_with("fr") => "Paramètres",
+                _ => "Settings",
+            },
+            quit: match locale.as_str() {
+                l if l.starts_with("zh") => "退出",
+                l if l.starts_with("ja") => "終了",
+                l if l.starts_with("ko") => "종료",
+                l if l.starts_with("de") => "Beenden",
+                l if l.starts_with("es") => "Salir",
+                l if l.starts_with("fr") => "Quitter",
+                _ => "Quit",
+            },
+            tooltip: "ShineKy",
+        }
+    } else {
+        match language {
+            "zh" => TrayLabels {
+                show: "打开闪启",
+                settings: "设置",
+                quit: "退出",
+                tooltip: "ShineKy 闪启",
+            },
+            "ja" => TrayLabels {
+                show: "ShineKy を開く",
+                settings: "設定",
+                quit: "終了",
+                tooltip: "ShineKy",
+            },
+            "ko" => TrayLabels {
+                show: "ShineKy 열기",
+                settings: "설정",
+                quit: "종료",
+                tooltip: "ShineKy",
+            },
+            "de" => TrayLabels {
+                show: "ShineKy öffnen",
+                settings: "Einstellungen",
+                quit: "Beenden",
+                tooltip: "ShineKy",
+            },
+            "es" => TrayLabels {
+                show: "Abrir ShineKy",
+                settings: "Configuración",
+                quit: "Salir",
+                tooltip: "ShineKy",
+            },
+            "fr" => TrayLabels {
+                show: "Ouvrir ShineKy",
+                settings: "Paramètres",
+                quit: "Quitter",
+                tooltip: "ShineKy",
+            },
+            _ => TrayLabels {
+                show: "Open ShineKy",
+                settings: "Settings",
+                quit: "Quit",
+                tooltip: "ShineKy",
+            },
+        }
+    };
+    effective
+}
+
+#[cfg(windows)]
+fn sys_locale() -> String {
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    let mut buf = [0u16; 85];
+    let len = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 1 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..(len as usize) - 1]).to_lowercase()
+}
+
+#[cfg(not(windows))]
+fn sys_locale() -> String {
+    std::env::var("LANG").unwrap_or_default().to_lowercase()
+}
+
+#[cfg(windows)]
+fn rebuild_tray_menu(app: &tauri::AppHandle) {
+    use tauri::menu::{Menu, MenuItem};
+    let labels = tray_labels(
+        &app.state::<store::Store>()
+            .settings()
+            .unwrap_or_default()
+            .get("ui_language")
+            .cloned()
+            .unwrap_or_else(|| "system".into()),
+    );
+    let show = MenuItem::with_id(app, "show", labels.show, true, None::<&str>);
+    let settings = MenuItem::with_id(app, "settings", labels.settings, true, None::<&str>);
+    let quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>);
+    if let (Ok(show), Ok(settings), Ok(quit)) = (show, settings, quit) {
+        if let Ok(menu) = Menu::with_items(app, &[&show, &settings, &quit]) {
+            if let Some(tray) = app.tray_by_id("main-tray") {
+                let _ = tray.set_menu(Some(menu));
+                let _ = tray.set_tooltip(Some(labels.tooltip));
+            }
+        }
+    }
+}
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     OnceLock,
@@ -1674,6 +1805,7 @@ fn settings_set(
     key: String,
     value: String,
     state: tauri::State<'_, store::Store>,
+    app: tauri::AppHandle,
 ) -> Result<(), String> {
     state.setting(&key, &value)?;
     #[cfg(windows)]
@@ -1682,6 +1814,10 @@ fn settings_set(
         "double_ctrl" => DOUBLE_CTRL_ENABLED.store(value == "true", Ordering::Release),
         "double_alt" => DOUBLE_ALT_ENABLED.store(value == "true", Ordering::Release),
         _ => {}
+    }
+    #[cfg(windows)]
+    if key == "ui_language" {
+        rebuild_tray_menu(&app);
     }
     Ok(())
 }
@@ -1774,12 +1910,20 @@ fn main() {
                 menu::{Menu, MenuItem},
                 tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
             };
-            let show = MenuItem::with_id(app, "show", "打开闪启", true, None::<&str>)?;
-            let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let initial_language = app
+                .state::<store::Store>()
+                .settings()
+                .unwrap_or_default()
+                .get("ui_language")
+                .cloned()
+                .unwrap_or_else(|| "system".into());
+            let labels = tray_labels(&initial_language);
+            let show = MenuItem::with_id(app, "show", labels.show, true, None::<&str>)?;
+            let settings = MenuItem::with_id(app, "settings", labels.settings, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", labels.quit, true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
-            TrayIconBuilder::new()
-                .tooltip("ShineKy 闪启")
+            TrayIconBuilder::with_id("main-tray")
+                .tooltip(labels.tooltip)
                 .icon(
                     app.default_window_icon()
                         .cloned()

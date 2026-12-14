@@ -214,6 +214,15 @@
         flex-wrap: wrap;
         gap: 12px;
       }
+      .lang-select {
+        height: 30px;
+        padding: 0 26px 0 10px;
+        cursor: pointer;
+        font: inherit;
+        font-size: 12.5px;
+        color: var(--text);
+        background: var(--bg-card);
+      }
       .source-switch {
         margin-top: 14px;
         display: inline-flex;
@@ -679,6 +688,19 @@
       .footer-links a:hover {
         color: var(--accent);
       }
+      .card h3,
+      .block-head h2,
+      .download-panel h3,
+      table.clean-table th,
+      table.clean-table td,
+      .shortcut-info-card small {
+        overflow-wrap: anywhere;
+      }
+      .card p,
+      .download-panel p,
+      .block-head p {
+        overflow-wrap: anywhere;
+      }
       @media (max-width: 900px) {
         .nav-links {
           display: none;
@@ -717,7 +739,15 @@
           <a href="https://github.com/WendellDai-TECH/ShineKy/releases" target="_blank" rel="noopener">Releases</a>
         </nav>
         <div class="nav-controls">
-          <button id="langBtn" class="pill-btn" type="button">EN</button>
+          <select id="langSelect" class="pill-btn lang-select" aria-label="Language">
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="de">Deutsch</option>
+            <option value="es">Español</option>
+            <option value="fr">Français</option>
+          </select>
           <button id="themeBtn" class="pill-btn" type="button">浅色</button>
           <a
             class="pill-btn"
@@ -1105,12 +1135,12 @@
           hero_title: "按 Alt+Space，双窗协同闪启一切",
           hero_sub:
             "基于 Tauri 2、Rust 与 Vue 3 构建的轻量 Windows 快速启动器。既提供左侧分类可视化启动板，也能毫秒唤起快速搜索，串联 Everything 全盘检索、网络搜索、可见终端与 41,160+ 离线图标。",
-          cta_zip: "下载免安装压缩包 v0.1.0",
+          cta_zip: "下载免安装压缩包 {tag}",
           cta_exe: "单文件直下 (.exe)",
-          cta_source: "查看源码仓库",
+          cta_source: "查看 {source} 源码",
           source_label: "下载通道",
           hero_meta:
-            "最新版本 v0.1.0 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0",
+            "最新版本 {tag} · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0",
           demo_main: "完整分类主窗口",
           demo_quick: "快速搜索 (Alt+Space)",
           skin_aurora: "极光蓝",
@@ -1178,6 +1208,411 @@
           s2: "<strong>拖入项目</strong> 直接拖入常用程序、桌面快捷方式、文件夹或网址快捷方式。",
           s3: "<strong>全局呼出</strong> 按下 Alt+Space 即可搜索启动，或通过系统托盘随时打开主面板与设置。",
         },
+        ja: {
+          nav_features: "選ばれる理由",
+          nav_shortcuts: "ショートカット",
+          nav_download: "ダウンロード",
+          badge: "オープンソース · 無料 · ポータブル · GNU GPL-3.0",
+          hero_title: "Alt+Space で、すべてを素早く起動。",
+          hero_sub:
+            "Tauri 2、Rust、Vue 3 で構築された軽量 Windows クイックランチャー。カテゴリ別のビジュアルボードと、Everything IPC、ウェブ検索、ターミナル、41,160+ のオフラインアイコンを備えたクイック検索を組み合わせ。",
+          cta_zip: "ポータブル ZIP {tag} をダウンロード",
+          cta_exe: "単体 EXE をダウンロード",
+          cta_source: "{source} のソースコードを見る",
+          source_label: "ダウンロード元",
+          hero_meta:
+            "最新 {tag} · Windows 10 / 11 (x64) · WebView2 · GNU GPL-3.0",
+          demo_main: "カテゴリボード",
+          demo_quick: "クイック検索 (Alt+Space)",
+          skin_aurora: "オーロラ",
+          skin_emerald: "エメラルド",
+          skin_coral: "コーラル",
+          skin_violet: "バイオレット",
+          skin_slate: "スレート",
+          demo_search_placeholder: "カテゴリ内の項目を検索… (Tab)",
+          demo_hint: "ドロップで追加 · Ctrl + ホイールで拡大縮小",
+          qtab_launcher: "起動項目 (Alt+1)",
+          qtab_everything: "Everything (Alt+2)",
+          qtab_web: "ウェブ検索 (Alt+3)",
+          qtab_terminal: "ターミナル (Alt+4)",
+          foot_sel: "選択",
+          foot_open: "開く",
+          foot_tab: "切替",
+          foot_expand: "展開",
+          foot_close: "閉じる",
+          m_size: "ポータブル ZIP サイズ",
+          m_icons: "オフライン内蔵アイコン",
+          m_themes: "スキンとライト/ダークモード",
+          m_tests: "Rust 自動ユニットテスト",
+          m_license: "自由な OSS · テレメトリなし",
+          why_title: "ShineKy が選ばれる理由",
+          why_sub: "デスクトップ整理効率とキーボードによる即時起動を両立。データはローカルに保持し、動作は明確で制御可能。",
+          f1_t: "2 つのウィンドウを相互排他で連携",
+          f1_d: "左側の折りたたみ可能なカテゴリパネルはグリッド・リスト・カバーの 3 レイアウトと Ctrl + ホイール拡大縮小に対応。Alt+Space で高速フローティング検索に切り替えられ、互いに妨げません。",
+          f2_t: "依存関係ゼロの Everything 高速検索",
+          f2_d: "Windows ネイティブの WM_COPYDATA IPC で実行中の Everything サービスに直接接続。/all、/f、/fo フィルタ、F3 で 100 件まで展開、右クリックで場所を開けます。",
+          f3_t: "41,160+ のオフラインアイコン",
+          f3_d: "EXE/DLL の複数アイコン抽出、システムフォルダーアイコン、ウェブ Favicon に対応。360 個の Lobe Icons と 34 スタイル 40,800 個の WithIcons（Brotli オンデマンド解凍）を内蔵し、ローカルアイコンフォルダーも利用できます。",
+          f4_t: "Windows シェルメニューとの深い統合",
+          f4_d: "項目の右クリックで管理者実行(A)、プログラムから開く(W)、場所を開く(F)、ネイティブエクスプローラーメニュー(X)、パスコピー(C)、デスクトップショートカット作成(S)を利用できます。",
+          f5_t: "フルドラッグ & ドロップと自由な並べ替え",
+          f5_d: "ファイル、フォルダー、.lnk、.url をドロップして自動作成。パネル内でドラッグして並べ替え、サイドバーにドロップしてカテゴリ変更、カテゴリを長押しして並べ替えられます。",
+          f6_t: "ウェブ検索と独立ターミナル",
+          f6_d: "Google、Bing、Baidu、GitHub を内蔵し、カスタム接頭辞（例: bd キーワード）とブラウザー選択に対応。ターミナルタブは独立した CMD / PowerShell ウィンドウで実行し、履歴を記録します。",
+          f7_t: "5 つのスキンとアクリル磨砂",
+          f7_d: "オーロラ、エメラルド、コーラル、バイオレット、スレートの 5 スキン。ライト/ダーク/システム連動、ウィンドウ角丸、透明度スライダー、Windows アクリル効果に対応。",
+          f8_t: "ローカル SQLite と安全なデータ保護",
+          f8_d: "データは %LOCALAPPDATA%\\ShineKy\\shineky.db に保存。旧テーブルを自動移行し、項目を削除しても元のファイルは削除しません。カスタム %環境変数% と復元前の自動スナップショットでデータを保護します。",
+          f9_t: "GNU GPL-3.0 オープンソース",
+          f9_d: "コードは完全公開。テレメトリなし、アカウント不要。Windows GitHub Actions がフロントエンドビルドと Rust ユニットテストを継続的に実行します。",
+          sc_title: "ショートカットと使い方",
+          sc_sub: "主要なグローバル・パネルショートカットはすべて設定画面で記録・変更できます。",
+          th_action: "操作",
+          th_key: "既定のショートカット",
+          th_action2: "パネル操作",
+          th_key2: "操作方法",
+          k_quick: "クイック検索の表示 / 非表示",
+          k_main: "メインウィンドウの表示 / 非表示",
+          k_tabs: "起動項目 / Everything / ウェブ / ターミナルへ直接切替",
+          k_double: "メインウィンドウの高速切替（設定可能）",
+          k_cycle: "クイック検索ソースの循環切替",
+          k_expand: "Everything / 候補結果の展開",
+          k_zoom: "グリッドアイコンの等倍拡大縮小",
+          k_wheel: "マウスホイール",
+          k_ctx: "右クリックメニューのアクセスキー",
+          dl_title: "ShineKy ポータブル版を今すぐ使う",
+          dl_desc:
+            "インストーラーや追加ランタイムは不要。Windows 10 / 11 の WebView2 をそのまま利用します。ダウンロード後は Release ページの SHA256SUMS.txt で整合性を確認してください。",
+          dl_btn_gitee: "Gitee Releases へ",
+          dl_btn_github: "GitHub Releases へ",
+          s1: "<strong>ダウンロード</strong> ポータブル ZIP または単体 EXE を入手し、任意のフォルダーに置いて実行。",
+          s2: "<strong>項目をドロップ</strong> よく使うアプリ、デスクトップショートカット、フォルダー、URL ショートカットを直接ドロップ。",
+          s3: "<strong>グローバル呼び出し</strong> Alt+Space で検索して起動。システムトレイからメインパネルと設定を開けます。",
+        },
+        ko: {
+          nav_features: "선택 이유",
+          nav_shortcuts: "단축키",
+          nav_download: "다운로드",
+          badge: "오픈소스 · 무료 · 포터블 · GNU GPL-3.0",
+          hero_title: "Alt+Space 한 번으로 모든 것을 빠르게.",
+          hero_sub:
+            "Tauri 2, Rust, Vue 3로 구축한 가벼운 Windows 빠른 실행 도구입니다. 카테고리별 비주얼 보드와 Everything IPC, 웹 검색, 터미널, 41,160개 이상의 오프라인 아이콘을 갖춘 빠른 검색을 결합했습니다.",
+          cta_zip: "포터블 ZIP {tag} 다운로드",
+          cta_exe: "단일 EXE 다운로드",
+          cta_source: "{source} 소스 코드 보기",
+          source_label: "다운로드 채널",
+          hero_meta:
+            "최신 {tag} · Windows 10 / 11 (x64) · WebView2 · GNU GPL-3.0",
+          demo_main: "카테고리 보드",
+          demo_quick: "빠른 검색 (Alt+Space)",
+          skin_aurora: "오로라",
+          skin_emerald: "에메랄드",
+          skin_coral: "코랄",
+          skin_violet: "바이올렛",
+          skin_slate: "슬레이트",
+          demo_search_placeholder: "현재 카테고리 항목 검색… (Tab)",
+          demo_hint: "드롭하여 추가 · Ctrl + 휠로 크기 조정",
+          qtab_launcher: "실행 항목 (Alt+1)",
+          qtab_everything: "Everything (Alt+2)",
+          qtab_web: "웹 검색 (Alt+3)",
+          qtab_terminal: "터미널 (Alt+4)",
+          foot_sel: "선택",
+          foot_open: "열기",
+          foot_tab: "전환",
+          foot_expand: "펼치기",
+          foot_close: "닫기",
+          m_size: "포터블 ZIP 크기",
+          m_icons: "오프라인 내장 아이콘",
+          m_themes: "스킨 및 라이트/다크 모드",
+          m_tests: "Rust 자동 단위 테스트",
+          m_license: "자유 OSS · 텔레메트리 없음",
+          why_title: "ShineKy를 선택하는 이유",
+          why_sub: "데스크톱 정리 효율과 키보드 즉시 호출을 모두 갖추고, 데이터는 로컬에 보관하며 동작은 명확하고 제어 가능합니다.",
+          f1_t: "두 창의 상호 배타 협업",
+          f1_d: "접을 수 있는 좌측 카테고리 패널은 격자·목록·커버 3가지 레이아웃과 Ctrl + 휠 확대/축소를 지원합니다. Alt+Space로 빠른 검색 창을 열 수 있으며 서로 가리지 않습니다.",
+          f2_t: "의존성 없는 Everything 초고속 검색",
+          f2_d: "Windows 네이티브 WM_COPYDATA IPC로 실행 중인 Everything 서비스에 직접 연결합니다. /all, /f, /fo 필터, F3으로 100개까지 확장, 우클릭으로 위치를 엽니다.",
+          f3_t: "41,160개 이상의 오프라인 아이콘",
+          f3_d: "EXE/DLL 다중 아이콘 추출, 시스템 폴더 아이콘, 웹 Favicon을 지원합니다. 360개 Lobe Icons와 34가지 스타일 40,800개 WithIcons(Brotli 필요 시 해제)를 내장하며 로컬 아이콘 폴더도 연결할 수 있습니다.",
+          f4_t: "Windows 셸 메뉴 심층 통합",
+          f4_d: "항목 우클릭 메뉴에서 관리자 실행(A), 연결 프로그램(W), 위치 열기(F), 네이티브 탐색기 메뉴(X), 경로 복사(C), 바탕화면 바로가기 만들기(S)를 사용할 수 있습니다.",
+          f5_t: "전방위 드래그 앤 드롭과 자유로운 정렬",
+          f5_d: "파일, 폴더, .lnk, .url을 드롭하면 자동 생성됩니다. 패널 안에서 드래그하여 순서를 바꾸고, 사이드바로 드래그하여 카테고리를 변경하며, 카테고리를 길게 눌러 재정렬할 수 있습니다.",
+          f6_t: "웹 검색과 독립 터미널",
+          f6_d: "Google, Bing, Baidu, GitHub를 내장하고 사용자 지정 접두사(예: bd 키워드)와 브라우저 선택을 지원합니다. 터미널 탭은 독립 CMD / PowerShell 창에서 실행되며 기록을 저장합니다.",
+          f7_t: "5가지 스킨과 아크릴 반투명",
+          f7_d: "오로라, 에메랄드, 코랄, 바이올렛, 슬레이트 5가지 스킨과 라이트/다크/시스템, 창 모서리, 투명도 슬라이더, Windows 아크릴 효과를 지원합니다.",
+          f8_t: "로컬 SQLite와 안전한 데이터 보호",
+          f8_d: "데이터는 %LOCALAPPDATA%\\ShineKy\\shineky.db에 저장됩니다. 이전 테이블을 자동 마이그레이션하며 항목을 제거해도 원본 파일은 삭제하지 않습니다. 사용자 지정 %환경변수%와 복원 전 자동 스냅샷으로 데이터를 보호합니다.",
+          f9_t: "GNU GPL-3.0 오픈소스",
+          f9_d: "코드는 완전 공개이며 텔레메트리와 계정이 없습니다. Windows GitHub Actions가 프런트엔드 빌드와 Rust 단위 테스트를 지속 실행합니다.",
+          sc_title: "단축키와 사용 방법",
+          sc_sub: "주요 글로벌 및 패널 단축키는 모두 설정에서 기록하고 변경할 수 있습니다.",
+          th_action: "작업",
+          th_key: "기본 단축키",
+          th_action2: "패널 상호작용",
+          th_key2: "조작 방법",
+          k_quick: "빠른 검색 창 표시 / 숨기기",
+          k_main: "기본 창 표시 / 숨기기",
+          k_tabs: "실행 항목 / Everything / 웹 / 터미널 바로 가기",
+          k_double: "기본 창 빠른 전환(설정 가능)",
+          k_cycle: "빠른 검색 소스 순환 전환",
+          k_expand: "Everything / 후보 결과 펼치기",
+          k_zoom: "격자 아이콘 등비례 크기 조정",
+          k_wheel: "마우스 휠",
+          k_ctx: "우클릭 메뉴 접근 키",
+          dl_title: "지금 ShineKy 포터블 버전 사용하기",
+          dl_desc:
+            "설치 프로그램이나 추가 런타임이 필요 없으며 Windows 10 / 11의 WebView2를 그대로 사용합니다. 다운로드 후 Release 페이지의 SHA256SUMS.txt로 무결성을 확인하세요.",
+          dl_btn_gitee: "Gitee Releases로 이동",
+          dl_btn_github: "GitHub Releases로 이동",
+          s1: "<strong>다운로드</strong> 포터블 ZIP 또는 단일 EXE를 받아 아무 폴더에 두고 실행하세요.",
+          s2: "<strong>항목 드롭</strong> 자주 쓰는 프로그램, 바탕화면 바로가기, 폴더, URL 바로가기를 드롭하세요.",
+          s3: "<strong>전역 호출</strong> Alt+Space로 검색해 실행하거나 시스템 트레이에서 기본 패널과 설정을 여세요.",
+        },
+        de: {
+          nav_features: "Warum ShineKy",
+          nav_shortcuts: "Tastenkürzel",
+          nav_download: "Download",
+          badge: "Open Source · Kostenlos · Portable · GNU GPL-3.0",
+          hero_title: "Alt+Space drücken. Alles sauber starten.",
+          hero_sub:
+            "Ein leichtgewichtiger, lokaler Windows-Schnellstarter mit Tauri 2, Rust und Vue 3. Kombiniert eine kategorisierte visuelle Startfläche mit schneller Suche, Everything-IPC, Websuche, sichtbarem Terminal und über 41.160 Offline-Symbolen.",
+          cta_zip: "Portables ZIP {tag} herunterladen",
+          cta_exe: "Einzelne EXE herunterladen",
+          cta_source: "{source}-Quellcode ansehen",
+          source_label: "Download-Kanal",
+          hero_meta:
+            "Neueste {tag} · Windows 10 / 11 (x64) · WebView2 · GNU GPL-3.0",
+          demo_main: "Kategorie-Board",
+          demo_quick: "Schnellsuche (Alt+Space)",
+          skin_aurora: "Aurora",
+          skin_emerald: "Smaragd",
+          skin_coral: "Koralle",
+          skin_violet: "Violett",
+          skin_slate: "Schiefer",
+          demo_search_placeholder: "Einträge dieser Kategorie durchsuchen… (Tab)",
+          demo_hint: "Ablegen zum Hinzufügen · Ctrl + Mausrad zum Skalieren",
+          qtab_launcher: "Starter (Alt+1)",
+          qtab_everything: "Everything (Alt+2)",
+          qtab_web: "Websuche (Alt+3)",
+          qtab_terminal: "Terminal (Alt+4)",
+          foot_sel: "Auswahl",
+          foot_open: "Öffnen",
+          foot_tab: "Quelle",
+          foot_expand: "Ergebnisse",
+          foot_close: "Schließen",
+          m_size: "Größe des portablen ZIP",
+          m_icons: "Eingebaute Offline-Symbole",
+          m_themes: "Skins & Hell/Dunkel-Modi",
+          m_tests: "Rust-Unit-Tests",
+          m_license: "Freie OSS · ohne Telemetrie",
+          why_title: "Warum ShineKy",
+          why_sub: "Desktop-Organisation und millisekundenschnelles Aufrufen per Tastatur – Daten bleiben lokal, das Verhalten bleibt nachvollziehbar.",
+          f1_t: "Zwei Fenster, exklusiv kombiniert",
+          f1_d: "Das einklappbare Kategorien-Panel links unterstützt Raster, Liste und Cover sowie Ctrl + Mausrad. Alt+Space wechselt jederzeit zum schwebenden Suchfenster, ohne Überdeckung.",
+          f2_t: "Everything-Suche ohne Abhängigkeiten",
+          f2_d: "Verbindet sich über Windows-natives WM_COPYDATA-IPC direkt mit dem laufenden Everything-Dienst. Unterstützt /all, /f, /fo, F3 bis 100 Ergebnisse und Rechtsklick zum Lokalisieren.",
+          f3_t: "Über 41.160 Offline-Symbole",
+          f3_d: "Extrahiert mehrere Symbole aus EXE/DLL, Systemordnersymbole und Web-Favicons. Eingebaut: 360 Lobe Icons und 40.800 WithIcons in 34 Stilen (Brotli bei Bedarf). Lokale Symbolordner können eingebunden werden.",
+          f4_t: "Tiefe Windows-Shell-Menüs",
+          f4_d: "Im Kontextmenü eines Eintrags: Als Administrator ausführen(A), Öffnen mit(W), Dateispeicherort(F), natives Explorer-Menü(X), Pfad kopieren(C) und Desktop-Verknüpfung(S).",
+          f5_t: "Umfassendes Drag & Drop und freies Sortieren",
+          f5_d: "Dateien, Ordner, .lnk und .url per Drop automatisch erstellen. Innerhalb des Panels ziehen zum Sortieren, in die Seitenleiste ziehen zum Verschieben, Kategorien gedrückt halten zum Umsortieren.",
+          f6_t: "Websuche und eigenes Terminal",
+          f6_d: "Google, Bing, Baidu und GitHub integriert, mit eigenen Präfixen (z. B. bd Stichwort) und Browserauswahl. Der Terminal-Tab führt Befehle in einem sichtbaren CMD-/PowerShell-Fenster aus und speichert den Verlauf.",
+          f7_t: "Fünf Skins und Acryl-Schleifeffekt",
+          f7_d: "Aurora, Smaragd, Koralle, Violett und Schiefer mit Hell/Dunkel/System, Fensterecken, Transparenzregler und Windows-Acryl-Effekt.",
+          f8_t: "Lokales SQLite und sicherer Datenschutz",
+          f8_d: "Daten liegen in %LOCALAPPDATA%\\ShineKy\\shineky.db. Alte Tabellen werden automatisch migriert, Entfernen löscht nie Originaldateien. Eigene %Umgebungsvariablen% und automatische Snapshots vor der Wiederherstellung schützen Ihre Daten.",
+          f9_t: "GNU GPL-3.0 Open Source",
+          f9_d: "Vollständig öffentlicher Code, keine Telemetrie, kein Konto. Windows GitHub Actions führt Frontend-Builds und Rust-Unit-Tests bei jeder Änderung aus.",
+          sc_title: "Tastenkürzel & Verwendung",
+          sc_sub: "Alle wichtigen globalen und Panel-Kürzel lassen sich in den Einstellungen frei aufnehmen und ändern.",
+          th_action: "Aktion",
+          th_key: "Standardkürzel",
+          th_action2: "Panel-Interaktion",
+          th_key2: "Bedienung",
+          k_quick: "Schnellsuche ein-/ausblenden",
+          k_main: "Hauptfenster ein-/ausblenden",
+          k_tabs: "Direkt zu Starter / Everything / Web / Terminal",
+          k_double: "Hauptfenster schnell umschalten (optional)",
+          k_cycle: "Schnellsuche-Quellen durchschalten",
+          k_expand: "Everything-/Kandidatenergebnisse aufklappen",
+          k_zoom: " Rastersymbole proportional skalieren",
+          k_wheel: "Mausrad",
+          k_ctx: "Zugriffstasten des Kontextmenüs",
+          dl_title: "ShineKy portable jetzt nutzen",
+          dl_desc:
+            "Kein Installer, keine zusätzliche Laufzeitumgebung – nutzt das native WebView2 unter Windows 10 / 11. Prüfen Sie nach dem Download die Integrität anhand der SHA256SUMS.txt auf der Release-Seite.",
+          dl_btn_gitee: "Zu Gitee Releases",
+          dl_btn_github: "Zu GitHub Releases",
+          s1: "<strong>Herunterladen & entpacken</strong> Portables ZIP oder einzelne EXE in einen beliebigen Ordner legen und starten.",
+          s2: "<strong>Einträge ablegen</strong> Programme, Desktop-Verknüpfungen, Ordner oder URL-Verknüpfungen direkt hineinziehen.",
+          s3: "<strong>Global aufrufen</strong> Alt+Space zum Suchen und Starten. Hauptpanel und Einstellungen sind jederzeit über den Infobereich erreichbar.",
+        },
+        es: {
+          nav_features: "Por qué ShineKy",
+          nav_shortcuts: "Atajos",
+          nav_download: "Descargar",
+          badge: "Código abierto · Gratis · Portable · GNU GPL-3.0",
+          hero_title: "Pulsa Alt+Space. Lanza todo con limpieza.",
+          hero_sub:
+            "Un lanzador rápido de Windows, ligero y local, construido con Tauri 2, Rust y Vue 3. Combina un tablero visual por categorías con búsqueda instantánea, índice Everything por IPC, motores web, terminal visible y más de 41.160 iconos sin conexión.",
+          cta_zip: "Descargar ZIP portable {tag}",
+          cta_exe: "Descargar EXE individual",
+          cta_source: "Ver código fuente en {source}",
+          source_label: "Canal de descarga",
+          hero_meta:
+            "Última {tag} · Windows 10 / 11 (x64) · WebView2 · GNU GPL-3.0",
+          demo_main: "Tablero de categorías",
+          demo_quick: "Búsqueda rápida (Alt+Space)",
+          skin_aurora: "Aurora",
+          skin_emerald: "Esmeralda",
+          skin_coral: "Coral",
+          skin_violet: "Violeta",
+          skin_slate: "Pizarra",
+          demo_search_placeholder: "Filtrar elementos de la categoría… (Tab)",
+          demo_hint: "Suelte para añadir · Ctrl + rueda para escalar",
+          qtab_launcher: "Lanzador (Alt+1)",
+          qtab_everything: "Everything (Alt+2)",
+          qtab_web: "Web (Alt+3)",
+          qtab_terminal: "Terminal (Alt+4)",
+          foot_sel: "Selección",
+          foot_open: "Abrir",
+          foot_tab: "Origen",
+          foot_expand: "Resultados",
+          foot_close: "Cerrar",
+          m_size: "Tamaño del ZIP portable",
+          m_icons: "Iconos sin conexión integrados",
+          m_themes: "Skins y modos claro/oscuro",
+          m_tests: "Pruebas unitarias Rust",
+          m_license: "OSS libre · Sin telemetría",
+          why_title: "Por qué elegir ShineKy",
+          why_sub: "Organización de escritorio e invocación instantánea por teclado. Los datos permanecen locales y el comportamiento es claro y controlable.",
+          f1_t: "Dos ventanas en cooperación exclusiva",
+          f1_d: "El panel de categorías plegable admite cuadrícula, lista y portada, con escalado Ctrl + rueda. Alt+Space abre al instante una búsqueda flotante sin que las ventanas se oculten entre sí.",
+          f2_t: "Búsqueda Everything en milisegundos",
+          f2_d: "Se conecta directamente al servicio Everything en ejecución mediante IPC nativo WM_COPYDATA de Windows. Admite filtros /all, /f, /fo, expansión a 100 resultados con F3 y clic derecho para localizar.",
+          f3_t: "Más de 41.160 iconos sin conexión",
+          f3_d: "Extrae varios iconos de EXE/DLL, iconos de carpetas del sistema y favicon web. Integra 360 Lobe Icons y 40.800 WithIcons en 34 estilos (descompresión Brotli bajo demanda), y admite carpetas de iconos locales.",
+          f4_t: "Menús profundos del shell de Windows",
+          f4_d: "El menú contextual de cada elemento incluye ejecutar como administrador(A), abrir con(W), ubicación(F), menú nativo del Explorador(X), copiar ruta(C) y crear acceso directo de escritorio(S).",
+          f5_t: "Arrastrar y soltar total con orden libre",
+          f5_d: " Cree entradas automáticamente soltando archivos, carpetas, .lnk y .url. Arrastre dentro del panel para reordenar, a la barra lateral para cambiar de categoría o mantenga pulsada una categoría para reordenarla.",
+          f6_t: "Búsqueda web y terminal independiente",
+          f6_d: "Incluye Google, Bing, Baidu y GitHub con prefijos personalizados (p. ej. bd palabra) y selección de navegador. La pestaña de terminal ejecuta comandos en una ventana CMD/PowerShell visible y guarda el historial.",
+          f7_t: "Cinco skins y efecto acrílico",
+          f7_d: "Aurora, esmeralda, coral, violeta y pizarra con claro/oscuro/sistema, esquinas de ventana, control de opacidad y efecto acrílico de Windows.",
+          f8_t: "SQLite local y seguridad sin pérdidas",
+          f8_d: "Los datos se guardan en %LOCALAPPDATA%\\ShineKy\\shineky.db. Migra tablas antiguas automáticamente y quitar entradas nunca elimina archivos originales. Variables %de entorno% y snapshot automático antes de restaurar protegen sus datos.",
+          f9_t: "Código abierto GNU GPL-3.0",
+          f9_d: "Código completamente público, sin telemetría y sin cuentas. GitHub Actions ejecuta continuamente compilación frontend y pruebas unitarias Rust en Windows.",
+          sc_title: "Atajos y uso",
+          sc_sub: "Todos los atajos globales y de panel pueden grabarse y modificarse libremente en la configuración.",
+          th_action: "Acción",
+          th_key: "Atajo predeterminado",
+          th_action2: "Interacción del panel",
+          th_key2: "Cómo se usa",
+          k_quick: "Mostrar u ocultar búsqueda rápida",
+          k_main: "Mostrar u ocultar ventana principal",
+          k_tabs: "Ir directo a lanzador / Everything / web / terminal",
+          k_double: "Alternar ventana principal (opcional)",
+          k_cycle: "Alternar fuentes de búsqueda",
+          k_expand: "Expandir resultados de Everything / candidatos",
+          k_zoom: "Escalar iconos en cuadrícula",
+          k_wheel: "Rueda del ratón",
+          k_ctx: "Teclas de acceso del menú contextual",
+          dl_title: "Use ShineKy portable ahora",
+          dl_desc:
+            "Sin instalador ni runtime adicional: reutiliza el WebView2 nativo de Windows 10 / 11. Tras descargar, verifique la integridad con SHA256SUMS.txt de la página Release.",
+          dl_btn_gitee: "Ir a Gitee Releases",
+          dl_btn_github: "Ir a GitHub Releases",
+          s1: "<strong>Descargar y descomprimir</strong> Obtenga el ZIP portable o el EXE individual y ejecútelo desde cualquier carpeta.",
+          s2: "<strong>Soltar elementos</strong> Arrastre programas, accesos directos de escritorio, carpetas o accesos directos URL.",
+          s3: "<strong>Invocación global</strong> Pulse Alt+Space para buscar y lanzar. Abra el panel principal y la configuración desde la bandeja del sistema.",
+        },
+        fr: {
+          nav_features: "Pourquoi ShineKy",
+          nav_shortcuts: "Raccourcis",
+          nav_download: "Télécharger",
+          badge: "Open source · Gratuit · Portable · GNU GPL-3.0",
+          hero_title: "Alt+Space. Lancez tout, proprement.",
+          hero_sub:
+            "Un lanceur rapide Windows léger et local, construit avec Tauri 2, Rust et Vue 3. Associe un tableau visuel par catégories à une recherche instantanée, à l'index Everything par IPC, aux moteurs web, au terminal visible et à plus de 41 160 icônes hors ligne.",
+          cta_zip: "Télécharger le ZIP portable {tag}",
+          cta_exe: "Télécharger l'EXE seul",
+          cta_source: "Voir le code source sur {source}",
+          source_label: "Canal de téléchargement",
+          hero_meta:
+            "Dernière {tag} · Windows 10 / 11 (x64) · WebView2 · GNU GPL-3.0",
+          demo_main: "Tableau de catégories",
+          demo_quick: "Recherche rapide (Alt+Space)",
+          skin_aurora: "Aurore",
+          skin_emerald: "Émeraude",
+          skin_coral: "Corail",
+          skin_violet: "Violet",
+          skin_slate: "Ardoise",
+          demo_search_placeholder: "Filtrer les éléments de la catégorie… (Tab)",
+          demo_hint: "Déposez pour ajouter · Ctrl + molette pour redimensionner",
+          qtab_launcher: "Lanceur (Alt+1)",
+          qtab_everything: "Everything (Alt+2)",
+          qtab_web: "Web (Alt+3)",
+          qtab_terminal: "Terminal (Alt+4)",
+          foot_sel: "Sélection",
+          foot_open: "Ouvrir",
+          foot_tab: "Source",
+          foot_expand: "Résultats",
+          foot_close: "Fermer",
+          m_size: "Taille du ZIP portable",
+          m_icons: "Icônes hors ligne intégrées",
+          m_themes: "Skins et modes clair/sombre",
+          m_tests: "Tests unitaires Rust",
+          m_license: "OSS libre · Sans télémétrie",
+          why_title: "Pourquoi ShineKy",
+          why_sub: "Allie organisation du bureau et invocation instantanée au clavier. Les données restent locales et le comportement reste clair et maîtrisé.",
+          f1_t: "Deux fenêtres en coopération exclusive",
+          f1_d: "Le panneau de catégories repliable prend en charge grille, liste et couverture avec zoom Ctrl + molette. Alt+Space ouvre instantanément une recherche flottante sans chevauchement.",
+          f2_t: "Recherche Everything en millisecondes",
+          f2_d: "Se connecte directement au service Everything en cours via l'IPC natif WM_COPYDATA de Windows. Filtres /all, /f, /fo, extension à 100 résultats avec F3 et clic droit pour localiser.",
+          f3_t: "Plus de 41 160 icônes hors ligne",
+          f3_d: "Extrait plusieurs icônes de EXE/DLL, icônes de dossiers système et favicons web. Intègre 360 Lobe Icons et 40 800 WithIcons en 34 styles (décompression Brotli à la demande) et accepte des dossiers d'icônes locaux.",
+          f4_t: "Menus shell Windows approfondis",
+          f4_d: "Le menu contextuel d'un élément propose exécuter en administrateur(A), ouvrir avec(W), emplacement(F), menu natif de l'Explorateur(X), copier le chemin(C) et créer un raccourci Bureau(S).",
+          f5_t: "Glisser-déposer complet et tri libre",
+          f5_d: "Crée automatiquement des entrées en déposant fichiers, dossiers, .lnk et .url. Glissez dans le panneau pour réordonner, vers la barre latérale pour changer de catégorie, ou maintenez une catégorie pour la déplacer.",
+          f6_t: "Recherche web et terminal indépendant",
+          f6_d: "Google, Bing, Baidu et GitHub intégrés avec préfixes personnalisés (ex. bd mot) et choix du navigateur. L'onglet terminal exécute les commandes dans une fenêtre CMD/PowerShell visible et conserve l'historique.",
+          f7_t: "Cinq skins et effet acrylique",
+          f7_d: "Aurore, émeraude, corail, violet et ardoise avec clair/sombre/système, coins de fenêtre, curseur d'opacité et effet acrylique Windows.",
+          f8_t: "SQLite local et sécurité sans perte",
+          f8_d: "Les données sont stockées dans %LOCALAPPDATA%\\ShineKy\\shineky.db. Migre automatiquement les anciennes tables et retirer une entrée ne supprime jamais les fichiers d'origine. Variables %d'environnement% et instantané automatique avant restauration protègent vos données.",
+          f9_t: "Open source GNU GPL-3.0",
+          f9_d: "Code entièrement public, sans télémétrie ni compte. GitHub Actions exécute en continu la compilation frontend et les tests unitaires Rust sous Windows.",
+          sc_title: "Raccourcis et utilisation",
+          sc_sub: "Tous les raccourcis globaux et de panneau peuvent être enregistrés et modifiés librement dans les paramètres.",
+          th_action: "Action",
+          th_key: "Raccourci par défaut",
+          th_action2: "Interaction du panneau",
+          th_key2: "Utilisation",
+          k_quick: "Afficher ou masquer la recherche rapide",
+          k_main: "Afficher ou masquer la fenêtre principale",
+          k_tabs: "Accès direct au lanceur / Everything / web / terminal",
+          k_double: "Basculer rapidement la fenêtre principale (option)",
+          k_cycle: "Parcourir les sources de recherche",
+          k_expand: "Déplier les résultats Everything / candidats",
+          k_zoom: "Redimensionner les icônes en grille",
+          k_wheel: "Molette",
+          k_ctx: "Touches d'accès du menu contextuel",
+          dl_title: "Utiliser ShineKy portable dès maintenant",
+          dl_desc:
+            "Aucun installateur ni runtime supplémentaire : réutilise le WebView2 natif de Windows 10 / 11. Après le téléchargement, vérifiez l'intégrité avec SHA256SUMS.txt sur la page Release.",
+          dl_btn_gitee: "Aller aux releases Gitee",
+          dl_btn_github: "Aller aux releases GitHub",
+          s1: "<strong>Télécharger et extraire</strong> Récupérez le ZIP portable ou l'EXE seul et exécutez-le depuis n'importe quel dossier.",
+          s2: "<strong>Déposer des éléments</strong> Faites glisser programmes, raccourcis du Bureau, dossiers ou raccourcis URL.",
+          s3: "<strong>Appel global</strong> Alt+Space pour rechercher et lancer. Ouvrez le panneau principal et les paramètres depuis la zone de notification.",
+        },
         en: {
           nav_features: "Why ShineKy",
           nav_shortcuts: "Shortcuts",
@@ -1186,12 +1621,12 @@
           hero_title: "Press Alt+Space. Launch Everything Cleanly.",
           hero_sub:
             "A lightweight, local-first Windows quick launcher built with Tauri 2, Rust, and Vue 3. Combine a categorized visual board with instant Quick Search, Everything IPC file indexing, web engines, visible terminal, and 41,160+ offline icons.",
-          cta_zip: "Download Portable ZIP v0.1.0",
+          cta_zip: "Download Portable ZIP {tag}",
           cta_exe: "Direct Single EXE",
-          cta_source: "View Source Code",
+          cta_source: "View {source} Source",
           source_label: "Download Channel",
           hero_meta:
-            "Latest v0.1.0 · Windows 10 / 11 (x64) · Native WebView2 · GNU GPL-3.0",
+            "Latest {tag} · Windows 10 / 11 (x64) · Native WebView2 · GNU GPL-3.0",
           demo_main: "Full Category Board",
           demo_quick: "Quick Search (Alt+Space)",
           skin_aurora: "Aurora",
@@ -1306,7 +1741,21 @@
           { title: "git status", meta: "CMD · 最近命令" },
         ],
       };
-      let lang = "zh";
+      const SITE_LANGS = ["zh", "en", "ja", "ko", "de", "es", "fr"];
+      function detectSiteLang() {
+        const saved = localStorage.getItem("shineky.site.lang");
+        if (saved && SITE_LANGS.includes(saved)) return saved;
+        const nav = (navigator.language || "zh").toLowerCase();
+        if (nav.startsWith("zh")) return "zh";
+        if (nav.startsWith("ja")) return "ja";
+        if (nav.startsWith("ko")) return "ko";
+        if (nav.startsWith("de")) return "de";
+        if (nav.startsWith("es")) return "es";
+        if (nav.startsWith("fr")) return "fr";
+        if (nav.startsWith("en")) return "en";
+        return "en";
+      }
+      let lang = detectSiteLang();
       let activeCategory = "常用收藏";
       let activeQTab = "launcher";
       let activeDlSource = "gitee";
@@ -1330,26 +1779,20 @@
         const exeEl = document.getElementById("exeDownload");
         const repoEl = document.getElementById("sourceRepoLink");
         const metaEl = document.getElementById("releaseMeta");
+        const sourceName = activeDlSource === "gitee" ? "Gitee" : "GitHub";
+        const fill = (template) =>
+          template.replace("{tag}", ch.tag).replace("{source}", sourceName);
         if (zipEl) {
           zipEl.href = ch.zip;
-          zipEl.textContent =
-            lang === "zh"
-              ? `下载免安装压缩包 ${ch.tag}`
-              : `Download Portable ZIP ${ch.tag}`;
+          zipEl.textContent = fill(dict[lang].cta_zip);
         }
         if (exeEl) exeEl.href = ch.exe;
         if (repoEl) {
           repoEl.href = ch.repo;
-          repoEl.textContent =
-            lang === "zh"
-              ? `查看 ${activeDlSource === "gitee" ? "Gitee" : "GitHub"} 源码`
-              : `View ${activeDlSource === "gitee" ? "Gitee" : "GitHub"} Source`;
+          repoEl.textContent = fill(dict[lang].cta_source);
         }
         if (metaEl) {
-          metaEl.textContent =
-            lang === "zh"
-              ? `最新版本 ${ch.tag} · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0`
-              : `Latest ${ch.tag} · Windows 10 / 11 (x64) · Native WebView2 · GNU GPL-3.0`;
+          metaEl.textContent = fill(dict[lang].hero_meta);
         }
         document.querySelectorAll("[data-dl-source]").forEach((btn) => {
           btn.classList.toggle("active", btn.dataset.dlSource === activeDlSource);
@@ -1395,16 +1838,20 @@
         });
       }
       function applyLang() {
-        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-        document.getElementById("langBtn").textContent = lang === "zh" ? "EN" : "中文";
+        document.documentElement.lang = lang === "zh" ? "zh-CN" : lang;
+        document.getElementById("langSelect").value = lang;
+        const lightLabels = {
+          zh: "浅色", en: "Light", ja: "ライト", ko: "라이트",
+          de: "Hell", es: "Claro", fr: "Clair",
+        };
+        const darkLabels = {
+          zh: "深色", en: "Dark", ja: "ダーク", ko: "다크",
+          de: "Dunkel", es: "Oscuro", fr: "Sombre",
+        };
         document.getElementById("themeBtn").textContent =
           document.documentElement.dataset.theme === "dark"
-            ? lang === "zh"
-              ? "浅色"
-              : "Light"
-            : lang === "zh"
-              ? "深色"
-              : "Dark";
+            ? lightLabels[lang]
+            : darkLabels[lang];
         document.querySelectorAll("[data-i18n]").forEach((el) => {
           const key = el.getAttribute("data-i18n");
           if (dict[lang][key]) {
@@ -1423,8 +1870,9 @@
           applyDownloadChannel();
         };
       });
-      document.getElementById("langBtn").onclick = () => {
-        lang = lang === "zh" ? "en" : "zh";
+      document.getElementById("langSelect").onchange = (e) => {
+        lang = e.target.value;
+        localStorage.setItem("shineky.site.lang", lang);
         applyLang();
       };
       document.getElementById("themeBtn").onclick = () => {
@@ -1507,7 +1955,7 @@
           if (totalDownloads > 0) {
             document.getElementById("downloadCountStat").textContent = totalDownloads.toLocaleString();
             document.getElementById("downloadCountLabel").textContent =
-              lang === "zh" ? "GitHub 累计下载" : "GitHub Downloads";
+              lang === "zh" ? "GitHub 累计下载" : lang === "ja" ? "GitHub 累計ダウンロード" : lang === "ko" ? "GitHub 누적 다운로드" : lang === "de" ? "GitHub-Downloads gesamt" : lang === "es" ? "Descargas totales de GitHub" : lang === "fr" ? "Téléchargements GitHub au total" : "GitHub Downloads";
           }
         })
         .catch(() => {});

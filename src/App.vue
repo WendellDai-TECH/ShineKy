@@ -56,6 +56,17 @@ import {
   RefreshCw,
 } from "lucide-vue-next";
 import { api } from "./bridge";
+import {
+  t,
+  uiLanguage,
+  LANGUAGE_OPTIONS,
+  setUiLanguage,
+  detectSystemLanguage,
+  formatMessage,
+  translateCategory,
+  isUiLanguage,
+  type UiLanguage,
+} from "./i18n";
 import type {
   DetectedBrowser,
   EnvVarEntry,
@@ -83,6 +94,19 @@ const defaultUserCategories = [
   "影音娱乐",
   "文件目录",
 ];
+const languagePref = ref<UiLanguage | "system">("system");
+const currentLang = computed(() =>
+  languagePref.value === "system" ? detectSystemLanguage() : languagePref.value,
+);
+async function applyLanguagePreference() {
+  setUiLanguage(currentLang.value);
+  document.documentElement.dataset.lang = currentLang.value;
+}
+async function changeLanguage(pref: UiLanguage | "system") {
+  languagePref.value = pref;
+  applyLanguagePreference();
+  await api.settingsSet("ui_language", pref);
+}
 const defaultWebEngines: WebSearchEngine[] = [
   {
     keyword: "g",
@@ -107,6 +131,12 @@ const defaultWebEngines: WebSearchEngine[] = [
 ];
 const userCategories = ref<string[]>([...defaultUserCategories]);
 const categories = computed(() => [...userCategories.value, "最近使用"]);
+const categoryLabels = computed(() =>
+  categories.value.map((name) => ({
+    name,
+    label: translateCategory(name),
+  })),
+);
 function iconForCategory(name: string) {
   if (name === "常用收藏") return Star;
   if (name === "常用办公") return AppWindow;
@@ -362,7 +392,7 @@ async function toggleAutoCheckUpdates() {
     autoCheckUpdates.value ? "true" : "false",
   );
   toast(
-    autoCheckUpdates.value ? "已开启启动时自动检查更新" : "已关闭启动时自动检查更新",
+    autoCheckUpdates.value ? t.value.toast_autocheck_on : t.value.toast_autocheck_off,
   );
 }
 async function setUpdateSource(next: UpdateSource, recheck = false) {
@@ -373,8 +403,8 @@ async function setUpdateSource(next: UpdateSource, recheck = false) {
       ? "Gitee"
       : next === "github"
         ? "GitHub"
-        : "自动择优（Gitee / GitHub）";
-  toast(`更新来源已切换为：${label}`);
+        : t.value.update_auto_full;
+  toast(formatMessage(t.value.update_source_switched, { label }));
   if (recheck && desktop) {
     await checkUpdatesNow({ silent: true });
   }
@@ -384,7 +414,7 @@ async function checkUpdatesNow(options?: {
   silent?: boolean;
 }) {
   if (!desktop) {
-    if (!options?.silent) toast("在线检查更新需要在 ShineKy 桌面客户端中使用");
+    if (!options?.silent) toast(t.value.update_desktop_only);
     return;
   }
   if (updateChecking.value) return;
@@ -404,8 +434,8 @@ async function checkUpdatesNow(options?: {
     } else if (!options?.silent) {
       toast(
         res.has_update
-          ? `发现新版本 v${res.latest_version}，可点击查看更新说明`
-          : `当前已是最新版本 v${res.current_version}`,
+          ? formatMessage(t.value.toast_new_version, { version: res.latest_version })
+          : formatMessage(t.value.toast_latest, { version: res.current_version }),
       );
     }
   } catch (e) {
@@ -441,7 +471,7 @@ async function startDownloadAndApplyUpdate() {
     downloaded: 0,
     total: info.exe_asset.size,
     percent: 0,
-    message: "正在准备下载新版本…",
+    message: t.value.update_preparing,
   };
   try {
     await api.downloadAndApplyUpdate({
@@ -450,7 +480,7 @@ async function startDownloadAndApplyUpdate() {
       expectedSize: info.exe_asset.size,
       sha256Url: info.sha256_url,
     });
-    toast("新版本校验通过，正在重启并完成替换…");
+    toast(t.value.update_verified);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     updateError.value = msg;
@@ -470,26 +500,41 @@ function splitShortcutKeys(shortcut: string) {
 }
 async function copyDiagnosticInfo() {
   const lines = [
-    "应用：ShineKy 闪启 v0.1.0（免安装版）",
-    "版权：© 2026 Wendell Dai",
-    "开源协议：GNU GPL-3.0（https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE）",
-    `运行环境：${desktop ? "Windows Tauri 2 + WebView2" : "浏览器预览"}`,
-    `主题与皮肤：${initialTheme.value} / ${skin.value}（磨砂=${frostedGlass.value ? "开" : "关"}，透明度=${windowOpacity.value}%）`,
-    `数据统计：${items.value.length} 个启动项，${userCategories.value.length} 个分类`,
-    `数据目录：${dataDirPath.value || "未获取"}`,
-    `全局热键：主窗口=${shortcuts.value.mainWindow}，快速搜索=${shortcuts.value.quickSearch}`,
+    t.value.diag_app,
+    t.value.diag_copyright,
+    t.value.diag_license,
+    formatMessage(t.value.diag_runtime, {
+      env: desktop ? t.value.diag_runtime_desktop : t.value.diag_runtime_preview,
+    }),
+    formatMessage(t.value.diag_theme_skin, {
+      theme: initialTheme.value,
+      skin: skinLabel(skin.value),
+      frost: frostedGlass.value ? t.value.on : t.value.off,
+      opacity: windowOpacity.value,
+    }),
+    formatMessage(t.value.diag_stats, {
+      items: items.value.length,
+      categories: userCategories.value.length,
+    }),
+    formatMessage(t.value.diag_data_dir, {
+      path: dataDirPath.value || t.value.diag_not_fetched,
+    }),
+    formatMessage(t.value.diag_hotkeys, {
+      main: shortcuts.value.mainWindow,
+      quick: shortcuts.value.quickSearch,
+    }),
   ];
   try {
     await navigator.clipboard.writeText(lines.join("\n"));
-    toast("诊断信息已复制到剪贴板");
+    toast(t.value.diagnostics_copied);
   } catch {
-    toast("当前环境无法写入剪贴板");
+    toast(t.value.clipboard_failed);
   }
 }
 function exitShineKy() {
   aboutDialogOpen.value = false;
   if (desktop) void api.exitApp();
-  else toast("浏览器预览模式无法退出程序");
+  else toast(t.value.preview_cannot_quit);
 }
 const draggingItem = ref<LauncherItem | null>(null);
 const draggingItemPos = ref({ x: 0, y: 0 });
@@ -517,19 +562,22 @@ let categoryDragCandidate: {
 } | null = null;
 let suppressNextCategoryClick = false;
 let suppressCategoryClickTimer = 0;
-const settingsPages = [
-    "常规",
-    "外观",
-    "分类",
-    "项目",
-    "快速搜索",
-    "网络搜索",
-    "网络",
-    "浏览器",
-    "环境变量",
-    "备份",
-  ],
-  settingIcons = [
+const settingsPageKeys = [
+  "tab_general",
+  "tab_appearance",
+  "tab_categories",
+  "tab_items",
+  "tab_quick_search",
+  "tab_web_search",
+  "tab_network",
+  "tab_browser",
+  "tab_env",
+  "tab_backup",
+] as const;
+const settingsPages = computed(() =>
+  settingsPageKeys.map((key) => t.value[key]),
+);
+const settingIcons = [
     Settings,
     Sun,
     Layers,
@@ -555,6 +603,17 @@ const initialTheme = ref<UiTheme>("system"),
     ["#526073", "#95aabb"],
   ],
   skinNames = ["极光蓝", "鸢尾紫", "松石绿", "落日橙", "石墨灰"];
+const skinNameKeys = [
+  "skin_aurora",
+  "skin_iris",
+  "skin_teal",
+  "skin_sunset",
+  "skin_graphite",
+] as const;
+function skinLabel(name: string): string {
+  const idx = skinNames.indexOf(name);
+  return idx >= 0 ? t.value[skinNameKeys[idx]] : name;
+}
 const activeItem = computed(() =>
   items.value.filter(
     (x) =>
@@ -596,14 +655,14 @@ async function reload() {
   try {
     items.value = await api.listItems();
   } catch (e) {
-    toast("读取项目失败：" + String(e));
+    toast(formatMessage(t.value.toast_read_failed, { error: String(e) }));
   }
 }
 async function seedDemo() {
-  if (!window.confirm("仅添加示例网址启动项。继续？")) return;
+  if (!window.confirm(t.value.demo_confirm)) return;
   try {
     await api.addItem(
-      "闪启官网",
+      t.value.demo_site_name,
       "https://dawnlauncher.com/zh-cn/guide",
       "网址",
       "常用收藏",
@@ -859,7 +918,7 @@ const totalLobeMatches = computed(() => {
 function selectLobeIcon(entry: LobeIconEntry) {
   addCustomIcon.value = buildLobeIconDataUrl(entry, lobeStyle.value);
   localIconSelectedPath.value = null;
-  toast(`已选用 Lobe 图标：${entry.name}`);
+  toast(formatMessage(t.value.toast_loba_picked, { name: entry.name }));
 }
 function folderDisplayName(dirPath: string) {
   const clean = dirPath.replace(/[\\/]+$/, "");
@@ -1032,7 +1091,7 @@ async function toggleWithIconsPicker() {
   lobePickerOpen.value = false;
   localIconPickerOpen.value = false;
   if (!desktop) {
-    toast("WithIcons 离线全量图标库需要在 ShineKy 桌面客户端中使用");
+    toast(t.value.toast_withicons_desktop);
     return;
   }
   if (!withIconsMeta.value) {
@@ -1048,7 +1107,7 @@ async function toggleWithIconsPicker() {
 function selectWithIcon(item: WithIconsItem) {
   addCustomIcon.value = buildWithIconDataUrl(item, withIconsMonoMode.value);
   localIconSelectedPath.value = null;
-  toast(`已选用 WithIcons：${item.name}（${item.style}）`);
+  toast(formatMessage(t.value.toast_withicons_picked, { name: item.name, style: item.style }));
 }
 watch([withIconsSearch, withIconsStyle, withIconsCategory], () => {
   if (!withIconsPickerOpen.value) return;
@@ -1059,7 +1118,7 @@ watch([withIconsSearch, withIconsStyle, withIconsCategory], () => {
 });
 async function addLocalIconDir() {
   if (!desktop) {
-    return toast("选择本地图标库目录需要在 ShineKy 桌面客户端中使用");
+    return toast(t.value.toast_local_dir_desktop);
   }
   try {
     const picked = await api.chooseFolder();
@@ -1070,11 +1129,11 @@ async function addLocalIconDir() {
       (d) => d.trim().replace(/[\\/]+$/, "").toLowerCase() === normalized.toLowerCase(),
     );
     if (exists) {
-      toast("该图标目录已在列表中");
+      toast(t.value.toast_dir_exists);
       return;
     }
     await persistLocalIconDirs([...localIconDirs.value, normalized]);
-    toast(`已添加本地图标目录：${folderDisplayName(normalized)}`);
+    toast(formatMessage(t.value.toast_dir_added, { path: folderDisplayName(normalized) }));
     await loadLocalIcons({ reset: true, forceRefresh: true });
   } catch (e) {
     notifyError(e);
@@ -1084,7 +1143,7 @@ async function removeLocalIconDir(dir: string) {
   const next = localIconDirs.value.filter((d) => d !== dir);
   await persistLocalIconDirs(next);
   localIconSourceFilter.value = "全部";
-  toast(`已移除图标目录：${folderDisplayName(dir)}（未删除原文件）`);
+  toast(formatMessage(t.value.toast_dir_removed, { path: folderDisplayName(dir) }));
   await loadLocalIcons({ reset: true, forceRefresh: true });
 }
 async function openLocalIconDir(dir: string) {
@@ -1106,7 +1165,7 @@ async function normalizeIconDataUrlForStore(dataUrl: string): Promise<string> {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("图片解码失败"));
+      el.onerror = () => reject(new Error(t.value.image_decode_failed));
       el.src = dataUrl;
     });
     const maxDim = 128;
@@ -1131,7 +1190,7 @@ async function selectLocalIcon(item: LocalIconItem) {
     const raw = await api.loadLocalIconData(item.path);
     addCustomIcon.value = await normalizeIconDataUrlForStore(raw);
     localIconSelectedPath.value = item.path;
-    toast(`已选用本地图标：${item.name}`);
+    toast(formatMessage(t.value.toast_local_icon_picked, { name: item.name }));
   } catch (e) {
     notifyError(e);
   }
@@ -1233,8 +1292,8 @@ async function pickCustomIconFile() {
     iconGroupFilter.value = "全部";
     toast(
       picked.length > 1
-        ? `已从文件提取 ${picked.length} 个图标，可点击切换`
-        : "已选择自定义图标",
+        ? formatMessage(t.value.icons_extracted, { count: picked.length })
+        : t.value.icon_custom_selected,
     );
   } catch (e) {
     notifyError(e);
@@ -1249,7 +1308,7 @@ async function fetchWebsiteInfo() {
       url.toLowerCase().startsWith("https://")
     )
   ) {
-    return toast("请先输入以 http:// 或 https:// 开头的网址");
+    return toast(t.value.url_required);
   }
   fetchingSiteMeta.value = true;
   fetchedSiteTitle.value = null;
@@ -1273,11 +1332,11 @@ async function fetchWebsiteInfo() {
     if (meta.error) {
       toast(meta.error);
     } else if (meta.title && meta.favicons.length) {
-      toast("已获取网站标题与 Favicon");
+      toast(t.value.toast_site_meta);
     } else if (meta.title) {
-      toast("已获取网站标题（未找到 Favicon，可使用文字图标或默认图标）");
+      toast(t.value.toast_site_title_only);
     } else if (meta.favicons.length) {
-      toast("已获取网站 Favicon");
+      toast(t.value.toast_site_favicon);
     }
   } catch (e) {
     notifyError(e);
@@ -1350,8 +1409,8 @@ function closeAdd() {
 async function saveItem() {
   const name = addName.value.trim(),
     target = addTarget.value.trim();
-  if (!name) return toast("请填写项目名称");
-  if (!target) return toast("请选择文件、文件夹或填写网址");
+  if (!name) return toast(t.value.name_required);
+  if (!target) return toast(t.value.target_required);
   if (
     addType.value === "网址" &&
     !(
@@ -1359,7 +1418,7 @@ async function saveItem() {
       target.toLowerCase().startsWith("https://")
     )
   )
-    return toast("网址需以 http:// 或 https:// 开头");
+    return toast(t.value.url_invalid);
   try {
     if (editingItemId.value !== null) {
       await api.updateItem(
@@ -1370,7 +1429,7 @@ async function saveItem() {
         itemCategory.value,
         addCustomIcon.value ?? "",
       );
-      toast("项目已更新");
+      toast(t.value.toast_item_updated);
     } else {
       await api.addItem(
         name,
@@ -1379,7 +1438,7 @@ async function saveItem() {
         itemCategory.value,
         addCustomIcon.value,
       );
-      toast("项目已添加");
+      toast(t.value.toast_item_added);
     }
     await reload();
     editingItemId.value = null;
@@ -1437,7 +1496,7 @@ async function createItemDesktopShortcut(x: LauncherItem) {
   try {
     const created = await api.createDesktopShortcut(x.name, x.target, x.kind);
     const shortName = created.split(/[\\/]/).pop() || created;
-    toast(`已在桌面创建快捷方式：${shortName}`);
+    toast(formatMessage(t.value.toast_shortcut_created, { name: shortName }));
   } catch (e) {
     notifyError(e);
   }
@@ -1446,7 +1505,7 @@ async function sortCurrentCategoryByName() {
   closeContextMenu();
   if (categories.value[selected.value] === "最近使用") {
     sort.value = "name";
-    toast("已按名称排序");
+    toast(t.value.toast_sorted);
     return;
   }
   const cat = categories.value[selected.value];
@@ -1463,7 +1522,7 @@ async function sortCurrentCategoryByName() {
       return;
     }
   }
-  toast(`已将「${cat}」按名称排序`);
+  toast(formatMessage(t.value.toast_cat_sorted, { name: translateCategory(cat) }));
 }
 async function revealItemLocation(x: LauncherItem) {
   closeContextMenu();
@@ -1477,9 +1536,9 @@ async function copyItemTarget(x: LauncherItem) {
   closeContextMenu();
   try {
     await navigator.clipboard.writeText(x.target);
-    toast(x.kind === "网址" ? "网址已复制" : "路径已复制");
+    toast(x.kind === "网址" ? t.value.toast_url_copied : t.value.toast_path_copied);
   } catch {
-    toast("当前环境无法写入剪贴板");
+    toast(t.value.clipboard_failed);
   }
 }
 function remove(x: LauncherItem) {
@@ -1496,7 +1555,7 @@ async function confirmRemoveItem() {
     removingItem.value = null;
     if (selectedItemId.value === target.id) selectedItemId.value = null;
     await reload();
-    toast(`已移除启动项「${target.name}」（原文件未删除）`);
+    toast(formatMessage(t.value.toast_item_removed, { name: target.name }));
   } catch (e) {
     notifyError(e);
   }
@@ -1567,7 +1626,7 @@ async function reorderItemInCurrentCategory(
   try {
     await api.reorderItems(finalIds);
     await reload();
-    toast(`已调整「${movingItem.name}」的顺序`);
+    toast(formatMessage(t.value.toast_reorder, { name: movingItem.name }));
   } catch (e) {
     notifyError(e);
   }
@@ -1593,7 +1652,7 @@ async function moveItemToCategory(item: LauncherItem, targetCategory: string) {
       targetCategory,
     );
     await reload();
-    toast(`已将「${item.name}」移动到「${targetCategory}」`);
+    toast(formatMessage(t.value.toast_moved_cat, { name: item.name, category: translateCategory(targetCategory) }));
   } catch (e) {
     notifyError(e);
   }
@@ -1750,7 +1809,7 @@ async function reorderUserCategory(fromIndex: number, toIndex: number) {
   const updatedSelected = categories.value.indexOf(activeCategoryName);
   if (updatedSelected >= 0) selected.value = updatedSelected;
   await saveUserCategories();
-  toast(`已调整分类「${moved}」的顺序`);
+  toast(formatMessage(t.value.toast_cat_reorder, { name: translateCategory(moved) }));
 }
 function hitTestReorderCategoryIndex(
   mode: "sidebar" | "settings",
@@ -1896,7 +1955,7 @@ function onCategoryReorderCancel() {
 async function toggleAutostart() {
   try {
     autostart.value = await api.setAutostart(!autostart.value);
-    toast(autostart.value ? "已开启开机启动" : "已关闭开机启动");
+    toast(autostart.value ? t.value.toast_autostart_on : t.value.toast_autostart_off);
   } catch (e) {
     notifyError(e);
   }
@@ -1935,14 +1994,14 @@ async function saveUserCategories() {
 }
 async function addCategory() {
   const name = newCategoryName.value.trim();
-  if (!name || name.length > 40) return toast("请输入 1–40 字的分类名称");
+  if (!name || name.length > 40) return toast(t.value.cat_name_invalid);
   if (name === "最近使用" || userCategories.value.includes(name)) {
-    return toast("该分类已存在");
+    return toast(t.value.cat_exists);
   }
   userCategories.value = [...userCategories.value, name];
   newCategoryName.value = "";
   await saveUserCategories();
-  toast(`已新建分类「${name}」`);
+  toast(formatMessage(t.value.toast_cat_created, { name }));
 }
 function startRenameCategory(name: string) {
   renamingCategory.value = name;
@@ -1950,13 +2009,13 @@ function startRenameCategory(name: string) {
 }
 async function confirmRenameCategory(oldName: string) {
   const next = renameCategoryInput.value.trim();
-  if (!next || next.length > 40) return toast("请输入 1–40 字的分类名称");
+  if (!next || next.length > 40) return toast(t.value.cat_name_invalid);
   if (next === oldName) {
     renamingCategory.value = null;
     return;
   }
   if (next === "最近使用" || userCategories.value.includes(next)) {
-    return toast("该分类名称已存在");
+    return toast(t.value.cat_name_exists);
   }
   try {
     await api.renameCategory(oldName, next);
@@ -1966,13 +2025,13 @@ async function confirmRenameCategory(oldName: string) {
     await saveUserCategories();
     await reload();
     renamingCategory.value = null;
-    toast(`已重命名为「${next}」`);
+    toast(formatMessage(t.value.toast_cat_renamed, { name: next }));
   } catch (e) {
     notifyError(e);
   }
 }
 async function deleteCategory(name: string) {
-  if (name === "常用收藏") return toast("内置分类「常用收藏」不可删除");
+  if (name === "常用收藏") return toast(t.value.cat_favorites_locked);
   deletingCategory.value = name;
 }
 function cancelDeleteCategory() {
@@ -1988,7 +2047,7 @@ async function confirmDeleteCategory() {
     if (selected.value >= categories.value.length) selected.value = 0;
     await saveUserCategories();
     await reload();
-    toast(`已删除分类「${name}」，原项目已归入「常用收藏」`);
+    toast(formatMessage(t.value.toast_cat_deleted, { name }));
   } catch (e) {
     notifyError(e);
   }
@@ -1997,9 +2056,9 @@ async function runInvalidItemCheck() {
   try {
     invalidItems.value = await api.checkInvalidItems();
     if (!invalidItems.value.length) {
-      toast("检查完成，所有本地启动项均有效");
+      toast(t.value.check_all_valid);
     } else {
-      toast(`发现 ${invalidItems.value.length} 个目标路径不存在的启动项`);
+      toast(formatMessage(t.value.invalid_count, { count: invalidItems.value.length }));
     }
   } catch (e) {
     notifyError(e);
@@ -2014,35 +2073,35 @@ async function addWebEngine() {
   const name = newEngineName.value.trim();
   const urlTemplate = newEngineUrl.value.trim();
   if (!keyword || !/^[a-z0-9_-]{1,16}$/i.test(keyword)) {
-    return toast("关键词请使用 1–16 位字母或数字");
+    return toast(t.value.keyword_invalid);
   }
-  if (!name) return toast("请填写搜索引擎名称");
+  if (!name) return toast(t.value.engine_name_required);
   if (
     !(
       urlTemplate.startsWith("http://") || urlTemplate.startsWith("https://")
     ) ||
     !urlTemplate.includes("{query}")
   ) {
-    return toast("搜索地址需以 http(s):// 开头并包含 {query}");
+    return toast(t.value.url_template_required);
   }
   if (webEngines.value.some((e) => e.keyword === keyword)) {
-    return toast("该触发关键词已存在");
+    return toast(t.value.keyword_exists);
   }
   webEngines.value = [...webEngines.value, { keyword, name, urlTemplate }];
   newEngineKeyword.value = "";
   newEngineName.value = "";
   newEngineUrl.value = "";
   await saveWebEngines();
-  toast(`已添加搜索源「${name}」`);
+  toast(formatMessage(t.value.engine_added, { name }));
 }
 async function removeWebEngine(keyword: string) {
-  if (webEngines.value.length <= 1) return toast("至少保留一个搜索源");
+  if (webEngines.value.length <= 1) return toast(t.value.engine_keep_one);
   webEngines.value = webEngines.value.filter((e) => e.keyword !== keyword);
   if (defaultWebEngine.value === keyword) {
     defaultWebEngine.value = webEngines.value[0].keyword;
   }
   await saveWebEngines();
-  toast("已移除搜索源");
+  toast(t.value.engine_removed);
 }
 async function setDefaultWebEngine(keyword: string) {
   defaultWebEngine.value = keyword;
@@ -2059,7 +2118,7 @@ async function saveProxyConfig() {
   await api.settingsSet("network_proxy", JSON.stringify(proxyConfig.value));
 }
 async function runProxyTest() {
-  proxyTestStatus.value = "测试中…";
+  proxyTestStatus.value = t.value.testing;
   try {
     await saveProxyConfig();
     proxyTestStatus.value = await api.testProxyConnection(
@@ -2074,13 +2133,13 @@ async function runProxyTest() {
 async function setDefaultBrowser(path: string) {
   defaultBrowser.value = path;
   await api.settingsSet("default_browser", path);
-  toast("已保存默认浏览器设置");
+  toast(t.value.browser_saved);
 }
 async function pickCustomBrowser() {
   const picked = await api.chooseTarget("file");
   if (!picked) return;
   if (!picked.toLowerCase().endsWith(".exe")) {
-    return toast("请选择浏览器的 .exe 可执行文件");
+    return toast(t.value.choose_browser_exe);
   }
   await setDefaultBrowser(picked);
 }
@@ -2092,16 +2151,16 @@ async function addEnvVar() {
   const key = newEnvKey.value.trim().toUpperCase();
   const value = newEnvValue.value.trim();
   if (!/^[A-Z_][A-Z0-9_]{0,31}$/.test(key)) {
-    return toast("变量名请使用字母、数字或下划线，且不以数字开头");
+    return toast(t.value.env_name_invalid);
   }
-  if (!value) return toast("请填写环境变量值或选择目录");
+  if (!value) return toast(t.value.env_value_required);
   const next = envVars.value.filter((item) => item.key !== key);
   next.push({ key, value });
   envVars.value = next;
   newEnvKey.value = "";
   newEnvValue.value = "";
   await saveEnvVars();
-  toast(`已保存变量 %${key}%`);
+  toast(formatMessage(t.value.env_saved, { key }));
 }
 async function pickEnvFolder() {
   const p = await api.chooseFolder();
@@ -2110,7 +2169,7 @@ async function pickEnvFolder() {
 async function removeEnvVar(key: string) {
   envVars.value = envVars.value.filter((item) => item.key !== key);
   await saveEnvVars();
-  toast(`已移除变量 %${key}%`);
+  toast(formatMessage(t.value.env_removed, { key }));
 }
 async function openDataDirectory() {
   try {
@@ -2122,7 +2181,7 @@ async function openDataDirectory() {
 async function exportBackupFile() {
   try {
     const saved = await api.backupExport();
-    if (saved) toast(`备份已保存到 ${saved}`);
+    if (saved) toast(formatMessage(t.value.backup_saved, { path: saved }));
   } catch (e) {
     notifyError(e);
   }
@@ -2134,7 +2193,7 @@ async function restoreBackupFile() {
     await reload();
     await syncSettings();
     toast(
-      `恢复完成：导入 ${summary.restored_items} 项（跳过 ${summary.skipped_items} 项），已自动备份当前数据`,
+      formatMessage(t.value.restore_done, { restored: summary.restored_items, skipped: summary.skipped_items }),
     );
   } catch (e) {
     notifyError(e);
@@ -2172,7 +2231,7 @@ async function runWebSearch(candidate: {
   url: string;
 }) {
   if (!candidate.query || !candidate.url) {
-    return toast("请先输入网络搜索关键词");
+    return toast(t.value.web_keyword_required);
   }
   try {
     await api.openWebUrl(candidate.url);
@@ -2181,10 +2240,11 @@ async function runWebSearch(candidate: {
     notifyError(e);
   }
 }
-function setQuickType(kind: "全部" | "文件" | "文件夹") {
+function setQuickType(kindLabel: string) {
   const q = panelSearch.value.replace(/^\/(all|fo|f)\s*/i, "").trim();
-  panelSearch.value =
-    kind === "全部" ? `/all ${q}` : kind === "文件夹" ? `/fo ${q}` : `/f ${q}`;
+  const isAll = kindLabel === t.value.everything_all;
+  const isFolder = kindLabel === t.value.everything_folders;
+  panelSearch.value = isAll ? `/all ${q}` : isFolder ? `/fo ${q}` : `/f ${q}`;
   quickIndex.value = 0;
 }
 let everythingTimer = 0;
@@ -2269,7 +2329,7 @@ const terminalCandidates = computed(() => {
 });
 async function executeTerminalCommand(commandText?: string) {
   const cmd = (commandText ?? panelSearch.value).trim();
-  if (!cmd) return toast("请输入要执行的命令");
+  if (!cmd) return toast(t.value.cmd_required);
   try {
     await api.runTerminalCommand(
       cmd,
@@ -2285,7 +2345,7 @@ async function executeTerminalCommand(commandText?: string) {
       JSON.stringify(terminalHistory.value),
     );
     toast(
-      `已在 ${terminalShell.value === "powershell" ? "PowerShell" : "CMD"} 终端窗口执行`,
+      formatMessage(t.value.toast_terminal_ran, { shell: terminalShell.value === "powershell" ? "PowerShell" : "CMD" }),
     );
     hideQuick();
   } catch (e) {
@@ -2342,6 +2402,26 @@ function setTheme(mode: UiTheme) {
   initialTheme.value = mode;
   void api.settingsSet("theme", mode);
   applyTheme();
+}
+function langSeparator(): string {
+  return ["zh", "ja"].includes(uiLanguage.value) ? "，" : ", ";
+}
+function kindLabel(kind: string): string {
+  if (kind === "文件") return t.value.kind_file;
+  if (kind === "文件夹") return t.value.kind_folder;
+  return t.value.kind_url;
+}
+function shortcutActionLabel(action: ShortcutAction): string {
+  const map: Record<string, string> = {
+    sourceNext: t.value.sc_act_sourceNext,
+    sourcePrevious: t.value.sc_act_sourcePrevious,
+    expandResults: t.value.sc_act_expandResults,
+    closeQuick: t.value.sc_act_closeQuick,
+    openSelected: t.value.sc_act_openSelected,
+    moveSelectionUp: t.value.sc_act_moveSelectionUp,
+    moveSelectionDown: t.value.sc_act_moveSelectionDown,
+  };
+  return map[action] ?? action;
 }
 function setSkin(name: string) {
   skin.value = name;
@@ -2416,7 +2496,7 @@ function adjustGridIconSize(delta: number) {
   if (next === gridIconSize.value) return;
   gridIconSize.value = next;
   applyGridIconSize();
-  toast(`图标大小 ${next}px`);
+  toast(formatMessage(t.value.toast_icon_size, { size: next }));
   window.clearTimeout(iconSizeSaveTimer);
   iconSizeSaveTimer = window.setTimeout(() => {
     void api.settingsSet("grid_icon_size", String(gridIconSize.value));
@@ -2486,15 +2566,15 @@ async function handleDroppedPaths(paths: string[], targetIndex: number) {
     }
     const parts: string[] = [];
     if (res.added.length) {
-      parts.push(`已添加 ${res.added.length} 个项目到「${targetCategory}」`);
+      parts.push(formatMessage(t.value.toast_added, { count: res.added.length, category: translateCategory(targetCategory) }));
     }
     if (res.skipped_duplicates) {
-      parts.push(`跳过 ${res.skipped_duplicates} 个已存在项`);
+      parts.push(formatMessage(t.value.toast_skipped, { count: res.skipped_duplicates }));
     }
     if (res.failed.length) {
-      parts.push(`${res.failed.length} 个未添加`);
+      parts.push(formatMessage(t.value.toast_failed, { count: res.failed.length }));
     }
-    toast(parts.join("，") || "未检测到可添加的项目");
+    toast(parts.join(langSeparator()) || t.value.toast_nothing_added);
   } catch (e) {
     notifyError(e);
   }
@@ -2687,7 +2767,7 @@ function recordShortcut(event: KeyboardEvent) {
     .filter(([action]) => action !== shortcutRecording.value)
     .map(([, binding]) => binding);
   if (existing.includes(value)) {
-    toast("该快捷键已被使用，请选择另一个组合键");
+    toast(t.value.toast_shortcut_taken);
     if (desktop) void invoke("set_shortcut_recording", { recording: false });
     shortcutRecording.value = null;
     return true;
@@ -2974,6 +3054,9 @@ function keydown(e: KeyboardEvent) {
 }
 async function syncSettings() {
   const conf = await api.settingsGet();
+  languagePref.value =
+    conf.ui_language && isUiLanguage(conf.ui_language) ? conf.ui_language : "system";
+  setUiLanguage(currentLang.value);
   initialTheme.value = (conf.theme as UiTheme) || "system";
   skin.value = conf.skin || "极光蓝";
   layout.value = (conf.layout as "grid" | "list" | "cover") || "grid";
@@ -3322,12 +3405,12 @@ onUnmounted(() => {
     >
       <header class="titlebar" @pointerdown="moveWindow">
         <img :src="logo" alt="ShineKy" /><strong>ShineKy</strong
-        ><small>闪启</small>
+        ><small>{{ t.app_name }}</small>
         <div class="window-search">
           <Search /><input
             id="main-search-input"
             v-model="search"
-            placeholder="搜索当前分类中的项目…"
+             :placeholder="t.search_placeholder"
             @pointerdown.stop
             @keydown.esc.stop="
               search = '';
@@ -3339,7 +3422,7 @@ onUnmounted(() => {
         <button
           class="icon-button"
           :class="{ active: pinned }"
-          title="窗口置顶"
+           :title="t.title_pin"
           @pointerdown.stop
           @click="
             pinned = !pinned;
@@ -3350,7 +3433,7 @@ onUnmounted(() => {
           <Pin /></button
         ><button
           class="icon-button"
-          title="最小化"
+           :title="t.title_minimize"
           @pointerdown.stop
           @click="desktop && getCurrentWindow().minimize()"
         >
@@ -3358,7 +3441,7 @@ onUnmounted(() => {
         ><button
           v-if="showSettingsInTitlebar"
           class="icon-button"
-          title="设置"
+          :title="t.title_settings"
           @pointerdown.stop
           @click="openSettingsFromTitlebar"
         >
@@ -3366,7 +3449,7 @@ onUnmounted(() => {
         ><button
           v-if="showShortcutsInTitlebar"
           class="icon-button"
-          title="快捷键说明"
+          :title="t.title_shortcuts"
           @pointerdown.stop
           @click="openShortcutsHelp"
         >
@@ -3374,7 +3457,7 @@ onUnmounted(() => {
         ><button
           v-if="showAboutInTitlebar"
           class="icon-button"
-          title="关于 ShineKy"
+          :title="t.title_about"
           @pointerdown.stop
           @click="openAboutDialog"
         >
@@ -3387,7 +3470,7 @@ onUnmounted(() => {
           <button
             class="icon-button"
             :class="{ active: moreMenuOpen }"
-            title="更多"
+            :title="t.title_more"
             @click="moreMenuOpen = !moreMenuOpen"
           >
             <MoreHorizontal />
@@ -3397,22 +3480,22 @@ onUnmounted(() => {
               v-if="!showSettingsInTitlebar"
               @click="openSettingsFromTitlebar"
             >
-              <Settings />设置
+              <Settings />{{ t.menu_settings }}
             </button>
             <button
               v-if="!showShortcutsInTitlebar"
               @click="openShortcutsHelp"
             >
-              <Keyboard />快捷键说明
+              <Keyboard />{{ t.menu_shortcuts }}
             </button>
             <button v-if="!showAboutInTitlebar" @click="openAboutDialog">
-              <Info />关于 ShineKy
+              <Info />{{ t.menu_about }}
             </button>
           </div>
         </div
         ><button
           class="icon-button close-button"
-          title="隐藏到托盘 / 关闭预览"
+          :title="t.title_close"
           @pointerdown.stop
           @click="desktop ? getCurrentWindow().hide() : (screen = 'home')"
         >
@@ -3426,10 +3509,10 @@ onUnmounted(() => {
           :class="{ compact: collapsed }"
         >
           <div class="sidebar-heading">
-            <span v-if="!collapsed">我的分类</span
+            <span v-if="!collapsed">{{ t.my_categories }}</span
             ><button
               class="side-add"
-              title="新建分类"
+              :title="t.new_category"
               @click="
                 screen = 'settings';
                 settingsTab = 2;
@@ -3463,10 +3546,10 @@ onUnmounted(() => {
             :title="
               i < userCategories.length
                 ? collapsed
-                  ? `${name}（长按可拖动排序）`
-                  : '长按可拖动调整分类顺序'
+                  ? formatMessage(t.category_drag_with_name, { name: translateCategory(name) })
+                  : t.category_drag_hint
                 : collapsed
-                  ? name
+                  ? translateCategory(name)
                   : ''
             "
             @pointerdown="onSidebarCategoryPointerDown(i, $event)"
@@ -3475,7 +3558,7 @@ onUnmounted(() => {
             @pointerleave="cancelCategoryHover"
           >
             <component :is="iconForCategory(name)" /><span v-if="!collapsed">{{
-              name
+              translateCategory(name)
             }}</span>
           </button>
         </aside>
@@ -3483,33 +3566,33 @@ onUnmounted(() => {
           <div v-if="dragOverActive" class="drop-overlay" aria-live="polite">
             <div class="drop-overlay-card">
               <Plus />
-              <strong>松开鼠标，添加到「{{ dropTargetCategoryName }}」</strong>
-              <span>支持文件、桌面快捷方式（.lnk / .url）和文件夹</span>
+              <strong>{{ formatMessage(t.drop_release, { name: translateCategory(dropTargetCategoryName) }) }}</strong>
+              <span>{{ t.drop_supported }}</span>
             </div>
           </div>
           <div class="content-heading">
-            <h1>{{ categories[selected] }}</h1>
+            <h1>{{ translateCategory(categories[selected]) }}</h1>
             <div class="view-tools">
               <button
                 :class="{ active: layout === 'grid' }"
-                title="平铺"
+                :title="t.layout_grid"
                 @click="setLayout('grid')"
               >
                 <LayoutGrid /></button
               ><button
                 :class="{ active: layout === 'list' }"
-                title="列表"
+                :title="t.layout_list"
                 @click="setLayout('list')"
               >
                 <List /></button
               ><button
                 :class="{ active: layout === 'cover' }"
-                title="封面"
+                :title="t.layout_cover"
                 @click="setLayout('cover')"
               >
                 <PanelsTopLeft /></button
               ><button
-                title="项目设置"
+                :title="t.item_settings"
                 @click="
                   screen = 'settings';
                   settingsTab = 3;
@@ -3517,43 +3600,43 @@ onUnmounted(() => {
               >
                 <Settings /></button
               ><button class="primary-button" @click="add">
-                <Plus />添加项目
+                <Plus />{{ t.add_item }}
               </button>
             </div>
           </div>
           <div v-if="items.length === 0" class="empty">
             <div class="empty-icon"><Plus /></div>
-            <strong>从添加第一个启动项目开始</strong
+            <strong>{{ t.empty_title }}</strong
             ><span
-              >文件、文件夹或网址；这里只保存启动入口，不会移动原文件。</span
+              >{{ t.empty_body }}</span
             ><button class="primary-button" @click="add">
-              <Plus />添加项目</button
+              <Plus />{{ t.add_item }}</button
             ><button v-if="!desktop" class="ghost-button" @click="seedDemo">
-              添加演示项目
+              {{ t.add_demo }}
             </button>
           </div>
           <template v-else-if="activeItem.length"
             ><div class="group-heading">
               <span
-                >{{ categories[selected] }} · {{ activeItem.length }} 项</span
+                >{{ formatMessage(t.category_count, { category: translateCategory(categories[selected]), count: activeItem.length }) }}</span
               >
               <div class="sort-tools">
                 <button
                   :class="{ active: sort === 'manual' }"
                   @click="sort = 'manual'"
                 >
-                  自定义顺序</button
+                  {{ t.custom_order }}</button
                 ><button
                   :class="{ active: sort === 'name' }"
                   @click="sort = 'name'"
                 >
-                  名称
+                  {{ t.sort_name }}
                 </button>
               </div>
               <button
                 class="icon-button"
-                title="右键项目可编辑、打开所在位置或无损移除"
-                @click="toast('右键项目可打开所在位置、编辑或无损移除')"
+                :title="t.list_hint"
+                @click="toast(t.list_hint)"
               >
                 <MoreHorizontal />
               </button>
@@ -3615,10 +3698,10 @@ onUnmounted(() => {
           </template
           >
           <div v-else class="empty">
-            没有匹配项目
-            <p>换个关键词，或添加新项目。</p>
+            {{ t.no_match }}
+            <p>{{ t.no_match_body }}</p>
             <button class="primary-button" @click="add">
-              <Plus />添加项目
+              <Plus />{{ t.add_item }}
             </button>
           </div>
         </section>
@@ -3626,48 +3709,48 @@ onUnmounted(() => {
       <footer>
         <button
           class="footer-toggle"
-          title="折叠 / 展开侧栏"
+          :title="t.sidebar_collapse"
           @click="collapsed = !collapsed"
         >
-          <PanelLeft />{{ collapsed ? "展开侧栏" : "收起侧栏" }}</button
+          <PanelLeft />{{ collapsed ? t.sidebar_expand : t.sidebar_collapse_label }}</button
         ><button class="footer-search" @click="showQuick">
-          <Search />快速搜索<kbd>{{
+          <Search />{{ t.quick_search }}<kbd>{{
             shortcutLabel(shortcuts.quickSearch)
           }}</kbd></button
         ><span class="push" /><span class="theme-label"
           >{{ skin }} ·
           {{
             initialTheme === "system"
-              ? "跟随系统"
+              ? t.theme_system
               : initialTheme === "dark"
-                ? "深色"
-                : "浅色"
+                ? t.theme_dark
+                : t.theme_light
           }}</span
         ><button
           class="icon-button"
-          title="外观与设置"
+          :title="t.appearance_settings"
           @click="
             screen = 'settings';
             settingsTab = 1;
           "
         >
           <Settings /></button
-        ><span class="version">ShineKy 0.1 · 本地</span>
+        ><span class="version">{{ t.version_local }}</span>
         <button
           v-if="updateInfo?.has_update"
           type="button"
           class="update-pill-badge"
           @click="openUpdateDialog"
         >
-          发现新版本 v{{ updateInfo.latest_version }}
+          {{ formatMessage(t.update_found_badge, { version: updateInfo.latest_version }) }}
         </button>
       </footer>
     </div>
     <div v-else-if="!isQuickWindow && screen === 'settings'" class="window settings-window">
       <header class="settings-header">
-        <img :src="logo" /><strong>闪启设置</strong>
+        <img :src="logo" /><strong>{{ t.settings_title }}</strong>
         <div class="push" />
-        <button class="icon-button" title="返回" @click="screen = 'home'">
+        <button class="icon-button" :title="t.back" @click="screen = 'home'">
           <X />
         </button>
       </header>
@@ -3685,33 +3768,61 @@ onUnmounted(() => {
         <section class="settings-content">
           <h1>{{ settingsPages[settingsTab] }}</h1>
           <template v-if="settingsTab === 0"
-            ><h2>启动与托盘</h2>
+            ><h2>{{ t.sec_language }}</h2>
+            <div class="setting-card">
+              <div class="setting-row language-row">
+                <span>
+                  {{ t.ui_language }}
+                  <small class="setting-hint">{{ t.ui_language_desc }}</small>
+                </span>
+                <select
+                  class="language-select"
+                  :value="languagePref"
+                  @change="
+                    changeLanguage(
+                      ($event.target as HTMLSelectElement)
+                        .value as UiLanguage | 'system',
+                    )
+                  "
+                >
+                  <option value="system">{{ t.lang_system }}</option>
+                  <option
+                    v-for="lang in LANGUAGE_OPTIONS"
+                    :key="lang.code"
+                    :value="lang.code"
+                  >
+                    {{ lang.label }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <h2>{{ t.sec_launch_tray }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>开机启动</span>
+                <span>{{ t.autostart }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="autostart"
                   @click="toggleAutostart"
                 >
-                  {{ autostart ? "开启" : "关闭" }}
+                  {{ autostart ? t.on : t.off }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>启动时隐藏主窗口</span>
+                <span>{{ t.start_hidden }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="startHidden"
                   @click="toggleStartHidden"
                 >
-                  {{ startHidden ? "开启" : "关闭" }}
+                  {{ startHidden ? t.on : t.off }}
                 </button>
               </div>
             </div>
-            <h2>显示 / 隐藏</h2>
+            <h2>{{ t.sec_show_hide }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>显示 / 隐藏主窗口</span>
+                <span>{{ t.toggle_main }}</span>
                 <button
                   class="shortcut-button"
                   @click="beginShortcutRecording('mainWindow')"
@@ -3719,52 +3830,52 @@ onUnmounted(() => {
                 >
                   {{
                     shortcutRecording === "mainWindow"
-                      ? "请按下快捷键…"
+                      ? t.press_key
                       : shortcutLabel(shortcuts.mainWindow)
                   }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>连续按两次 Ctrl 切换主窗口</span>
+                <span>{{ t.double_ctrl }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="doubleCtrl"
                   @click="toggleDoubleCtrl"
                 >
-                  {{ doubleCtrl ? "开启" : "关闭" }}
+                  {{ doubleCtrl ? t.on : t.off }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>连续按两次 Alt 切换主窗口</span>
+                <span>{{ t.double_alt }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="doubleAlt"
                   @click="toggleDoubleAlt"
                 >
-                  {{ doubleAlt ? "开启" : "关闭" }}
+                  {{ doubleAlt ? t.on : t.off }}
                 </button>
               </div>
             </div>
-            <h2>软件更新</h2>
+            <h2>{{ t.sec_update }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>启动时自动检查更新</span>
+                <span>{{ t.auto_check }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="autoCheckUpdates"
                   @click="toggleAutoCheckUpdates"
                 >
-                  {{ autoCheckUpdates ? "开启" : "关闭" }}
+                  {{ autoCheckUpdates ? t.on : t.off }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>更新来源</span>
+                <span>{{ t.update_source }}</span>
                 <div class="mode-row small">
                   <button
                     :class="{ active: updateSource === 'auto' }"
                     @click="setUpdateSource('auto')"
                   >
-                    自动择优</button
+                    {{ t.update_auto }}</button
                   ><button
                     :class="{ active: updateSource === 'gitee' }"
                     @click="setUpdateSource('gitee')"
@@ -3780,12 +3891,12 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>
-                  当前版本 v0.1.0
+                  {{ formatMessage(t.current_version, { version: "0.1.0" }) }}
                   <template v-if="updateInfo?.has_update">
-                    · 可更新至 v{{ updateInfo.latest_version }}
+                    · {{ formatMessage(t.update_available, { version: updateInfo.latest_version }) }}
                   </template>
                   <template v-else-if="updateInfo">
-                    · 已是最新
+                    · {{ t.latest_installed }}
                   </template>
                 </span>
                 <div class="row-actions">
@@ -3794,7 +3905,7 @@ onUnmounted(() => {
                     class="text-button"
                     @click="openUpdateDialog"
                   >
-                    更新说明
+                    {{ t.release_notes }}
                   </button>
                   <button
                     type="button"
@@ -3802,14 +3913,14 @@ onUnmounted(() => {
                     :disabled="updateChecking"
                     @click="checkUpdatesNow({ openDialog: true })"
                   >
-                    {{ updateChecking ? "检查中…" : "检查更新" }}
+                    {{ updateChecking ? t.checking : t.check_update }}
                   </button>
                 </div>
               </div>
             </div></template
           >
           <template v-else-if="settingsTab === 1"
-            ><h2>皮肤</h2>
+            ><h2>{{ t.sec_skin }}</h2>
             <div class="skin-row">
               <button
                 v-for="(n, i) in skinNames"
@@ -3823,33 +3934,33 @@ onUnmounted(() => {
                     '--skin-a': themeColors[i][0],
                     '--skin-b': themeColors[i][1],
                   }"
-                /><span>{{ n }}</span
+                /><span>{{ skinLabel(n) }}</span
                 ><Check v-if="skin === n" />
               </button>
             </div>
-            <h2>颜色模式</h2>
+            <h2>{{ t.sec_color_mode }}</h2>
             <div class="mode-row">
               <button
                 :class="{ active: initialTheme === 'light' }"
                 @click="setTheme('light')"
               >
-                <Sun />浅色</button
+                <Sun />{{ t.light }}</button
               ><button
                 :class="{ active: initialTheme === 'dark' }"
                 @click="setTheme('dark')"
               >
-                <Moon />深色</button
+                <Moon />{{ t.dark }}</button
               ><button
                 :class="{ active: initialTheme === 'system' }"
                 @click="setTheme('system')"
               >
-                <Monitor />跟随系统
+                <Monitor />{{ t.follow_system }}
               </button>
             </div>
-            <h2>窗口外观</h2>
+            <h2>{{ t.sec_window_look }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>窗口圆角</span>
+                <span>{{ t.window_corner }}</span>
                 <div class="range-row">
                   <input
                     v-model.number="corner"
@@ -3865,7 +3976,7 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="setting-row">
-                <span>窗口透明度</span>
+                <span>{{ t.window_opacity }}</span>
                 <div class="range-row">
                   <input
                     v-model.number="windowOpacity"
@@ -3878,28 +3989,28 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="setting-row">
-                <span>磨砂玻璃效果</span>
+                <span>{{ t.frosted_glass }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="frostedGlass"
                   @click="toggleFrostedGlass"
                 >
-                  {{ frostedGlass ? "开启" : "关闭" }}
+                  {{ frostedGlass ? t.on : t.off }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>界面标题栏</span><span>使用闪启自绘标题栏</span>
+                <span>{{ t.custom_titlebar }}</span><span>{{ t.custom_titlebar_desc }}</span>
               </div>
             </div></template
           >
           <template v-else-if="settingsTab === 2"
-            ><h2>分类栏</h2>
+            ><h2>{{ t.sec_sidebar }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>布局</span><span>左侧（A 方案）</span>
+                <span>{{ t.layout }}</span><span>{{ t.layout_left_a }}</span>
               </div>
               <div class="setting-row">
-                <span>显示模式</span
+                <span>{{ t.display_mode }}</span
                 ><button
                   class="text-button"
                   @click="
@@ -3907,47 +4018,47 @@ onUnmounted(() => {
                     screen = 'home';
                   "
                 >
-                  {{ collapsed ? "仅图标" : "图标与名称" }} · 立即预览
+                  {{ collapsed ? t.icons_only : t.icons_names }} · {{ t.live_preview }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>侧栏切换方式</span>
+                <span>{{ t.sidebar_switch }}</span>
                 <div class="mode-row small">
                   <button
                     :class="{ active: sidebarSwitchMode === 'click' }"
                     @click="setSidebarSwitchMode('click')"
                   >
-                    点击切换</button
+                    {{ t.switch_click }}</button
                   ><button
                     :class="{ active: sidebarSwitchMode === 'hover' }"
                     @click="setSidebarSwitchMode('hover')"
                   >
-                    悬停切换
+                    {{ t.switch_hover }}
                   </button>
                 </div>
               </div>
               <div class="setting-row">
-                <span>记住上次分类</span>
+                <span>{{ t.remember_category }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="rememberLastCategory"
                   @click="toggleRememberLastCategory"
                 >
-                  {{ rememberLastCategory ? "开启" : "关闭" }}
+                  {{ rememberLastCategory ? t.on : t.off }}
                 </button>
               </div>
             </div>
-            <h2>分类管理</h2>
+            <h2>{{ t.sec_category_manage }}</h2>
             <div class="setting-card">
               <div class="setting-row inline-form-row">
                 <input
                   v-model="newCategoryName"
                   maxlength="40"
-                  placeholder="输入新分类名称…"
+                  :placeholder="t.new_category_placeholder"
                   @keydown.enter.prevent="addCategory"
                 />
                 <button class="primary-button" @click="addCategory">
-                  <Plus />新建分类
+                  <Plus />{{ t.create_category }}
                 </button>
               </div>
               <div
@@ -3983,69 +4094,69 @@ onUnmounted(() => {
                       class="text-button"
                       @click="confirmRenameCategory(cat)"
                     >
-                      保存
+                      {{ t.save }}
                     </button>
                     <button
                       class="text-button muted-btn"
                       @click="renamingCategory = null"
                     >
-                      取消
+                      {{ t.cancel }}
                     </button>
                   </div>
                 </template>
                 <template v-else>
                   <span class="category-manage-label"
-                    ><span class="drag-handle" title="拖动调整顺序">⋮⋮</span
-                    >{{ cat }}</span
+                    ><span class="drag-handle" :title="t.drag_reorder">⋮⋮</span
+                    >{{ translateCategory(cat) }}</span
                   >
                   <div class="row-actions">
                     <button
                       class="text-button"
                       @click="startRenameCategory(cat)"
                     >
-                      重命名
+                      {{ t.category_rename }}
                     </button>
                     <button
                       v-if="cat !== '常用收藏'"
                       class="text-button danger-btn"
                       @click="deleteCategory(cat)"
                     >
-                      删除
+                      {{ t.category_delete }}
                     </button>
                   </div>
                 </template>
               </div>
             </div>
             <p class="note">
-              在上方列表中直接按住分类行拖动即可调整顺序；在主窗口左侧分类栏中长按分类也可拖动排序。
+              {{ t.category_tip }}
             </p></template
           >
           <template v-else-if="settingsTab === 3"
-            ><h2>项目布局</h2>
+            ><h2>{{ t.sec_item_layout }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>排列方式</span>
+                <span>{{ t.arrangement }}</span>
                 <div class="mode-row small">
                   <button
                     :class="{ active: layout === 'grid' }"
                     @click="setLayout('grid')"
                   >
-                    <LayoutGrid />平铺</button
+                    <LayoutGrid />{{ t.layout_grid }}</button
                   ><button
                     :class="{ active: layout === 'list' }"
                     @click="setLayout('list')"
                   >
-                    <List />列表</button
+                    <List />{{ t.layout_list }}</button
                   ><button
                     :class="{ active: layout === 'cover' }"
                     @click="setLayout('cover')"
                   >
-                    <PanelsTopLeft />封面
+                    <PanelsTopLeft />{{ t.layout_cover }}
                   </button>
                 </div>
               </div>
               <div class="setting-row">
-                <span>平铺图标大小</span>
+                <span>{{ t.grid_icon_size }}</span>
                 <div class="range-row">
                   <input
                     v-model.number="gridIconSize"
@@ -4059,41 +4170,41 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="setting-row">
-                <span>打开方式</span>
+                <span>{{ t.open_with }}</span>
                 <div class="mode-row small">
                   <button
                     :class="{ active: openMode === 'dblclick' }"
                     @click="setOpenMode('dblclick')"
                   >
-                    双击打开</button
+                    {{ t.open_dblclick }}</button
                   ><button
                     :class="{ active: openMode === 'click' }"
                     @click="setOpenMode('click')"
                   >
-                    单击打开
+                    {{ t.open_click }}
                   </button>
                 </div>
               </div>
               <div class="setting-row">
-                <span>打开后隐藏主窗口</span>
+                <span>{{ t.hide_after_launch }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="hideMainOnLaunch"
                   @click="toggleHideMainOnLaunch"
                 >
-                  {{ hideMainOnLaunch ? "开启" : "关闭" }}
+                  {{ hideMainOnLaunch ? t.on : t.off }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>无效项目检查</span>
+                <span>{{ t.invalid_check }}</span>
                 <button class="shortcut-button" @click="runInvalidItemCheck">
-                  立即检查
+                  {{ t.check_now }}
                 </button>
               </div>
             </div>
             <div v-if="invalidItems !== null" class="setting-card sub-card">
               <div v-if="!invalidItems.length" class="setting-row">
-                <span>检查结果</span><span>所有本地启动项均存在且有效</span>
+                <span>{{ t.check_result }}</span><span>{{ t.all_valid }}</span>
               </div>
               <div
                 v-for="bad in invalidItems"
@@ -4106,26 +4217,26 @@ onUnmounted(() => {
                 }}</span>
               </div>
             </div>
-            <h2>本地图标库目录</h2>
+            <h2>{{ t.sec_local_icon_dirs }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>已配置图标目录</span>
+                <span>{{ t.icon_dirs_configured }}</span>
                 <div class="row-actions">
                   <button
                     v-if="localIconDirs.length"
                     class="text-button"
                     @click="loadLocalIcons({ reset: true, forceRefresh: true })"
                   >
-                    重新扫描
+                    {{ t.rescan }}
                   </button>
                   <button class="primary-button" @click="addLocalIconDir">
-                    <FolderOpen />添加目录…
+                    <FolderOpen />{{ t.add_dir }}
                   </button>
                 </div>
               </div>
               <div v-if="!localIconDirs.length" class="setting-row">
-                <span>尚未添加本机图标文件夹</span>
-                <span class="muted-text">支持 PNG / WEBP / SVG / ICO / JPG / GIF</span>
+                <span>{{ t.no_icon_dirs }}</span>
+                <span class="muted-text">{{ t.icon_formats }}</span>
               </div>
               <div
                 v-for="dir in localIconDirs"
@@ -4140,81 +4251,85 @@ onUnmounted(() => {
                   <span
                     v-if="localIconMissingDirs.includes(dir)"
                     class="dir-missing-badge"
-                    >目录不存在</span
+                    >{{ t.dir_missing }}</span
                   >
                   <button class="text-button" @click="openLocalIconDir(dir)">
-                    打开
+                    {{ t.open }}
                   </button>
                   <button
                     class="text-button danger-btn"
                     @click="removeLocalIconDir(dir)"
                   >
-                    移除
+                    {{ t.remove }}
                   </button>
                 </div>
               </div>
               <div v-if="localIconDirs.length && localIconTotal > 0" class="setting-row">
-                <span>已索引图标数量</span>
-                <span>共 {{ localIconTotal }} 个（仅读取不修改原文件）</span>
+                <span>{{ t.indexed_icons }}</span>
+                <span>{{ formatMessage(t.indexed_total, { count: localIconTotal }) }}</span>
               </div>
             </div>
             <p class="note">
-              添加本机图标目录（例如下载到本地的 CraftEcho-Icons、Thiings 或个人图标包）后，在新建/编辑项目时可直接通过「本地图标库」按文件名搜索选用；移除目录仅解除关联，不会删除硬盘上的文件。
+              {{ t.icon_dirs_tip }}
             </p></template
           >
           <template v-else-if="settingsTab === 4"
-            ><h2>快速搜索</h2>
+            ><h2>{{ t.sec_quick_search }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>快速搜索显示 / 隐藏</span><button
+                <span>{{ t.quick_toggle }}</span><button
                   class="shortcut-button"
                   @click="beginShortcutRecording('quickSearch')"
                   @keydown="recordShortcut"
                 >{{
                   shortcutRecording === "quickSearch"
-                    ? "请按下快捷键…"
+                    ? t.press_key
                     : shortcutLabel(shortcuts.quickSearch)
                 }}</button>
               </div>
               <div class="setting-row">
-                <span>完整窗口 / 快速搜索切换</span><button
+                <span>{{ t.quick_switch_full }}</span><button
                   class="shortcut-button"
                   @click="beginShortcutRecording('mainWindow')"
                   @keydown="recordShortcut"
                 >{{
                   shortcutRecording === "mainWindow"
-                    ? "请按下快捷键…"
+                    ? t.press_key
                     : shortcutLabel(shortcuts.mainWindow)
                 }}</button>
               </div>
               <div class="setting-row">
-                <span>失去焦点时关闭快速搜索</span><button
+                <span>{{ t.close_on_blur }}</span><button
                   class="switch-button"
                   :aria-pressed="closeQuickOnBlur"
                   @click="toggleCloseQuickOnBlur"
-                >{{ closeQuickOnBlur ? "开启" : "关闭" }}</button>
+                >{{ closeQuickOnBlur ? t.on : t.off }}</button>
               </div>
-              <div v-for="(action, name) in {
-                sourceNext: '顺向切换来源',
-                sourcePrevious: '反向切换来源',
-                expandResults: '展开 / 收起结果',
-                closeQuick: '关闭快速搜索',
-                openSelected: '打开选中项目',
-                moveSelectionUp: '选择上一项',
-                moveSelectionDown: '选择下一项',
-              }" :key="name" class="setting-row">
-                <span>{{ action }}</span><button class="shortcut-button"
+              <div
+                v-for="name in ([
+                  'sourceNext',
+                  'sourcePrevious',
+                  'expandResults',
+                  'closeQuick',
+                  'openSelected',
+                  'moveSelectionUp',
+                  'moveSelectionDown',
+                ] as ShortcutAction[])"
+                :key="name"
+                class="setting-row"
+              >
+                <span>{{ shortcutActionLabel(name as ShortcutAction) }}</span><button class="shortcut-button"
                   @click="beginShortcutRecording(name as ShortcutAction)"
                   @keydown="recordShortcut"
                 >{{
                   shortcutRecording === name
-                    ? "请按下快捷键…"
+                    ? t.press_key
                     : shortcutLabel(shortcuts[name as ShortcutAction])
                 }}</button>
               </div>
               <div
-                v-for="(name, index) in ['项目', '网络', 'Everything', '命令行']"
-                :key="name"
+                v-for="(name, index) in [t.tab_items, t.tab_web, t.tab_everything, t.tab_terminal]"
+                :key="index"
                 class="setting-row"
               >
                 <span>{{ name }}</span><button
@@ -4223,26 +4338,26 @@ onUnmounted(() => {
                   @keydown="recordShortcut"
                 >{{
                   shortcutRecording === index
-                    ? "请按下快捷键…"
+                    ? t.press_key
                     : shortcutLabel(shortcuts.sources[index])
                 }}</button>
               </div>
               <div class="setting-row">
-                <span>Everything 类型</span
+                <span>{{ t.everything_filters }}</span
                 ><span
-                  ><kbd>/all</kbd> 全部 · <kbd>/f</kbd> 文件 ·
-                  <kbd>/fo</kbd> 文件夹</span
+                  ><kbd>/all</kbd> {{ t.everything_all }} · <kbd>/f</kbd> {{ t.everything_files }} ·
+                  <kbd>/fo</kbd> {{ t.everything_folders }}</span
                 >
               </div>
             </div>
             <p class="note">
-              Everything 通过本机 IPC 即时查询运行中的 Everything 索引；命令行在独立终端窗口（CMD / PowerShell）中执行；网络搜索源可在「网络搜索」设置页管理。
+              {{ t.quick_setting_tip }}
             </p></template
           >
           <template v-else-if="settingsTab === 5"
-            ><h2>网络搜索源</h2>
+            ><h2>{{ t.sec_web_engines }}</h2>
             <p class="note">
-              在快速搜索切换到「网络」选项卡，输入关键词或「前缀 + 空格 + 关键词」（如 bd 闪启）即可在浏览器中打开搜索结果。
+              {{ t.web_engines_tip }}
             </p>
             <div class="setting-card">
               <div
@@ -4257,48 +4372,48 @@ onUnmounted(() => {
                     :class="{ 'is-default': defaultWebEngine === engine.keyword }"
                     @click="setDefaultWebEngine(engine.keyword)"
                   >
-                    {{ defaultWebEngine === engine.keyword ? "默认" : "设为默认" }}
+                    {{ defaultWebEngine === engine.keyword ? t.is_default : t.set_default }}
                   </button>
                   <button
                     class="text-button danger-btn"
                     @click="removeWebEngine(engine.keyword)"
                   >
-                    删除
+                    {{ t.category_delete }}
                   </button>
                 </div>
               </div>
             </div>
-            <h2>添加搜索源</h2>
+            <h2>{{ t.add_search_engine }}</h2>
             <div class="setting-card">
               <div class="setting-row inline-form-row">
                 <input
                   v-model="newEngineKeyword"
                   class="kw-input"
                   maxlength="16"
-                  placeholder="前缀如 zh"
+                  :placeholder="t.keyword_placeholder"
                 />
                 <input
                   v-model="newEngineName"
                   class="name-input"
                   maxlength="30"
-                  placeholder="名称如 知乎"
+                  :placeholder="t.engine_name_placeholder"
                 />
                 <input
                   v-model="newEngineUrl"
-                  placeholder="https://example.com/search?q={query}"
+                  :placeholder="t.search_url_placeholder"
                   @keydown.enter.prevent="addWebEngine"
                 />
                 <button class="primary-button" @click="addWebEngine">
-                  <Plus />添加
+                  <Plus />{{ t.add }}
                 </button>
               </div>
             </div></template
           >
           <template v-else-if="settingsTab === 6"
-            ><h2>HTTP 代理设置</h2>
+            ><h2>{{ t.sec_proxy }}</h2>
             <div class="setting-card">
               <div class="setting-row">
-                <span>连接方式</span>
+                <span>{{ t.connection_mode }}</span>
                 <div class="mode-row small">
                   <button
                     :class="{ active: proxyConfig.mode === 'system' }"
@@ -4307,7 +4422,7 @@ onUnmounted(() => {
                       saveProxyConfig();
                     "
                   >
-                    系统代理</button
+                    {{ t.proxy_system }}</button
                   ><button
                     :class="{ active: proxyConfig.mode === 'direct' }"
                     @click="
@@ -4315,7 +4430,7 @@ onUnmounted(() => {
                       saveProxyConfig();
                     "
                   >
-                    不使用代理</button
+                    {{ t.proxy_none }}</button
                   ><button
                     :class="{ active: proxyConfig.mode === 'manual' }"
                     @click="
@@ -4323,13 +4438,13 @@ onUnmounted(() => {
                       saveProxyConfig();
                     "
                   >
-                    手动配置
+                    {{ t.proxy_manual }}
                   </button>
                 </div>
               </div>
               <template v-if="proxyConfig.mode === 'manual'">
                 <div class="setting-row">
-                  <span>代理主机</span>
+                  <span>{{ t.proxy_host }}</span>
                   <input
                     v-model="proxyConfig.host"
                     class="inline-input"
@@ -4338,7 +4453,7 @@ onUnmounted(() => {
                   />
                 </div>
                 <div class="setting-row">
-                  <span>代理端口</span>
+                  <span>{{ t.proxy_port }}</span>
                   <input
                     v-model.number="proxyConfig.port"
                     class="inline-input"
@@ -4350,42 +4465,42 @@ onUnmounted(() => {
                   />
                 </div>
                 <div class="setting-row">
-                  <span>用户名（可选）</span>
+                  <span>{{ t.proxy_username }}</span>
                   <input
                     v-model="proxyConfig.username"
                     class="inline-input"
-                    placeholder="留空表示无需认证"
+                    :placeholder="t.proxy_username_placeholder"
                     @change="saveProxyConfig"
                   />
                 </div>
               </template>
               <div class="setting-row">
-                <span>连接测试</span>
+                <span>{{ t.connection_test }}</span>
                 <div class="row-actions">
                   <span v-if="proxyTestStatus" class="status-hint">{{
                     proxyTestStatus
                   }}</span>
                   <button class="shortcut-button" @click="runProxyTest">
-                    测试连接
+                    {{ t.test_connection }}
                   </button>
                 </div>
               </div>
             </div></template
           >
           <template v-else-if="settingsTab === 7"
-            ><h2>默认浏览器</h2>
+            ><h2>{{ t.sec_default_browser }}</h2>
             <p class="note">
-              打开网址项目或执行网络搜索时，优先使用此处选定的浏览器。
+              {{ t.default_browser_tip }}
             </p>
             <div class="setting-card">
               <div class="setting-row">
-                <span>系统默认浏览器</span>
+                <span>{{ t.system_browser }}</span>
                 <button
                   class="switch-button"
                   :aria-pressed="defaultBrowser === 'system'"
                   @click="setDefaultBrowser('system')"
                 >
-                  {{ defaultBrowser === "system" ? "当前使用" : "选择" }}
+                  {{ defaultBrowser === "system" ? t.in_use : t.select }}
                 </button>
               </div>
               <div
@@ -4402,12 +4517,12 @@ onUnmounted(() => {
                   :aria-pressed="defaultBrowser === browser.path"
                   @click="setDefaultBrowser(browser.path)"
                 >
-                  {{ defaultBrowser === browser.path ? "当前使用" : "选择" }}
+                  {{ defaultBrowser === browser.path ? t.in_use : t.select }}
                 </button>
               </div>
               <div class="setting-row">
                 <span class="stack-cell"
-                  ><strong>自定义浏览器</strong
+                  ><strong>{{ t.custom_browser }}</strong
                   ><small
                     v-if="
                       defaultBrowser !== 'system' &&
@@ -4417,16 +4532,15 @@ onUnmounted(() => {
                   ></span
                 >
                 <button class="shortcut-button" @click="pickCustomBrowser">
-                  选择程序…
+                  {{ t.choose_program }}
                 </button>
               </div>
             </div></template
           >
           <template v-else-if="settingsTab === 8"
-            ><h2>环境变量</h2>
+            ><h2>{{ t.sec_env_vars }}</h2>
             <p class="note">
-              添加后可在项目路径中使用 <kbd>%变量名%</kbd>（例如
-              <kbd>%WORK%\文档.txt</kbd>），打开与图标解析时自动展开。
+              {{ t.env_tip }}
             </p>
             <div class="setting-card">
               <div class="setting-row inline-form-row">
@@ -4434,11 +4548,11 @@ onUnmounted(() => {
                   v-model="newEnvKey"
                   class="kw-input"
                   maxlength="32"
-                  placeholder="变量名如 WORK"
+                  :placeholder="t.env_name_placeholder"
                 />
                 <input
                   v-model="newEnvValue"
-                  placeholder="目录或路径值"
+                  :placeholder="t.env_value_placeholder"
                   @keydown.enter.prevent="addEnvVar"
                 />
                 <button
@@ -4446,15 +4560,15 @@ onUnmounted(() => {
                   class="shortcut-button"
                   @click="pickEnvFolder"
                 >
-                  选目录…
+                  {{ t.choose_dir }}
                 </button>
                 <button class="primary-button" @click="addEnvVar">
-                  <Plus />添加
+                  <Plus />{{ t.add }}
                 </button>
               </div>
               <div v-if="!envVars.length" class="setting-row">
-                <span>暂无自定义环境变量</span
-                ><span>可直接引用系统环境变量</span>
+                <span>{{ t.no_env_vars }}</span
+                ><span>{{ t.use_system_env }}</span>
               </div>
               <div v-for="env in envVars" :key="env.key" class="setting-row">
                 <span class="stack-cell"
@@ -4464,69 +4578,69 @@ onUnmounted(() => {
                   class="text-button danger-btn"
                   @click="removeEnvVar(env.key)"
                 >
-                  删除
+                  {{ t.category_delete }}
                 </button>
               </div>
             </div></template
           >
           <template v-else-if="settingsTab === 9"
-            ><h2>本地数据备份</h2>
+            ><h2>{{ t.sec_backup }}</h2>
             <div class="setting-card">
               <div class="setting-row">
                 <span class="stack-cell"
-                  ><strong>数据目录</strong
-                  ><small>{{ dataDirPath || "系统应用数据目录" }}</small></span
+                  ><strong>{{ t.data_dir }}</strong
+                  ><small>{{ dataDirPath || t.default_data_dir }}</small></span
                 >
                 <button class="shortcut-button" @click="openDataDirectory">
-                  打开目录
+                  {{ t.open_dir }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>导出本地备份（项目记录与设置）</span>
+                <span>{{ t.export_backup }}</span>
                 <button class="primary-button" @click="exportBackupFile">
-                  导出备份
+                  {{ t.export_btn }}
                 </button>
               </div>
               <div class="setting-row">
-                <span>从备份文件恢复（恢复前自动保存当前快照）</span>
+                <span>{{ t.import_backup }}</span>
                 <button class="shortcut-button" @click="restoreBackupFile">
-                  导入恢复
+                  {{ t.import_btn }}
                 </button>
               </div>
             </div>
             <p class="note">
-              备份与恢复仅操作启动记录与设置项，不会移动或删除本机原文件。
+              {{ t.backup_tip }}
             </p></template
           >
         </section>
       </div>
       <footer>
-        <span>ShineKy 闪启 · 首版开发</span><span class="push" /><button
+        <span>{{ t.first_run_title }}</span><span class="push" /><button
           class="primary-button"
           @click="screen = 'home'"
         >
-          完成
+          {{ t.done }}
         </button>
       </footer>
     </div>
     <div v-else-if="isQuickWindow || screen === 'quick'" class="quick-backdrop" @click.self="onQuickBackdropClick">
       <div class="window quick-window" @pointerdown.stop>
       <header class="quick-header">
-        <img :src="logo" /><strong>快速搜索</strong><span class="push" /><button
+        <img :src="logo" /><strong>{{ t.quick_title }}</strong><span class="push" /><button
           class="icon-button"
-          title="搜索快捷键说明"
+          :title="t.quick_help"
           @click="showQuickSettings"
         >
           <HelpCircle /></button
         ><button
           class="icon-button"
-          title="切换到完整窗口"
+          :title="t.switch_to_full"
           @click="showMainWindow"
         >
           <PanelsTopLeft />
         </button><button
           class="icon-button"
-          title="关闭快速搜索"
+          :title="t.close_quick"
           @click="closeQuickSearch"
         >
           <X />
@@ -4539,36 +4653,36 @@ onUnmounted(() => {
             v-model="panelSearch"
             :placeholder="
               quickSource === 0
-                ? '搜索闪启项目…'
+                ? t.quick_ph_launcher
                 : quickSource === 2
-                  ? '搜索 Everything 文件： /all /f /fo …'
+                  ? t.quick_ph_everything
                   : quickSource === 1
-                    ? '输入网络搜索关键词…'
-                    : '输入命令…'
+                    ? t.quick_ph_web
+                    : t.quick_ph_terminal
             "
           /><span v-if="quickSource === 2" class="parameter-help"
-            >/all 全部 · /f 文件 · /fo 文件夹</span
+            >/all {{ t.everything_all }} · /f {{ t.everything_files }} · /fo {{ t.everything_folders }}</span
           >
         </div>
         <div class="quick-tabs">
           <button
-            v-for="(n, i) in ['项目', '网络', 'Everything', '命令行']"
+            v-for="(n, i) in [t.tab_items, t.tab_web, t.tab_everything, t.tab_terminal]"
             :class="{ active: quickSource === i }"
             :title="shortcutLabel(shortcuts.sources[i])"
             @keydown="recordShortcut"
             @click="quickSource = i"
             @contextmenu.prevent="beginShortcutRecording(i)"
           >
-            {{ shortcutRecording === i ? "按快捷键" : n }}</button><span class="quick-count push"
-            ><template v-if="quickSource === 0">{{ quickResults.length }} 项</template
+            {{ shortcutRecording === i ? t.press_key : n }}</button><span class="quick-count push"
+            ><template v-if="quickSource === 0">{{ formatMessage(t.count_items, { count: quickResults.length }) }}</template
             ><template v-else-if="quickSource === 2">{{
               everythingTotal > everythingItems.length
-                ? `${everythingItems.length} / ${everythingTotal} 项`
-                : `${everythingItems.length} 项`
+                ? formatMessage(t.count_of_total, { shown: everythingItems.length, total: everythingTotal })
+                : formatMessage(t.count_items, { count: everythingItems.length })
             }}</template
             ><template v-else-if="quickSource === 1">{{
-              webSearchCandidates.length
-            }} 源</template
+              formatMessage(t.count_sources, { count: webSearchCandidates.length })
+            }}</template
             ><template v-else>{{
               terminalShell === "powershell" ? "PowerShell" : "CMD"
             }}</template></span
@@ -4604,30 +4718,30 @@ onUnmounted(() => {
           </button>
           <p v-if="!quickResults.length" class="empty-tip">
             {{
-              items.length ? "没有匹配项目" : "尚无项目；先从主窗口添加启动项。"
+              items.length ? t.no_match : t.no_items_quick
             }}
           </p></template
         ><template v-else-if="quickSource === 2"
           ><div class="quick-kind">
             <span>{{
               everythingLoading
-                ? "正在查询 Everything…"
+                ? t.everything_searching
                 : everythingAvailable
-                  ? "Everything 本机索引"
-                  : "Everything 未连接"
+                  ? t.everything_index
+                  : t.everything_disconnected
             }}</span><button
               :class="{ active: panelSearch.startsWith('/all') }"
-              @click="setQuickType('全部')"
+              @click="setQuickType(t.everything_all)"
             >
               /all</button
             ><button
               :class="{ active: panelSearch.startsWith('/f ') }"
-              @click="setQuickType('文件')"
+              @click="setQuickType(t.everything_files)"
             >
               /f</button
             ><button
               :class="{ active: panelSearch.startsWith('/fo') }"
-              @click="setQuickType('文件夹')"
+              @click="setQuickType(t.everything_folders)"
             >
               /fo
             </button>
@@ -4653,15 +4767,15 @@ onUnmounted(() => {
             class="ghost-button"
             @click="quickExpanded = !quickExpanded"
           >
-            {{ quickExpanded ? "收起" : "展开全部结果" }} <kbd>F3</kbd>
+            {{ quickExpanded ? t.collapse : t.expand_all }} <kbd>F3</kbd>
           </button>
           <p v-if="!everythingItems.length && !everythingLoading" class="empty-tip">
             {{
               everythingMessage
                 ? everythingMessage
                 : panelSearch.replace(/^\/(all|fo|f)\s*/i, "").trim()
-                  ? "未在 Everything 索引中找到匹配项"
-                  : "Everything 已就绪；输入关键词即时检索本机文件与文件夹（右键结果可定位目录）。"
+                  ? t.everything_not_found
+                  : t.everything_ready
             }}
           </p></template
         >
@@ -4682,15 +4796,15 @@ onUnmounted(() => {
                 · {{ engine.query }}</template
               ></strong
             >
-            <small>前缀 {{ engine.keyword }}</small>
+            <small>{{ t.everything_prefix }} {{ engine.keyword }}</small>
           </button>
           <p v-if="!panelSearch.trim()" class="empty-tip">
-            输入关键词后按 Enter 在浏览器打开搜索，支持前缀如 bd / g / gh + 空格。
+            {{ t.web_tab_hint }}
           </p>
         </template>
         <template v-else>
           <div class="quick-kind">
-            <span>终端执行（独立可见窗口）</span
+            <span>{{ t.terminal_title }}</span
             ><button
               :class="{ active: terminalShell === 'cmd' }"
               @click="terminalShell = 'cmd'"
@@ -4705,7 +4819,7 @@ onUnmounted(() => {
               :class="{ active: terminalKeepOpen }"
               @click="terminalKeepOpen = !terminalKeepOpen"
             >
-              {{ terminalKeepOpen ? "执行后保留窗口" : "执行后自动关闭" }}
+              {{ terminalKeepOpen ? t.terminal_keep : t.terminal_autoclose }}
             </button>
           </div>
           <button
@@ -4721,21 +4835,21 @@ onUnmounted(() => {
             ><strong>{{ cand.command }}</strong
             ><small>{{
               cand.isCurrent
-                ? `${terminalShell === "powershell" ? "PowerShell" : "CMD"} · 按 Enter 运行`
-                : "最近命令 · 按 Enter 再次运行"
+                ? formatMessage(t.terminal_shell_run, { shell: terminalShell === "powershell" ? "PowerShell" : "CMD" })
+                : t.terminal_recent
             }}</small>
           </button>
           <p v-if="!terminalCandidates.length" class="empty-tip">
-            输入命令后按 Enter 在独立终端窗口中执行（例如 ipconfig、whoami、dir）。
+            {{ t.terminal_hint }}
           </p>
         </template>
       </section>
       <footer>
-        <kbd>{{ shortcutLabel(shortcuts.moveSelectionUp) }} / {{ shortcutLabel(shortcuts.moveSelectionDown) }} 选择</kbd><kbd>{{ shortcutLabel(shortcuts.openSelected) }} 打开</kbd><kbd>{{ shortcutLabel(shortcuts.sourceNext) }} 切来源</kbd
-        ><kbd>{{ shortcutLabel(shortcuts.closeQuick) }} 关闭</kbd><span class="push" /><button
+        <kbd>{{ shortcutLabel(shortcuts.moveSelectionUp) }} / {{ shortcutLabel(shortcuts.moveSelectionDown) }} {{ t.footer_select }}</kbd><kbd>{{ shortcutLabel(shortcuts.openSelected) }} {{ t.footer_open }}</kbd><kbd>{{ shortcutLabel(shortcuts.sourceNext) }} {{ t.footer_switch }}</kbd
+        ><kbd>{{ shortcutLabel(shortcuts.closeQuick) }} {{ t.footer_close }}</kbd><span class="push" /><button
           @click="showQuickSettings"
         >
-          设置
+          {{ t.settings }}
         </button>
       </footer>
       </div>
@@ -4751,12 +4865,12 @@ onUnmounted(() => {
         <form @submit.prevent="saveItem">
           <header class="sheet-head">
             <strong id="add-title">{{
-              editingItemId !== null ? "编辑项目" : "添加项目"
+              editingItemId !== null ? t.editor_edit : t.editor_add
             }}</strong
             ><button
               type="button"
               class="icon-button"
-              aria-label="关闭"
+              :aria-label="t.close"
               @click="closeAdd"
             >
               <X />
@@ -4773,32 +4887,32 @@ onUnmounted(() => {
               "
               @click="addType = kind"
             >
-              {{ kind }}
+              {{ kindLabel(kind) }}
             </button>
           </div>
           <label
-            >显示名称<input
+            >{{ t.display_name }}<input
               v-model="addName"
               maxlength="180"
-              placeholder="例如：工作文档"
+              :placeholder="t.display_name_placeholder"
               autocomplete="off"
           /></label>
           <p v-if="!desktop && addType !== '网址'" class="note">
-            浏览器预览不能访问本机文件和文件夹；请在 Windows 桌面客户端中选择。
+            {{ t.browser_no_local }}
           </p>
           <label v-if="addType !== '网址'"
-            >{{ addType === "文件夹" ? "文件夹路径" : "文件路径" }}
+            >{{ addType === "文件夹" ? t.folder_path : t.file_path }}
             <div class="actions">
               <input
                 v-model="addTarget"
                 maxlength="4096"
-                placeholder="选择本地目标"
+                :placeholder="t.target_placeholder"
               /><button type="button" class="primary-button" @click="addBrowse">
-                选择…
+                {{ t.choose }}
               </button>
             </div></label
           ><label v-else
-            >网址
+            >{{ t.url }}
             <div class="actions">
               <input
                 v-model="addTarget"
@@ -4811,7 +4925,7 @@ onUnmounted(() => {
                 :disabled="fetchingSiteMeta"
                 @click="fetchWebsiteInfo"
               >
-                {{ fetchingSiteMeta ? "获取中…" : "获取标题与图标" }}
+                {{ fetchingSiteMeta ? t.fetching : t.fetch_meta }}
               </button>
             </div>
             <button
@@ -4820,12 +4934,12 @@ onUnmounted(() => {
               class="text-button title-suggestion"
               @click="addName = fetchedSiteTitle"
             >
-              采用网页标题：{{ fetchedSiteTitle }}
+              {{ formatMessage(t.use_page_title, { title: fetchedSiteTitle }) }}
             </button></label
           ><label
-            >所属分类<select v-model="itemCategory">
-              <option v-for="c in userCategories" :key="c">
-                {{ c }}
+            >{{ t.item_category }}<select v-model="itemCategory">
+              <option v-for="c in userCategories" :key="c" :value="c">
+                {{ translateCategory(c) }}
               </option>
             </select></label
           >
@@ -4835,7 +4949,7 @@ onUnmounted(() => {
                 <img
                   v-if="addPreviewIcon"
                   :src="addPreviewIcon"
-                  alt="图标预览"
+                  :alt="t.icon_preview"
                   class="native-icon"
                   draggable="false"
                 />
@@ -4844,15 +4958,15 @@ onUnmounted(() => {
                 <Files v-else />
               </span>
               <div class="icon-picker-meta">
-                <strong>项目图标</strong>
+                <strong>{{ t.item_icon }}</strong>
                 <span>{{
                   addCustomIcon
-                    ? "已选用自定义图标"
+                    ? t.icon_custom_in_use
                     : addType === "网址"
-                      ? "当前使用默认网站图标"
+                      ? t.icon_default_url
                       : addType === "文件夹"
-                        ? "当前使用默认文件夹图标"
-                        : "当前使用默认提取图标"
+                        ? t.icon_default_folder
+                        : t.icon_default_extracted
                 }}</span>
               </div>
               <button
@@ -4864,7 +4978,7 @@ onUnmounted(() => {
                   localIconSelectedPath = null;
                 "
               >
-                恢复默认
+                {{ t.restore_default }}
               </button>
             </div>
             <div class="icon-picker-actions">
@@ -4873,7 +4987,7 @@ onUnmounted(() => {
                 :class="{ active: lobePickerOpen }"
                 @click="toggleLobePicker"
               >
-                Lobe 图标库
+                {{ t.lobe_library }}
               </button>
               <button
                 v-if="desktop"
@@ -4881,7 +4995,7 @@ onUnmounted(() => {
                 :class="{ active: withIconsPickerOpen }"
                 @click="toggleWithIconsPicker"
               >
-                WithIcons 库
+                {{ t.withicons_library }}
               </button>
               <button
                 v-if="desktop"
@@ -4889,27 +5003,27 @@ onUnmounted(() => {
                 :class="{ active: localIconPickerOpen }"
                 @click="toggleLocalIconPicker"
               >
-                本地图标库
+                {{ t.local_icon_library }}
               </button>
               <button
                 v-if="desktop"
                 type="button"
                 @click="pickCustomIconFile"
               >
-                自选图标/图片…
+                {{ t.custom_icon_file }}
               </button>
             </div>
             <div v-if="localIconPickerOpen" class="lobe-picker-panel">
               <div v-if="!localIconDirs.length" class="local-icon-empty">
                 <p>
-                  尚未配置本地图标库目录。选择一个包含 PNG / WEBP / SVG / ICO 的本机文件夹即可直接搜索选用（自动递归扫描子目录，不复制不修改原文件）。
+                  {{ t.local_lib_not_configured }}
                 </p>
                 <button
                   type="button"
                   class="primary-button"
                   @click="addLocalIconDir"
                 >
-                  <FolderOpen />选择本地图标文件夹…
+                  <FolderOpen />{{ t.choose_icon_folder }}
                 </button>
               </div>
               <template v-else>
@@ -4917,25 +5031,25 @@ onUnmounted(() => {
                   <div class="local-icon-bar-top">
                     <input
                       v-model="localIconSearch"
-                      placeholder="按文件名或子目录搜索本地图标…"
+                       :placeholder="t.search_local_icon"
                       class="lobe-search-input"
                       @keydown.enter.prevent
                     />
                     <button
                       type="button"
                       class="text-button"
-                      title="添加更多本地图标文件夹"
+                      :title="t.add_more_dirs"
                       @click="addLocalIconDir"
                     >
-                      + 目录
+                      + {{ t.choose_dir }}
                     </button>
                     <button
                       type="button"
                       class="text-button"
-                      title="重新扫描本地图标文件夹"
+                      :title="t.rescan_dirs"
                       @click="loadLocalIcons({ reset: true, forceRefresh: true })"
                     >
-                      刷新
+                      {{ t.refresh }}
                     </button>
                   </div>
                   <div
@@ -4947,7 +5061,7 @@ onUnmounted(() => {
                       :class="{ active: localIconSourceFilter === '全部' }"
                       @click="localIconSourceFilter = '全部'"
                     >
-                      全部
+                      {{ t.all }}
                     </button>
                     <button
                       v-for="src in localIconSources"
@@ -4961,12 +5075,10 @@ onUnmounted(() => {
                   </div>
                 </div>
                 <div v-if="localIconMissingDirs.length" class="local-icon-warn">
-                  部分已配置目录当前不可访问：{{
-                    localIconMissingDirs.map(folderDisplayName).join("、")
-                  }}
+                  {{ formatMessage(t.some_dirs_unavailable, { dirs: localIconMissingDirs.map(folderDisplayName).join(", ") }) }}
                 </div>
                 <div v-if="localIconLoading" class="icon-picker-tip">
-                  正在扫描本地图标库目录…
+                  {{ t.scanning_icons }}
                 </div>
                 <div
                   v-else-if="!localIconItems.length"
@@ -4974,8 +5086,8 @@ onUnmounted(() => {
                 >
                   {{
                     localIconSearch.trim()
-                      ? "未找到匹配的本地图标，请尝试其他关键词"
-                      : "所选目录下未发现 PNG / WEBP / SVG / ICO / JPG / GIF 图标文件"
+                      ? t.local_no_match
+                      : t.local_no_icons
                   }}
                 </div>
                 <template v-else>
@@ -5004,8 +5116,8 @@ onUnmounted(() => {
                   </div>
                   <div class="lobe-picker-foot">
                     <span>
-                      已显示 {{ localIconItems.length }} / {{ localIconMatched }}
-                      个匹配（共 {{ localIconTotal }} 个本地图标）
+                      {{ t.showing }} {{ localIconItems.length }} / {{ localIconMatched }}
+                      {{ formatMessage(t.matched_of_total, { total: localIconTotal }) }}
                     </span>
                     <button
                       v-if="localIconHasMore"
@@ -5014,7 +5126,7 @@ onUnmounted(() => {
                       :disabled="localIconLoadingMore"
                       @click="loadLocalIcons({ reset: false, forceRefresh: false })"
                     >
-                      {{ localIconLoadingMore ? "加载中…" : "加载更多" }}
+                      {{ localIconLoadingMore ? t.loading : t.load_more }}
                     </button>
                   </div>
                 </template>
@@ -5025,17 +5137,17 @@ onUnmounted(() => {
                 <div class="local-icon-bar-top">
                   <input
                     v-model="withIconsSearch"
-                    placeholder="搜索 1,200 图标（英文名/分类中文，如 rocket、火箭、folder、ai）…"
+                     :placeholder="t.search_withicons"
                     class="lobe-search-input"
                     @keydown.enter.prevent
                   />
                   <select
                     v-model="withIconsCategory"
                     class="withicons-select"
-                    title="按图标分类筛选"
+                    :title="t.filter_by_category"
                   >
                     <option value="全部">
-                      全部分类 ({{ withIconsMeta?.total_icons || 1200 }})
+                      {{ t.all_categories }} ({{ withIconsMeta?.total_icons || 1200 }})
                     </option>
                     <option
                       v-for="cat in withIconsMeta?.categories || []"
@@ -5062,7 +5174,7 @@ onUnmounted(() => {
                   <select
                     v-model="withIconsStyle"
                     class="withicons-select"
-                    title="切换全部 34 种风格"
+                    :title="t.switch_styles"
                   >
                     <optgroup
                       v-for="grp in withIconsStyleGroups"
@@ -5085,29 +5197,29 @@ onUnmounted(() => {
                     :class="{ active: withIconsMonoMode === 'auto' }"
                     @click="withIconsMonoMode = 'auto'"
                   >
-                    自动卡片
+                    {{ t.style_auto_card }}
                   </button>
                   <button
                     type="button"
                     :class="{ active: withIconsMonoMode === 'dark' }"
                     @click="withIconsMonoMode = 'dark'"
                   >
-                    深底白标
+                    {{ t.style_dark_badge }}
                   </button>
                   <button
                     type="button"
                     :class="{ active: withIconsMonoMode === 'transparent' }"
                     @click="withIconsMonoMode = 'transparent'"
                   >
-                    透明纯标
+                    {{ t.style_plain }}
                   </button>
                 </div>
               </div>
               <div v-if="withIconsLoading" class="icon-picker-tip">
-                正在加载 WithIcons（{{ withIconsCurrentStyleLabel }}）…
+                {{ formatMessage(t.loading_withicons, { style: withIconsCurrentStyleLabel }) }}
               </div>
               <div v-else-if="!withIconsItems.length" class="icon-picker-tip">
-                未找到匹配的 WithIcons 图标，请尝试其他关键词或分类
+                {{ t.withicons_no_match }}
               </div>
               <template v-else>
                 <div class="icon-grid-picker lobe-grid">
@@ -5135,10 +5247,8 @@ onUnmounted(() => {
                 </div>
                 <div class="lobe-picker-foot">
                   <span>
-                    已显示 {{ withIconsItems.length }} / {{ withIconsMatched }}
-                    个匹配（{{ withIconsCurrentStyleLabel }} · 共
-                    {{ withIconsMeta?.total_styles || 34 }} 风格
-                    {{ withIconsMeta?.total_variants || 40800 }} 图标）
+                    {{ t.showing }} {{ withIconsItems.length }} / {{ withIconsMatched }}
+                    {{ formatMessage(t.withicons_matched, { style: withIconsCurrentStyleLabel, styles: withIconsMeta?.total_styles || 34, variants: withIconsMeta?.total_variants || 40800 }) }}
                   </span>
                   <button
                     v-if="withIconsHasMore"
@@ -5147,7 +5257,7 @@ onUnmounted(() => {
                     :disabled="withIconsLoadingMore"
                     @click="loadWithIcons({ reset: false })"
                   >
-                    {{ withIconsLoadingMore ? "加载中…" : "加载更多" }}
+                    {{ withIconsLoadingMore ? t.loading : t.load_more }}
                   </button>
                 </div>
               </template>
@@ -5156,7 +5266,7 @@ onUnmounted(() => {
               <div class="lobe-picker-bar">
                 <input
                   v-model="lobeSearch"
-                  placeholder="搜索 360 个 Lobe 图标（如 openai、deepseek、cursor、通义）…"
+                   :placeholder="t.search_lobe"
                   class="lobe-search-input"
                   @keydown.enter.prevent
                 />
@@ -5166,26 +5276,26 @@ onUnmounted(() => {
                     :class="{ active: lobeStyle === 'auto' }"
                     @click="lobeStyle = 'auto'"
                   >
-                    自动卡片
+                    {{ t.style_auto_card }}
                   </button>
                   <button
                     type="button"
                     :class="{ active: lobeStyle === 'dark' }"
                     @click="lobeStyle = 'dark'"
                   >
-                    深底白标
+                    {{ t.style_dark_badge }}
                   </button>
                   <button
                     type="button"
                     :class="{ active: lobeStyle === 'transparent' }"
                     @click="lobeStyle = 'transparent'"
                   >
-                    透明纯标
+                    {{ t.style_plain }}
                   </button>
                 </div>
               </div>
               <div v-if="lobeIconsLoading" class="icon-picker-tip">
-                正在加载离线 Lobe 图标库…
+                {{ t.loading_lobe }}
               </div>
               <template v-else>
                 <div class="icon-grid-picker lobe-grid">
@@ -5213,7 +5323,7 @@ onUnmounted(() => {
                 </div>
                 <div class="lobe-picker-foot">
                   <span>
-                    共 {{ totalLobeMatches }} 个匹配（内置离线 Lobe Icons）
+                    {{ formatMessage(t.lobe_matched, { count: totalLobeMatches }) }}
                   </span>
                   <button
                     v-if="!lobeSearch.trim() && !lobeShowAll && totalLobeMatches > 48"
@@ -5221,7 +5331,7 @@ onUnmounted(() => {
                     class="text-button"
                     @click="lobeShowAll = true"
                   >
-                    展开全部 {{ totalLobeMatches }} 个
+                    {{ formatMessage(t.expand_all_n, { count: totalLobeMatches }) }}
                   </button>
                 </div>
               </template>
@@ -5235,7 +5345,7 @@ onUnmounted(() => {
                 :class="{ active: iconGroupFilter === '全部' }"
                 @click="iconGroupFilter = '全部'"
               >
-                全部 ({{ allIconCandidates.length }})
+                {{ t.all }} ({{ allIconCandidates.length }})
               </button>
               <button
                 v-for="group in iconCandidateGroups"
@@ -5248,7 +5358,7 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="iconCandidatesLoading" class="icon-picker-tip">
-              正在提取可用图标…
+              {{ t.extracting_icons }}
             </div>
             <div
               v-else-if="filteredIconCandidates.length || addType === '网址' || addType === '文件夹'"
@@ -5258,7 +5368,7 @@ onUnmounted(() => {
                 type="button"
                 class="icon-swatch"
                 :class="{ active: !addCustomIcon }"
-                title="使用本软件默认图标"
+:title="t.use_app_icon"
                 @click="
                   addCustomIcon = null;
                   localIconSelectedPath = null;
@@ -5267,7 +5377,7 @@ onUnmounted(() => {
                 <Globe v-if="addType === '网址'" />
                 <Folder v-else-if="addType === '文件夹'" />
                 <Files v-else />
-                <small>默认</small>
+                <small>{{ t.default }}</small>
               </button>
               <button
                 v-for="cand in filteredIconCandidates"
@@ -5287,11 +5397,11 @@ onUnmounted(() => {
             </div>
             <div v-if="addType === '网址'" class="badge-builder">
               <div class="badge-builder-row">
-                <span>文字图标</span>
+                <span>{{ t.text_badge }}</span>
                 <input
                   v-model="badgeText"
                   maxlength="4"
-                  placeholder="首字/词组"
+                  :placeholder="t.badge_text_placeholder"
                   class="badge-text-input"
                   @input="onBadgeTextInput"
                 />
@@ -5299,7 +5409,7 @@ onUnmounted(() => {
                   v-model="badgeColor"
                   type="color"
                   class="badge-color-input"
-                  title="自定义背景颜色"
+:title="t.badge_color"
                   @input="applyGeneratedBadgeIcon()"
                 />
                 <button
@@ -5307,7 +5417,7 @@ onUnmounted(() => {
                   class="text-button"
                   @click="applyGeneratedBadgeIcon()"
                 >
-                  应用文字图标
+                  {{ t.apply_badge }}
                 </button>
               </div>
               <div class="badge-color-row">
@@ -5324,11 +5434,11 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-          <p>只保存启动入口；移除记录不会删除原文件。</p>
+          <p>{{ t.remove_safe_note }}</p>
           <div class="actions">
-            <button type="button" @click="closeAdd">取消</button
+            <button type="button" @click="closeAdd">{{ t.cancel }}</button
             ><button class="primary-button" type="submit">
-              {{ editingItemId !== null ? "保存修改" : "保存项目" }}
+              {{ editingItemId !== null ? t.save_changes : t.save_item }}
             </button>
           </div>
         </form>
@@ -5344,33 +5454,33 @@ onUnmounted(() => {
         v-if="contextMenu.item.kind === '文件'"
         @click="runItemAsAdmin(contextMenu.item)"
       >
-        <Shield />以管理员身份运行(A)
+        <Shield />{{ t.ctx_run_admin }}
       </button>
       <button
         v-if="contextMenu.item.kind === '文件'"
         @click="openItemWithDialog(contextMenu.item)"
       >
-        <ExternalLink />打开方式(W)
+        <ExternalLink />{{ t.ctx_open_with }}
       </button>
       <button
         v-if="contextMenu.item.kind !== '网址'"
         @click="revealItemLocation(contextMenu.item)"
       >
-        <FolderOpen />打开文件所在位置(F)
+        <FolderOpen />{{ t.ctx_open_location }}
       </button>
       <button
         v-if="contextMenu.item.kind !== '网址'"
         @click="openItemExplorerMenu(contextMenu.item)"
       >
-        <MoreHorizontal />资源管理器菜单(X)
+        <MoreHorizontal />{{ t.ctx_explorer_menu }}
       </button>
       <button @click="copyItemTarget(contextMenu.item)">
         <Copy />{{
-          contextMenu.item.kind === "网址" ? "复制网址(C)" : "复制完整路径(C)"
+          contextMenu.item.kind === "网址" ? t.ctx_copy_url : t.ctx_copy_path
         }}
       </button>
       <button @click="createItemDesktopShortcut(contextMenu.item)">
-        <Link2 />创建桌面快捷方式(S)
+        <Link2 />{{ t.ctx_desktop_shortcut }}
       </button>
       <hr />
       <button
@@ -5379,16 +5489,16 @@ onUnmounted(() => {
           add();
         "
       >
-        <Plus />新建项目(N)
+        <Plus />{{ t.ctx_new_item }}
       </button>
       <button @click="sortCurrentCategoryByName">
-        <ArrowDownAZ />按名称排序(R)
+        <ArrowDownAZ />{{ t.ctx_sort_name }}
       </button>
       <button @click="editItem(contextMenu.item)">
-        <PenTool />编辑项目信息(E)
+        <PenTool />{{ t.ctx_edit }}
       </button>
       <button @click="editItem(contextMenu.item)">
-        <Layers />更换图标
+        <Layers />{{ t.ctx_change_icon }}
       </button>
       <hr />
       <button
@@ -5399,7 +5509,7 @@ onUnmounted(() => {
           remove(targetItem);
         "
       >
-        <Trash2 />删除
+        <Trash2 />{{ t.delete }}
       </button>
     </div>
     <div
@@ -5414,7 +5524,7 @@ onUnmounted(() => {
         aria-labelledby="about-title"
       >
         <header class="sheet-head">
-          <strong id="about-title">关于 ShineKy 闪启</strong
+          <strong id="about-title">{{ t.about_title }}</strong
           ><button
             class="icon-button"
             type="button"
@@ -5427,14 +5537,14 @@ onUnmounted(() => {
           <img :src="logo" alt="ShineKy" class="about-logo" />
           <div class="about-hero-meta">
             <div class="about-name-row">
-              <strong>ShineKy 闪启</strong>
-              <span class="about-ver">v0.1.0 · 免安装版</span>
+              <strong>{{ t.app_title }}</strong>
+              <span class="about-ver">{{ t.about_portable }}</span>
             </div>
             <p class="about-sub">
-              轻量、现代、本地优先的 Windows 快速启动器。
+              {{ t.about_tagline }}
             </p>
             <span class="about-copy"
-              >© 2026 Wendell Dai · GNU GPL-3.0 开源协议</span
+              >{{ t.about_copyright }}</span
             >
           </div>
           <button
@@ -5442,27 +5552,27 @@ onUnmounted(() => {
             class="about-action-btn"
             @click="exitShineKy"
           >
-            <Power />退出闪启
+            <Power />{{ t.quit_app }}
           </button>
         </div>
-        <div class="about-section-title">项目、声明与协议</div>
+        <div class="about-section-title">{{ t.about_section_project }}</div>
         <div class="about-list">
           <div class="about-card">
             <div class="about-card-row">
               <RefreshCw class="about-card-icon" />
               <div class="about-card-body">
                 <strong>
-                  在线更新与更新说明
+                  {{ t.online_update }}
                   <span v-if="updateInfo?.has_update" class="update-inline-tag">
-                    新版本 v{{ updateInfo.latest_version }}
+                    {{ formatMessage(t.new_version, { version: updateInfo.latest_version }) }}
                   </span>
                 </strong>
                 <span>{{
                   updateInfo?.has_update
-                    ? `检测到新版本 v${updateInfo.latest_version}，支持 SHA-256 校验后自动替换免安装程序。`
+                    ? formatMessage(t.about_update_available, { version: updateInfo.latest_version })
                     : updateInfo
-                      ? `当前已是最新版本 v${updateInfo.current_version}，可随时查看各版本更新说明。`
-                      : "从 Gitee / GitHub 检查新版本并阅读完整更新说明。"
+                      ? formatMessage(t.about_update_latest, { version: updateInfo.current_version })
+                      : t.about_update_none
                 }}</span>
               </div>
               <div class="about-card-actions">
@@ -5471,7 +5581,7 @@ onUnmounted(() => {
                   class="about-action-btn"
                   @click="openUpdateDialog"
                 >
-                  更新说明
+                  {{ t.release_notes }}
                 </button>
                 <button
                   type="button"
@@ -5479,7 +5589,7 @@ onUnmounted(() => {
                   :disabled="updateChecking"
                   @click="checkUpdatesNow({ openDialog: true })"
                 >
-                  {{ updateChecking ? "检查中…" : "检查更新" }}
+                  {{ updateChecking ? t.checking : t.check_update }}
                 </button>
               </div>
             </div>
@@ -5488,15 +5598,15 @@ onUnmounted(() => {
             <div class="about-card-row">
               <FileText class="about-card-icon" />
               <div class="about-card-body">
-                <strong>诊断信息</strong>
-                <span>复制当前版本、主题外观、项目与分类数量及本机数据目录。</span>
+                <strong>{{ t.about_diagnostics }}</strong>
+                <span>{{ t.about_diagnostics_desc }}</span>
               </div>
               <button
                 type="button"
                 class="about-action-btn"
                 @click="copyDiagnosticInfo"
               >
-                <Copy />复制诊断信息
+                <Copy />{{ t.copy_diagnostics }}
               </button>
             </div>
           </div>
@@ -5504,15 +5614,15 @@ onUnmounted(() => {
             <div class="about-card-row">
               <FolderOpen class="about-card-icon" />
               <div class="about-card-body">
-                <strong>本地数据与隐私声明</strong>
-                <span>所有启动项、分类、自定义图标与设置均仅保存在本机 SQLite，移除项目不删除原文件。</span>
+                <strong>{{ t.about_privacy }}</strong>
+                <span>{{ t.about_privacy_desc }}</span>
               </div>
               <button
                 type="button"
                 class="about-action-btn"
                 @click="openDataDirectory"
               >
-                打开数据目录
+                {{ t.open_data_dir }}
               </button>
             </div>
           </div>
@@ -5520,28 +5630,28 @@ onUnmounted(() => {
             <div class="about-card-row">
               <Shield class="about-card-icon" />
               <div class="about-card-body">
-                <strong>GNU GPL-3.0 开源协议与免责声明</strong>
-                <span>ShineKy 闪启依据 GNU General Public License v3.0 开源发布，版权归 Wendell Dai 所有。</span>
+                <strong>{{ t.about_license }}</strong>
+                <span>{{ t.about_license_desc }}</span>
               </div>
               <button
                 type="button"
                 class="about-action-btn"
                 @click="aboutLicenseExpanded = !aboutLicenseExpanded"
               >
-                {{ aboutLicenseExpanded ? "收起声明" : "查看协议" }}
+                {{ aboutLicenseExpanded ? t.hide_license : t.view_license }}
               </button>
             </div>
             <div v-if="aboutLicenseExpanded" class="about-detail-box">
-              <p>版权所有 © 2026 Wendell Dai。本程序为自由软件，你可在自由软件基金会发布的 GNU 通用公共许可证第三版（GNU GPL v3.0）条款下自由使用、研究、修改并重新分发，但衍生作品须保留原始版权声明并继续以 GPL-3.0 协议开源。</p>
-              <p>本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保（包括适销性或特定用途适用性担保）。完整许可证与源代码见 GitHub 仓库。</p>
-              <p>本软件仅作为本地快速启动与检索入口使用，用户通过本软件启动的第三方应用程序、打开的本地文件、访问的外部网址及在命令行终端中执行的指令，其风险与责任由使用者自行承担。</p>
+              <p>{{ t.license_p1 }}</p>
+              <p>{{ t.license_p2 }}</p>
+              <p>{{ t.license_p3 }}</p>
               <div class="about-license-links">
                 <button
                   type="button"
                   class="about-action-btn"
                   @click="api.openWebUrl('https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE')"
                 >
-                  <ExternalLink />查看 GPL-3.0 原文
+                  <ExternalLink />{{ t.view_gpl }}
                 </button>
                 <button
                   type="button"
@@ -5564,15 +5674,15 @@ onUnmounted(() => {
             <div class="about-card-row">
               <Package class="about-card-icon" />
               <div class="about-card-body">
-                <strong>第三方开源组件</strong>
-                <span>基于 Tauri 2、Vue 3、Vite、Rusqlite、Lucide Icons 与 windows-sys 构建。</span>
+                <strong>{{ t.about_third_party }}</strong>
+                <span>{{ t.about_third_party_desc }}</span>
               </div>
               <button
                 type="button"
                 class="about-action-btn"
                 @click="aboutThirdPartyExpanded = !aboutThirdPartyExpanded"
               >
-                {{ aboutThirdPartyExpanded ? "收起列表" : "查看许可声明" }}
+                {{ aboutThirdPartyExpanded ? t.hide_list : t.view_licenses }}
               </button>
             </div>
             <div v-if="aboutThirdPartyExpanded" class="about-detail-box">
@@ -5597,8 +5707,8 @@ onUnmounted(() => {
         <header class="shortcuts-head">
           <span class="shortcuts-badge"><Keyboard /></span>
           <div class="shortcuts-head-meta">
-            <strong id="shortcuts-help-title">快捷键说明</strong>
-            <span>常用操作、窗口唤起、快速搜索与列表交互快捷键。</span>
+            <strong id="shortcuts-help-title">{{ t.shortcuts_title }}</strong>
+            <span>{{ t.shortcuts_sub }}</span>
           </div>
           <button
             class="icon-button"
@@ -5611,29 +5721,29 @@ onUnmounted(() => {
         <div class="shortcuts-card-grid">
           <div class="shortcut-info-card">
             <div class="shortcut-card-title">
-              <Search /><span>搜索当前分类</span>
+              <Search /><span>{{ t.sc_search }}</span>
             </div>
             <div class="keycap-row"><kbd>Tab</kbd></div>
-            <small>在主窗口直接聚焦顶部搜索框，按 Esc 清空并返回。</small>
+            <small>{{ t.sc_search_desc }}</small>
           </div>
           <div class="shortcut-info-card">
             <div class="shortcut-card-title">
-              <LayoutGrid /><span>平铺图标缩放</span>
+              <LayoutGrid /><span>{{ t.sc_zoom }}</span>
             </div>
-            <div class="keycap-row"><kbd>Ctrl</kbd><span>+</span><kbd>滚轮</kbd></div>
-            <small>鼠标悬停在分类项目面板时按住 Ctrl 滚动滚轮等比例缩放图标。</small>
+            <div class="keycap-row"><kbd>Ctrl</kbd><span>+</span><kbd>{{ t.sc_wheel }}</kbd></div>
+            <small>{{ t.sc_zoom_desc }}</small>
           </div>
           <div class="shortcut-info-card">
             <div class="shortcut-card-title">
-              <Trash2 /><span>移除选中项目</span>
+              <Trash2 /><span>{{ t.sc_remove }}</span>
             </div>
             <div class="keycap-row"><kbd>Delete</kbd></div>
-            <small>移除主窗口当前选中的启动项，确认前不会删除，原文件始终保留。</small>
+            <small>{{ t.sc_remove_desc }}</small>
           </div>
           <div class="shortcut-info-card">
             <div class="shortcut-card-title">
-              <PanelsTopLeft /><span>显示或隐藏快速搜索</span>
-              <span class="global-tag">全局</span>
+              <PanelsTopLeft /><span>{{ t.sc_quick }}</span>
+              <span class="global-tag">{{ t.global }}</span>
             </div>
             <div class="keycap-row">
               <template
@@ -5643,13 +5753,13 @@ onUnmounted(() => {
                 <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
               </template>
             </div>
-            <small>按一次弹出快速搜索，再按一次直接隐藏。</small>
+            <small>{{ t.sc_quick_desc }}</small>
           </div>
         </div>
         <div class="shortcut-info-card wide">
           <div class="shortcut-card-title">
-            <Command /><span>显示或隐藏 ShineKy 主窗口</span>
-            <span class="global-tag">全局</span>
+            <Command /><span>{{ t.sc_main }}</span>
+            <span class="global-tag">{{ t.global }}</span>
           </div>
           <div class="keycap-row">
             <template
@@ -5659,25 +5769,25 @@ onUnmounted(() => {
               <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
             </template>
             <template v-if="doubleCtrl">
-              <span class="key-or">/</span><kbd>双击 Ctrl</kbd>
+              <span class="key-or">/</span><kbd>{{ t.sc_double_ctrl }}</kbd>
             </template>
             <template v-if="doubleAlt">
-              <span class="key-or">/</span><kbd>双击 Alt</kbd>
+              <span class="key-or">/</span><kbd>{{ t.sc_double_alt }}</kbd>
             </template>
           </div>
-          <small>当前配置，在其他程序中也可使用；按一次显示，再按一次隐藏。</small>
+          <small>{{ t.sc_main_desc }}</small>
         </div>
         <div class="shortcuts-section">
           <div class="shortcuts-section-head">
-            <strong>快速搜索来源直达</strong>
+            <strong>{{ t.sc_source_direct }}</strong>
             <span class="keycap-row inline">
-              <kbd>全局</kbd>
+              <kbd>{{ t.global }}</kbd>
             </span>
           </div>
           <div class="source-shortcut-grid">
             <div
-              v-for="(label, idx) in ['项目', '网络', 'Everything', '命令行']"
-              :key="label"
+              v-for="(label, idx) in [t.tab_items, t.tab_web, t.tab_everything, t.tab_terminal]"
+              :key="idx"
               class="source-shortcut-item"
             >
               <span>{{ label }}</span>
@@ -5707,7 +5817,7 @@ onUnmounted(() => {
                 <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
               </template>
             </div>
-            <span>切换到下一个 / 上一个搜索来源</span>
+            <span>{{ t.sc_next_prev }}</span>
           </div>
         </div>
         <div class="shortcuts-accordion">
@@ -5717,16 +5827,16 @@ onUnmounted(() => {
               class="accordion-trigger"
               @click="shortcutsHelpSections.quick = !shortcutsHelpSections.quick"
             >
-              <span>快速搜索窗口内操作</span>
+              <span>{{ t.sc_in_quick }}</span>
               <ChevronDown
                 :class="{ rotated: shortcutsHelpSections.quick }"
               />
             </button>
             <div v-if="shortcutsHelpSections.quick" class="accordion-body">
-              <div><kbd>{{ shortcutLabel(shortcuts.moveSelectionUp) }}</kbd> / <kbd>{{ shortcutLabel(shortcuts.moveSelectionDown) }}</kbd> 上下选择候选项</div>
-              <div><kbd>{{ shortcutLabel(shortcuts.openSelected) }}</kbd> 打开项目 / 执行网页搜索 / 运行命令行</div>
-              <div><kbd>{{ shortcutLabel(shortcuts.expandResults) }}</kbd> 展开或收起 Everything 全部结果（支持 <code>/all</code>、<code>/f</code>、<code>/fo</code>）</div>
-              <div><kbd>{{ shortcutLabel(shortcuts.closeQuick) }}</kbd> 关闭快速搜索窗口</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.moveSelectionUp) }}</kbd> / <kbd>{{ shortcutLabel(shortcuts.moveSelectionDown) }}</kbd> {{ t.sc_select_move }}</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.openSelected) }}</kbd> {{ t.sc_open_action }}</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.expandResults) }}</kbd> {{ t.sc_expand_everything }} (<code>/all</code>、<code>/f</code>、<code>/fo</code>)</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.closeQuick) }}</kbd> {{ t.sc_close_quick_win }}</div>
             </div>
           </div>
           <div class="accordion-item">
@@ -5735,15 +5845,15 @@ onUnmounted(() => {
               class="accordion-trigger"
               @click="shortcutsHelpSections.drag = !shortcutsHelpSections.drag"
             >
-              <span>鼠标拖拽整理与排序</span>
+              <span>{{ t.sc_drag_title }}</span>
               <ChevronDown
                 :class="{ rotated: shortcutsHelpSections.drag }"
               />
             </button>
             <div v-if="shortcutsHelpSections.drag" class="accordion-body">
-              <div>从系统桌面或资源管理器拖入文件、快捷方式或文件夹，自动创建启动项。</div>
-              <div>按住启动项拖到左侧分类可切换归属分类，拖到当前分类其他项目上可调整排序。</div>
-              <div>在左侧分类栏长按分类可上下拖动调整顺序，在「设置 → 分类」面板可直接拖动行排序。</div>
+              <div>{{ t.sc_drag_1 }}</div>
+              <div>{{ t.sc_drag_2 }}</div>
+              <div>{{ t.sc_drag_3 }}</div>
             </div>
           </div>
           <div class="accordion-item">
@@ -5752,18 +5862,18 @@ onUnmounted(() => {
               class="accordion-trigger"
               @click="shortcutsHelpSections.menu = !shortcutsHelpSections.menu"
             >
-              <span>右键菜单快捷访问键</span>
+              <span>{{ t.sc_ctx_title }}</span>
               <ChevronDown
                 :class="{ rotated: shortcutsHelpSections.menu }"
               />
             </button>
             <div v-if="shortcutsHelpSections.menu" class="accordion-body">
-              <div>打开项目右键菜单后，可直接按字母键触发：<kbd>A</kbd> 管理员运行、<kbd>W</kbd> 打开方式、<kbd>F</kbd> 打开位置、<kbd>X</kbd> 资源管理器菜单、<kbd>C</kbd> 复制路径、<kbd>S</kbd> 创建桌面快捷方式、<kbd>N</kbd> 新建项目、<kbd>R</kbd> 按名称排序、<kbd>E</kbd> 编辑信息。</div>
+              <div>{{ t.sc_ctx_desc }}</div>
             </div>
           </div>
         </div>
         <footer class="shortcuts-footer">
-          <span><kbd>Esc</kbd> 关闭说明</span>
+          <span><kbd>Esc</kbd> {{ t.sc_esc_close }}</span>
           <div class="shortcuts-footer-actions">
             <button
               type="button"
@@ -5773,14 +5883,14 @@ onUnmounted(() => {
                 settingsTab = 4;
               "
             >
-              自定义快捷键
+              {{ t.customize_shortcuts }}
             </button>
             <button
               type="button"
               class="primary-button"
               @click="shortcutsHelpOpen = false"
             >
-              关闭
+              {{ t.close }}
             </button>
           </div>
         </footer>
@@ -5798,7 +5908,7 @@ onUnmounted(() => {
         aria-labelledby="remove-title"
       >
         <header class="sheet-head">
-          <strong id="remove-title">移除启动项</strong
+          <strong id="remove-title">{{ t.remove_confirm_title }}</strong
           ><button
             class="icon-button"
             type="button"
@@ -5808,16 +5918,16 @@ onUnmounted(() => {
           </button>
         </header>
         <p class="confirm-copy">
-          确定将「{{ removingItem.name }}」从闪启中移除吗？仅移除启动入口，不会删除本机原文件。
+          {{ formatMessage(t.remove_confirm_body, { name: removingItem.name }) }}
         </p>
         <div class="actions">
-          <button type="button" @click="cancelRemoveItem">取消</button
+          <button type="button" @click="cancelRemoveItem">{{ t.cancel }}</button
           ><button
             class="danger-button"
             type="button"
             @click="confirmRemoveItem"
           >
-            确认移除
+            {{ t.confirm_remove }}
           </button>
         </div>
       </section>
@@ -5834,7 +5944,7 @@ onUnmounted(() => {
         aria-labelledby="delete-cat-title"
       >
         <header class="sheet-head">
-          <strong id="delete-cat-title">删除分类</strong
+          <strong id="delete-cat-title">{{ t.delete_cat_title }}</strong
           ><button
             class="icon-button"
             type="button"
@@ -5844,16 +5954,16 @@ onUnmounted(() => {
           </button>
         </header>
         <p class="confirm-copy">
-          确定删除分类「{{ deletingCategory }}」吗？该分类下的启动项会自动移回「常用收藏」，不会丢失。
+          {{ formatMessage(t.delete_cat_body, { name: translateCategory(deletingCategory), favorites: t.category_favorites }) }}
         </p>
         <div class="actions">
-          <button type="button" @click="cancelDeleteCategory">取消</button
+          <button type="button" @click="cancelDeleteCategory">{{ t.cancel }}</button
           ><button
             class="danger-button"
             type="button"
             @click="confirmDeleteCategory"
           >
-            确认删除
+            {{ t.confirm_delete }}
           </button>
         </div>
       </section>
@@ -5874,7 +5984,7 @@ onUnmounted(() => {
           userCategories[draggingItemTargetIndex] !== draggingItem.category
         "
       >
-        移动到「{{ userCategories[draggingItemTargetIndex] }}」
+        {{ formatMessage(t.move_to, { name: translateCategory(userCategories[draggingItemTargetIndex]) }) }}
       </span>
       <span
         v-else-if="
@@ -5883,14 +5993,9 @@ onUnmounted(() => {
           draggingItemOverName
         "
       >
-        移至「{{ draggingItemOverName }}」{{
-          draggingItemOverIndex !== null &&
-          draggingItemSourceIndex > draggingItemOverIndex
-            ? "之前"
-            : "之后"
-        }}
+        {{ formatMessage(draggingItemOverIndex !== null && draggingItemSourceIndex > draggingItemOverIndex ? t.move_before : t.move_after, { name: draggingItemOverName }) }}
       </span>
-      <span v-else>拖动可调整顺序，或拖到左侧分类移动</span>
+      <span v-else>{{ t.drag_reorder_hint }}</span>
     </div>
     <div
       v-if="reorderingCategory"
@@ -5908,13 +6013,9 @@ onUnmounted(() => {
           userCategories[reorderingCategoryTargetIndex]
         "
       >
-        移至「{{ userCategories[reorderingCategoryTargetIndex] }}」{{
-          reorderingCategory.fromIndex > reorderingCategoryTargetIndex
-            ? "之前"
-            : "之后"
-        }}
+        {{ formatMessage(reorderingCategory.fromIndex > reorderingCategoryTargetIndex ? t.move_before : t.move_after, { name: translateCategory(userCategories[reorderingCategoryTargetIndex]) }) }}
       </span>
-      <span v-else>上下拖动以调整分类顺序</span>
+      <span v-else>{{ t.cat_reorder_hint }}</span>
     </div>
     <div
       v-if="updateDialogOpen"
@@ -5928,7 +6029,7 @@ onUnmounted(() => {
         aria-labelledby="update-dialog-title"
       >
         <header class="sheet-head">
-          <strong id="update-dialog-title">版本更新与更新说明</strong
+          <strong id="update-dialog-title">{{ t.update_dialog_title }}</strong
           ><button
             class="icon-button"
             type="button"
@@ -5942,9 +6043,9 @@ onUnmounted(() => {
           <div class="update-ver-meta">
             <div class="update-ver-row">
               <strong>
-                当前 v{{ updateInfo?.current_version || "0.1.0" }}
+                {{ formatMessage(t.current_short, { version: updateInfo?.current_version || "0.1.0" }) }}
                 <template v-if="updateInfo">
-                  → 最新 v{{ updateInfo.latest_version }}
+                  → {{ formatMessage(t.latest_short, { version: updateInfo.latest_version }) }}
                 </template>
               </strong>
               <span
@@ -5953,25 +6054,25 @@ onUnmounted(() => {
               >
                 {{
                   updateChecking
-                    ? "正在检查…"
+                    ? t.checking_dots
                     : updateInfo?.has_update
-                      ? "发现新版本"
+                      ? t.new_version_found
                       : updateInfo
-                        ? "已是最新版本"
-                        : "尚未获取"
+                        ? t.up_to_date
+                        : t.not_fetched
                 }}
               </span>
             </div>
             <span v-if="activeReleaseEntry?.published_at" class="update-date">
-              发布日期：{{ formatReleaseDate(activeReleaseEntry.published_at) }}
+              {{ formatMessage(t.publish_date, { date: formatReleaseDate(activeReleaseEntry.published_at) }) }}
               <template v-if="updateInfo?.source_label">
-                · 来源：{{ updateInfo.source_label }} ({{ updateInfo.latency_ms }}ms)
+                · {{ formatMessage(t.source_label, { source: updateInfo.source_label, ms: updateInfo.latency_ms }) }}
               </template>
               <template v-if="updateInfo?.exe_asset && updateInfo.exe_asset.size > 0">
-                · 免安装单文件 {{ formatFileSizeMb(updateInfo.exe_asset.size) }}
+                · {{ formatMessage(t.portable_size, { size: formatFileSizeMb(updateInfo.exe_asset.size) }) }}
               </template>
               <template v-if="updateInfo?.sha256_url">
-                · 支持 SHA-256 校验
+                · {{ t.sha_supported }}
               </template>
             </span>
           </div>
@@ -5982,7 +6083,7 @@ onUnmounted(() => {
               :disabled="updateChecking || updateDownloading"
               @click="checkUpdatesNow()"
             >
-              <RefreshCw />{{ updateChecking ? "检查中…" : "重新检查" }}
+              <RefreshCw />{{ updateChecking ? t.checking : t.recheck }}
             </button>
             <button
               v-if="updateInfo?.has_update && updateInfo.exe_asset"
@@ -5991,7 +6092,7 @@ onUnmounted(() => {
               :disabled="updateDownloading"
               @click="startDownloadAndApplyUpdate"
             >
-              <Download />{{ updateDownloading ? "更新中…" : "立即下载并更新" }}
+              <Download />{{ updateDownloading ? t.updating : t.download_update }}
             </button>
             <button
               v-if="updateInfo?.html_url"
@@ -5999,12 +6100,12 @@ onUnmounted(() => {
               class="about-action-btn"
               @click="api.openWebUrl(updateInfo.html_url)"
             >
-              <ExternalLink />Release 页面
+              <ExternalLink />{{ t.release_page }}
             </button>
           </div>
         </div>
         <div class="update-source-bar">
-          <span>更新源</span>
+          <span>{{ t.update_source }}</span>
           <div class="lobe-style-tabs">
             <button
               type="button"
@@ -6012,7 +6113,7 @@ onUnmounted(() => {
               :disabled="updateChecking || updateDownloading"
               @click="setUpdateSource('auto', true)"
             >
-              自动择优（Gitee / GitHub）
+              {{ t.update_auto_full }}
             </button>
             <button
               type="button"
@@ -6062,15 +6163,15 @@ onUnmounted(() => {
             @click="selectedReleaseTag = rel.tag_name"
           >
             {{ rel.tag_name }}
-            <template v-if="rel.is_current">（当前）</template>
+            <template v-if="rel.is_current">{{ t.current_tag }}</template>
           </button>
         </div>
         <div class="release-notes-box">
           <div v-if="updateChecking && !updateInfo" class="icon-picker-tip">
-            正在拉取更新说明…
+            {{ t.loading_notes }}
           </div>
           <div v-else-if="!activeReleaseBlocks.length" class="icon-picker-tip">
-            暂无可显示的更新说明，可点击上方「重新检查」获取最新发布内容。
+            {{ t.no_notes }}
           </div>
           <template v-else>
             <template v-for="(block, bIdx) in activeReleaseBlocks" :key="bIdx">
@@ -6118,7 +6219,7 @@ onUnmounted(() => {
           </template>
         </div>
         <div class="update-foot-note">
-          免安装更新仅替换当前 shineky.exe，本机 %LOCALAPPDATA%\ShineKy\shineky.db 数据与设置完整保留。
+          {{ t.update_data_safe }}
         </div>
       </section>
     </div>
