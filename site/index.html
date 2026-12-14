@@ -489,6 +489,125 @@
         text-overflow: ellipsis;
         max-width: 100%;
       }
+      .dialog-shell,
+      .panel-shell {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 18px;
+        min-height: 300px;
+      }
+      .dialog-target {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--bg-card);
+        overflow: hidden;
+        max-width: 420px;
+      }
+      .dialog-titlebar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 12px;
+        background: var(--soft);
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .dialog-dots { color: var(--muted); }
+      .dialog-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+      .dialog-label { font-size: 12px; color: var(--muted); }
+      .dialog-input-row {
+        position: relative;
+        border: 1px solid var(--accent);
+        border-radius: 5px;
+        padding: 7px 10px;
+        background: var(--paper);
+      }
+      .dialog-input { font-size: 13px; font-family: var(--mono, monospace); }
+      .dialog-caret {
+        position: absolute;
+        left: 10px;
+        bottom: 5px;
+        width: 8px;
+        height: 2px;
+        background: var(--accent);
+        animation: dlg-blink 1s steps(2) infinite;
+      }
+      @keyframes dlg-blink { 50% { opacity: 0; } }
+      .dialog-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+      .dlg-btn {
+        padding: 5px 16px;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        background: var(--paper);
+        color: var(--ink);
+        font: inherit;
+        font-size: 11.5px;
+      }
+      .dialog-strategy-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 7px;
+        background: var(--accent-soft);
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .strategy-badge {
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .panel-shell {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--bg-card);
+        padding: 0;
+        overflow: hidden;
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .panel-title { font-size: 12.5px; font-weight: 600; }
+      .panel-search {
+        margin: 8px 12px 0;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .panel-list { flex: 1; padding: 6px; }
+      .panel-item {
+        display: grid;
+        grid-template-columns: 18px 1fr;
+        grid-template-areas: "i n" "i p";
+        column-gap: 8px;
+        padding: 6px 8px;
+        border-radius: 5px;
+      }
+      .panel-item:hover { background: var(--soft); }
+      .panel-icon { grid-area: i; font-size: 13px; }
+      .panel-item span:not(.panel-icon) { grid-area: n; font-size: 12px; font-weight: 500; }
+      .panel-item small { grid-area: p; font-size: 10.5px; color: var(--muted); }
+      .panel-foot {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 7px 12px;
+        border-top: 1px solid var(--line);
+        font-size: 10.5px;
+        color: var(--muted);
+      }
       .quick-shell {
         padding: 16px;
       }
@@ -824,6 +943,12 @@
               <button id="modeQuickBtn" class="chip" type="button" data-i18n="demo_quick">
                 快速搜索 (Alt+Space)
               </button>
+              <button id="modeDialogBtn" class="chip" type="button" data-i18n="demo_dialog">
+                对话框跳转 (Ctrl+G)
+              </button>
+              <button id="modePanelBtn" class="chip" type="button" data-i18n="demo_panel">
+                文件夹面板 (Ctrl+Shift+G)
+              </button>
             </div>
             <div class="skin-strip" id="skinStrip">
               <button class="chip active" data-skin="aurora" type="button">
@@ -871,6 +996,46 @@
                   </div>
                   <div class="app-grid" id="demoGrid"></div>
                 </div>
+              </div>
+            </div>
+            <div id="demoDialogView" class="dialog-shell" style="display: none">
+              <div class="dialog-target">
+                <div class="dialog-titlebar"><span data-i18n="dlg_title_run">运行</span><span class="dialog-dots">✕</span></div>
+                <div class="dialog-body">
+                  <div class="dialog-label" data-i18n="dlg_open_label">打开(O)：</div>
+                  <div class="dialog-input-row">
+                    <div class="dialog-input" id="demoDialogInput">D:\Workspace\ShineKy</div>
+                    <span class="dialog-caret"></span>
+                  </div>
+                  <div class="dialog-buttons">
+                    <button class="dlg-btn" data-i18n="dlg_ok">确定</button>
+                    <button class="dlg-btn" data-i18n="dlg_cancel">取消</button>
+                    <button class="dlg-btn" data-i18n="dlg_browse">浏览...</button>
+                  </div>
+                </div>
+              </div>
+              <div class="dialog-strategy-bar">
+                <span class="strategy-badge" id="demoStrategyBadge">standard</span>
+                <span data-i18n="dlg_strategy_desc">已识别为标准系统对话框：优先填入文件名框，回读验证后保留用户文件名</span>
+              </div>
+            </div>
+            <div id="demoPanelView" class="panel-shell" style="display: none">
+              <div class="panel-head">
+                <span class="panel-title" data-i18n="dp_demo_title">文件夹跳转</span>
+                <span class="strategy-badge">standard</span>
+              </div>
+              <div class="panel-search">🔍 <span data-i18n="dp_demo_search">查找常用文件夹，或输入完整路径后 Enter</span></div>
+              <div class="panel-list">
+                <div class="panel-item"><span class="panel-icon">📁</span><span>ShineKy</span><small>E:\Workspace\WorkPlatform\OtherProject\ShineKy</small></div>
+                <div class="panel-item"><span class="panel-icon">📁</span><span>Downloads</span><small>C:\Users\Wendell\Downloads</small></div>
+                <div class="panel-item"><span class="panel-icon">📁</span><span>Documents</span><small>C:\Users\Wendell\Documents</small></div>
+                <div class="panel-item"><span class="panel-icon">📁</span><span>Workspace</span><small>E:\Workspace</small></div>
+              </div>
+              <div class="panel-foot">
+                <span><kbd>Enter</kbd> <span data-i18n="foot_open">打开</span></span>
+                <span><kbd>Esc</kbd> <span data-i18n="dp_back">回到对话框</span></span>
+                <span class="push"></span>
+                <span data-i18n="dp_demo_hint">右键目录可管理收藏夹</span>
               </div>
             </div>
             <div id="demoQuickView" class="quick-shell" style="display: none">
@@ -923,8 +1088,20 @@
             <span data-i18n="m_langs">内置界面语言</span>
           </div>
           <div class="metric-card">
-            <strong>28</strong>
+            <strong>32</strong>
             <span data-i18n="m_tests">Rust 自动化单元测试</span>
+          </div>
+          <div class="metric-card">
+            <strong>3</strong>
+            <span data-i18n="m_layouts">平铺 / 列表 / 封面布局</span>
+          </div>
+          <div class="metric-card">
+            <strong>5</strong>
+            <span data-i18n="m_dialogs">可跳转的文件对话框类型</span>
+          </div>
+          <div class="metric-card">
+            <strong>12</strong>
+            <span data-i18n="m_settings">设置分区</span>
           </div>
           <div class="metric-card">
             <strong id="downloadCountStat">GPL-3.0</strong>
@@ -1168,6 +1345,21 @@
           m_themes: "皮肤与深浅磨砂模式",
           m_langs: "内置界面语言",
           m_tests: "Rust 自动化单元测试",
+          demo_dialog: "对话框跳转 (Ctrl+G)",
+          demo_panel: "文件夹面板 (Ctrl+Shift+G)",
+          dlg_title_run: "运行",
+          dlg_open_label: "打开(O)：",
+          dlg_ok: "确定",
+          dlg_cancel: "取消",
+          dlg_browse: "浏览...",
+          dlg_strategy_desc: "已识别为标准系统对话框：优先填入文件名框，回读验证后保留用户文件名",
+          dp_demo_title: "文件夹跳转",
+          dp_demo_search: "查找常用文件夹，或输入完整路径后 Enter",
+          dp_back: "回到对话框",
+          dp_demo_hint: "右键目录可管理收藏夹",
+          m_layouts: "平铺 / 列表 / 封面布局",
+          m_dialogs: "可跳转的文件对话框类型",
+          m_settings: "设置分区",
           m_license: "自由开源 · 零遥测",
           why_title: "为什么选择 ShineKy",
           why_sub: "兼顾桌面整理效率与键盘毫秒唤起，数据留在本地，行为清晰可控。",
@@ -1250,6 +1442,21 @@
           m_themes: "スキンとライト/ダークモード",
           m_langs: "内蔵インターフェース言語",
           m_tests: "Rust 自動ユニットテスト",
+          demo_dialog: "ダイアログ移動 (Ctrl+G)",
+          demo_panel: "フォルダーパネル (Ctrl+Shift+G)",
+          dlg_title_run: "ファイル名を指定して実行",
+          dlg_open_label: "開く(O)：",
+          dlg_ok: "OK",
+          dlg_cancel: "キャンセル",
+          dlg_browse: "参照...",
+          dlg_strategy_desc: "標準システムダイアログと判定：ファイル名ボックスへ入力し、読み戻して検証、ユーザーのファイル名は保持",
+          dp_demo_title: "フォルダー移動",
+          dp_demo_search: "お気に入りフォルダーを検索、または完全パスを入力して Enter",
+          dp_back: "ダイアログに戻る",
+          dp_demo_hint: "フォルダーを右クリックしてお気に入りを管理",
+          m_layouts: "グリッド / リスト / カバーレイアウト",
+          m_dialogs: "移動可能なファイルダイアログ種別",
+          m_settings: "設定セクション",
           m_license: "自由な OSS · テレメトリなし",
           why_title: "ShineKy が選ばれる理由",
           why_sub: "デスクトップ整理効率とキーボードによる即時起動を両立。データはローカルに保持し、動作は明確で制御可能。",
@@ -1332,6 +1539,21 @@
           m_themes: "스킨 및 라이트/다크 모드",
           m_langs: "내장 인터페이스 언어",
           m_tests: "Rust 자동 단위 테스트",
+          demo_dialog: "대화상자 이동 (Ctrl+G)",
+          demo_panel: "폴더 패널 (Ctrl+Shift+G)",
+          dlg_title_run: "실행",
+          dlg_open_label: "열기(O):",
+          dlg_ok: "확인",
+          dlg_cancel: "취소",
+          dlg_browse: "찾아보기...",
+          dlg_strategy_desc: "표준 시스템 대화상자로 감지: 파일 이름 상자에 먼저 입력하고 읽어 되돌려 검증, 사용자 파일 이름 유지",
+          dp_demo_title: "폴더 이동",
+          dp_demo_search: "즐겨찾기 폴더 검색 또는 전체 경로 입력 후 Enter",
+          dp_back: "대화상자로 돌아가기",
+          dp_demo_hint: "폴더를 우클릭하여 즐겨찾기 관리",
+          m_layouts: "격자 / 목록 / 커버 레이아웃",
+          m_dialogs: "이동 가능한 파일 대화상자 유형",
+          m_settings: "설정 섹션",
           m_license: "자유 OSS · 텔레메트리 없음",
           why_title: "ShineKy를 선택하는 이유",
           why_sub: "데스크톱 정리 효율과 키보드 즉시 호출을 모두 갖추고, 데이터는 로컬에 보관하며 동작은 명확하고 제어 가능합니다.",
@@ -1414,6 +1636,21 @@
           m_themes: "Skins & Hell/Dunkel-Modi",
           m_langs: "Eingebaute Sprachen",
           m_tests: "Rust-Unit-Tests",
+          demo_dialog: "Dialogwechsel (Ctrl+G)",
+          demo_panel: "Ordnerpanel (Ctrl+Shift+G)",
+          dlg_title_run: "Ausführen",
+          dlg_open_label: "Öffnen:",
+          dlg_ok: "OK",
+          dlg_cancel: "Abbrechen",
+          dlg_browse: "Durchsuchen...",
+          dlg_strategy_desc: "Als Standarddialog erkannt: Dateiname zuerst, per Rücklesen geprüft, Dateiname des Nutzers bleibt erhalten",
+          dp_demo_title: "Ordnerwechsel",
+          dp_demo_search: "Favoritenordner suchen oder vollständigen Pfad eingeben",
+          dp_back: "Zurück zum Dialog",
+          dp_demo_hint: "Rechtsklick auf einen Ordner verwaltet Favoriten",
+          m_layouts: "Raster / Liste / Cover",
+          m_dialogs: "Wechselbare Dialogtypen",
+          m_settings: "Einstellungsbereiche",
           m_license: "Freie OSS · ohne Telemetrie",
           why_title: "Warum ShineKy",
           why_sub: "Desktop-Organisation und millisekundenschnelles Aufrufen per Tastatur – Daten bleiben lokal, das Verhalten bleibt nachvollziehbar.",
@@ -1496,6 +1733,21 @@
           m_themes: "Skins y modos claro/oscuro",
           m_langs: "Idiomas integrados",
           m_tests: "Pruebas unitarias Rust",
+          demo_dialog: "Salto de diálogo (Ctrl+G)",
+          demo_panel: "Panel de carpetas (Ctrl+Shift+G)",
+          dlg_title_run: "Ejecutar",
+          dlg_open_label: "Abrir:",
+          dlg_ok: "Aceptar",
+          dlg_cancel: "Cancelar",
+          dlg_browse: "Examinar...",
+          dlg_strategy_desc: "Detectado como diálogo estándar: cuadro de nombre primero, verificado por relectura, se conserva el nombre del usuario",
+          dp_demo_title: "Salto de carpeta",
+          dp_demo_search: "Buscar carpetas favoritas o escriba una ruta completa",
+          dp_back: "Volver al diálogo",
+          dp_demo_hint: "Clic derecho en una carpeta para gestionar favoritos",
+          m_layouts: "Cuadrícula / Lista / Portada",
+          m_dialogs: "Tipos de diálogo saltables",
+          m_settings: "Secciones de ajustes",
           m_license: "OSS libre · Sin telemetría",
           why_title: "Por qué elegir ShineKy",
           why_sub: "Organización de escritorio e invocación instantánea por teclado. Los datos permanecen locales y el comportamiento es claro y controlable.",
@@ -1578,6 +1830,21 @@
           m_themes: "Skins et modes clair/sombre",
           m_langs: "Langues intégrées",
           m_tests: "Tests unitaires Rust",
+          demo_dialog: "Saut de dialogue (Ctrl+G)",
+          demo_panel: "Panneau dossiers (Ctrl+Shift+G)",
+          dlg_title_run: "Exécuter",
+          dlg_open_label: "Ouvrir :",
+          dlg_ok: "OK",
+          dlg_cancel: "Annuler",
+          dlg_browse: "Parcourir...",
+          dlg_strategy_desc: "Détecté comme boîte de dialogue standard : nom de fichier d'abord, vérifié par relecture, nom conservé",
+          dp_demo_title: "Saut de dossier",
+          dp_demo_search: "Rechercher un dossier favori ou saisir un chemin complet",
+          dp_back: "Retour au dialogue",
+          dp_demo_hint: "Clic droit sur un dossier pour gérer les favoris",
+          m_layouts: "Grille / Liste / Couverture",
+          m_dialogs: "Types de dialogue compatibles",
+          m_settings: "Sections de paramètres",
           m_license: "OSS libre · Sans télémétrie",
           why_title: "Pourquoi ShineKy",
           why_sub: "Allie organisation du bureau et invocation instantanée au clavier. Les données restent locales et le comportement reste clair et maîtrisé.",
@@ -1660,6 +1927,21 @@
           m_themes: "Skins & acrylic modes",
           m_langs: "Built-in UI languages",
           m_tests: "Automated Rust tests",
+          demo_dialog: "Dialog jump (Ctrl+G)",
+          demo_panel: "Folder panel (Ctrl+Shift+G)",
+          dlg_title_run: "Run",
+          dlg_open_label: "Open:",
+          dlg_ok: "OK",
+          dlg_cancel: "Cancel",
+          dlg_browse: "Browse...",
+          dlg_strategy_desc: "Detected as a standard system dialog: file name box first, verified by read-back, user file name preserved",
+          dp_demo_title: "Folder Jump",
+          dp_demo_search: "Search favorite folders, or type a full path and press Enter",
+          dp_back: "Back to dialog",
+          dp_demo_hint: "Right-click a folder to manage favorites",
+          m_layouts: "Grid / List / Cover layouts",
+          m_dialogs: "Jumpable file dialog types",
+          m_settings: "Settings sections",
           m_license: "Free & open · Zero telemetry",
           why_title: "Why ShineKy",
           why_sub:
@@ -1891,15 +2173,34 @@
         document.documentElement.dataset.theme = next;
         applyLang();
       };
+      function setDemoMode(mode) {
+        const views = {
+          main: "demoMainView",
+          quick: "demoQuickView",
+          dialog: "demoDialogView",
+          panel: "demoPanelView",
+        };
+        Object.entries(views).forEach(([k, id]) => {
+          const el = document.getElementById(id);
+          if (el) el.style.display = k === mode ? "" : "none";
+        });
+        ["modeMainBtn", "modeQuickBtn", "modeDialogBtn", "modePanelBtn"].forEach((id) => {
+          const b = document.getElementById(id);
+          if (b) b.classList.remove("active");
+        });
+        const btnId = { main: "modeMainBtn", quick: "modeQuickBtn", dialog: "modeDialogBtn", panel: "modePanelBtn" }[mode];
+        const btn = document.getElementById(btnId);
+        if (btn) btn.classList.add("active");
+      }
+      document.getElementById("modeDialogBtn").onclick = () => setDemoMode("dialog");
+      document.getElementById("modePanelBtn").onclick = () => setDemoMode("panel");
       document.getElementById("modeMainBtn").onclick = () => {
-        document.getElementById("modeMainBtn").classList.add("active");
-        document.getElementById("modeQuickBtn").classList.remove("active");
+        setDemoMode("main");
         document.getElementById("demoMainView").style.display = "";
         document.getElementById("demoQuickView").style.display = "none";
       };
       document.getElementById("modeQuickBtn").onclick = () => {
-        document.getElementById("modeQuickBtn").classList.add("active");
-        document.getElementById("modeMainBtn").classList.remove("active");
+        setDemoMode("quick");
         document.getElementById("demoMainView").style.display = "none";
         document.getElementById("demoQuickView").style.display = "";
         renderQuickDemo();

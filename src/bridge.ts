@@ -4,6 +4,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  DialogInfo,
+  DialogJumpResult,
   BackupRestoreSummary,
   DetectedBrowser,
   DropImportResult,
@@ -409,6 +411,34 @@ export const api = {
   async chooseFolder(): Promise<string | null> {
     if (!isTauri()) return null;
     return invoke<string | null>("choose_folder");
+  },
+  async getDialogInfo(): Promise<DialogInfo | null> {
+    if (!isTauri()) return null;
+    return invoke<DialogInfo>("get_dialog_info");
+  },
+  async jumpDialogToFolder(
+    path: string,
+    elevatedAllowed = false,
+  ): Promise<DialogJumpResult> {
+    if (!isTauri())
+      return {
+        ok: false,
+        message: "对话框跳转仅支持 Windows 桌面端",
+        strategy: "unknown",
+        window_title: "",
+        applied_path: "",
+        requires_confirmation: false,
+      };
+    return invoke<DialogJumpResult>("jump_dialog_to_folder", {
+      path,
+      elevatedAllowed,
+    });
+  },
+  async refocusDialogWindow(): Promise<void> {
+    if (isTauri()) await invoke("refocus_dialog_window");
+  },
+  async closeDialogPanel(): Promise<void> {
+    if (isTauri()) await invoke("close_dialog_panel");
   },
   async settingsGet(): Promise<Record<string, string>> {
     if (isTauri()) return invoke<Record<string, string>>("settings_get");

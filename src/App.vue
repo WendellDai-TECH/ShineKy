@@ -69,6 +69,7 @@ import {
 } from "./i18n";
 import type {
   DetectedBrowser,
+  DialogInfo,
   EnvVarEntry,
   EverythingItem,
   IconCandidate,
@@ -163,6 +164,8 @@ const defaultShortcuts = {
   openSelected: "Enter",
   moveSelectionUp: "ArrowUp",
   moveSelectionDown: "ArrowDown",
+  dialogJump: "Ctrl+G",
+  dialogPanel: "Ctrl+Shift+G",
 };
 type ShortcutAction = Exclude<keyof typeof defaultShortcuts, "sources">;
 const items = ref<LauncherItem[]>([]),
@@ -574,22 +577,26 @@ const settingsPageKeys = [
   "tab_browser",
   "tab_env",
   "tab_backup",
+  "tab_dialog_jump",
+  "tab_dialog_panel",
 ] as const;
 const settingsPages = computed(() =>
   settingsPageKeys.map((key) => t.value[key]),
 );
 const settingIcons = [
-    Settings,
-    Sun,
-    Layers,
-    LayoutGrid,
-    Search,
-    Globe,
-    AppWindow,
-    AppWindow,
-    Command,
-    Clock3,
-  ];
+  Settings,
+  Sun,
+  Layers,
+  LayoutGrid,
+  Search,
+  Globe,
+  AppWindow,
+  AppWindow,
+  Command,
+  Clock3,
+  ArrowUpRight,
+  FolderOpen,
+];
 const initialTheme = ref<UiTheme>("system"),
   skin = ref("极光蓝"),
   corner = ref(65),
@@ -2404,6 +2411,192 @@ function setTheme(mode: UiTheme) {
   void api.settingsSet("theme", mode);
   applyTheme();
 }
+// ===== Dialog jump (文件夹跳转) =====
+interface DialogJumpSettings {
+  enabled: boolean;
+  autoShow: boolean;
+  scope: "favorites" | "all";
+  panelRows: number;
+  panelWidth: "auto" | number;
+  recentFolders: number;
+  includeSubfolders: boolean;
+  autoJumpToCurrent: boolean;
+  autoJumpOnOpen: boolean;
+  defaultDir: string;
+  elevatedHelper: boolean;
+  dialogTypes: {
+    standard: boolean;
+    modern: boolean;
+    classic: boolean;
+    custom: boolean;
+    archive: boolean;
+  };
+}
+const defaultDialogJumpSettings: DialogJumpSettings = {
+  enabled: true,
+  autoShow: true,
+  scope: "favorites",
+  panelRows: 8,
+  panelWidth: "auto",
+  recentFolders: 10,
+  includeSubfolders: true,
+  autoJumpToCurrent: false,
+  autoJumpOnOpen: false,
+  defaultDir: "",
+  elevatedHelper: false,
+  dialogTypes: { standard: true, modern: true, classic: true, custom: true, archive: true },
+};
+const dialogJumpSettings = ref<DialogJumpSettings>({ ...defaultDialogJumpSettings });
+const dialogFavorites = ref<string[]>([]);
+const dialogRecent = ref<string[]>([]);
+const dialogJumpEnabled = computed({
+  get: () => dialogJumpSettings.value.enabled,
+  set: (v) => { dialogJumpSettings.value.enabled = v; saveDialogJumpSettings(); },
+});
+const dialogAutoShow = computed({
+  get: () => dialogJumpSettings.value.autoShow,
+  set: (v) => { dialogJumpSettings.value.autoShow = v; saveDialogJumpSettings(); },
+});
+const dialogIncludeSub = computed({
+  get: () => dialogJumpSettings.value.includeSubfolders,
+  set: (v) => { dialogJumpSettings.value.includeSubfolders = v; saveDialogJumpSettings(); },
+});
+const dialogAutoCurrent = computed({
+  get: () => dialogJumpSettings.value.autoJumpToCurrent,
+  set: (v) => { dialogJumpSettings.value.autoJumpToCurrent = v; saveDialogJumpSettings(); },
+});
+const dialogAutoOnOpen = computed({
+  get: () => dialogJumpSettings.value.autoJumpOnOpen,
+  set: (v) => { dialogJumpSettings.value.autoJumpOnOpen = v; saveDialogJumpSettings(); },
+});
+const dialogElevatedHelper = computed({
+  get: () => dialogJumpSettings.value.elevatedHelper,
+  set: (v) => { dialogJumpSettings.value.elevatedHelper = v; saveDialogJumpSettings(); },
+});
+function dialogTypeEnabled(key: keyof DialogJumpSettings["dialogTypes"]) {
+  return computed({
+    get: () => dialogJumpSettings.value.dialogTypes[key],
+    set: (v: boolean) => {
+      dialogJumpSettings.value.dialogTypes[key] = v;
+      saveDialogJumpSettings();
+    },
+  });
+}
+const dialogTypeStandard = dialogTypeEnabled("standard");
+const dialogTypeModern = dialogTypeEnabled("modern");
+const dialogTypeClassic = dialogTypeEnabled("classic");
+const dialogTypeCustom = dialogTypeEnabled("custom");
+const dialogTypeArchive = dialogTypeEnabled("archive");
+function saveDialogJumpSettings() {
+  void api.settingsSet("dialog_jump", JSON.stringify(dialogJumpSettings.value));
+}
+function saveDialogFavorites() {
+  void api.settingsSet("dialog_favorites", JSON.stringify(dialogFavorites.value));
+}
+const newFavoritePath = ref("");
+const newRecentCount = ref("10");
+const newPanelRows = ref("8");
+const newDefaultDir = ref("");
+function addDialogFavorite(path?: string) {
+  const p = (path ?? newFavoritePath.value).trim();
+  if (!p) return toast(t.value.name_required);
+  dialogFavorites.value = [p, ...dialogFavorites.value.filter((x) => x !== p)];
+  newFavoritePath.value = "";
+  saveDialogFavorites();
+  toast(formatMessage(t.value.dp_added, { path: p }));
+}
+async function addDialogFavoriteViaPicker() {
+  const dir = await api.chooseFolder();
+  if (dir) addDialogFavorite(dir);
+}
+function removeDialogFavorite(path: string) {
+  dialogFavorites.value = dialogFavorites.value.filter((x) => x !== path);
+  saveDialogFavorites();
+  toast(formatMessage(t.value.dp_removed, { path }));
+}
+function applyRecentFolders() {
+  const n = Math.max(1, Math.min(50, Number(newRecentCount.value) || 10));
+  newRecentCount.value = String(n);
+  dialogJumpSettings.value.recentFolders = n;
+  dialogRecent.value = dialogRecent.value.slice(0, n);
+  saveDialogJumpSettings();
+}
+function applyPanelRows() {
+  const n = Math.max(3, Math.min(20, Number(newPanelRows.value) || 8));
+  newPanelRows.value = String(n);
+  dialogJumpSettings.value.panelRows = n;
+  saveDialogJumpSettings();
+}
+function applyDefaultDir() {
+  dialogJumpSettings.value.defaultDir = newDefaultDir.value.trim();
+  saveDialogJumpSettings();
+}
+async function pickDefaultDir() {
+  const dir = await api.chooseFolder();
+  if (dir) {
+    newDefaultDir.value = dir;
+    applyDefaultDir();
+  }
+}
+const djStrategyRows = computed(() => [
+  { label: t.value.dj_s_modern, desc: t.value.dj_s_modern_d },
+  { label: t.value.dj_s_standard, desc: t.value.dj_s_standard_d },
+  { label: t.value.dj_s_classic, desc: t.value.dj_s_classic_d },
+  { label: t.value.dj_s_archive, desc: t.value.dj_s_archive_d },
+  { label: t.value.dj_s_custom, desc: t.value.dj_s_custom_d },
+]);
+const isDialogPanelWindow = currentWindow.label === "dialog_panel";
+const dialogPanelOpen = ref(false);
+const dialogPanelJumpMode = ref(false);
+const dialogPanelInfo = ref<DialogInfo | null>(null);
+const dialogPanelPath = ref("");
+const dialogPanelMessage = ref("");
+const dialogPanelBusy = ref(false);
+const dialogPanelSelectedIndex = ref(0);
+const dialogPanelCandidates = computed(() => {
+  const q = dialogPanelPath.value.trim().toLowerCase();
+  const favs = dialogFavorites.value;
+  const recent = dialogRecent.value.filter((r) => !favs.includes(r));
+  const base = [...favs, ...recent];
+  if (!q) return base.slice(0, Math.max(3, dialogJumpSettings.value.panelRows));
+  return base
+    .filter((p) => p.toLowerCase().includes(q))
+    .slice(0, Math.max(3, dialogJumpSettings.value.panelRows * 2));
+});
+function openDialogPanelPreview() {
+  if (!desktop) return toast(t.value.update_desktop_only);
+  void invoke("open_dialog_panel_preview");
+}
+async function refreshDialogPanelInfo() {
+  dialogPanelInfo.value = await api.getDialogInfo();
+}
+async function performDialogJump(path: string) {
+  if (!path.trim() || dialogPanelBusy.value) return;
+  dialogPanelBusy.value = true;
+  dialogPanelMessage.value = "";
+  try {
+    const res = await api.jumpDialogToFolder(path, dialogJumpSettings.value.elevatedHelper);
+    if (res.ok) {
+      dialogPanelMessage.value = formatMessage(t.value.dp_applied, { path: res.applied_path || path });
+      dialogRecent.value = [res.applied_path || path, ...dialogRecent.value.filter((x) => x !== (res.applied_path || path))]
+        .slice(0, dialogJumpSettings.value.recentFolders);
+      void api.settingsSet("dialog_recent", JSON.stringify(dialogRecent.value));
+      if (res.requires_confirmation) {
+        setTimeout(() => { dialogPanelMessage.value = t.value.dp_confirm_needed; }, 1500);
+      }
+    } else {
+      dialogPanelMessage.value = res.message;
+    }
+  } catch (e) {
+    dialogPanelMessage.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    dialogPanelBusy.value = false;
+  }
+}
+async function closeDialogPanelWindow() {
+  dialogPanelOpen.value = false;
+  await api.closeDialogPanel();
+}
 function langSeparator(): string {
   return ["zh", "ja"].includes(uiLanguage.value) ? "，" : ", ";
 }
@@ -2421,6 +2614,8 @@ function shortcutActionLabel(action: ShortcutAction): string {
     openSelected: t.value.sc_act_openSelected,
     moveSelectionUp: t.value.sc_act_moveSelectionUp,
     moveSelectionDown: t.value.sc_act_moveSelectionDown,
+    dialogJump: t.value.sc_act_dialogJump,
+    dialogPanel: t.value.sc_act_dialogPanel,
   };
   return map[action] ?? action;
 }
@@ -2889,6 +3084,11 @@ function handleGlobalShortcut(shortcut: string) {
   }
 }
 function keydown(e: KeyboardEvent) {
+  if (isDialogPanelWindow && e.key === "Escape") {
+    e.preventDefault();
+    void closeDialogPanelWindow();
+    return;
+  }
   if (recordShortcut(e)) return;
   if (e.key === "Escape" && shortcutsHelpOpen.value) {
     shortcutsHelpOpen.value = false;
@@ -3161,9 +3361,30 @@ async function syncSettings() {
       openSelected: saved?.openSelected || defaultShortcuts.openSelected,
       moveSelectionUp: saved?.moveSelectionUp || defaultShortcuts.moveSelectionUp,
       moveSelectionDown: saved?.moveSelectionDown || defaultShortcuts.moveSelectionDown,
+      dialogJump: saved?.dialogJump || defaultShortcuts.dialogJump,
+      dialogPanel: saved?.dialogPanel || defaultShortcuts.dialogPanel,
     };
   } catch {
     shortcuts.value = { ...defaultShortcuts };
+  }
+  try {
+    const savedDj = JSON.parse(conf.dialog_jump || "null") as Partial<DialogJumpSettings> | null;
+    if (savedDj) {
+      dialogJumpSettings.value = {
+        ...defaultDialogJumpSettings,
+        ...savedDj,
+        dialogTypes: { ...defaultDialogJumpSettings.dialogTypes, ...(savedDj.dialogTypes || {}) },
+      };
+    }
+    const favs = JSON.parse(conf.dialog_favorites || "null") as string[] | null;
+    if (Array.isArray(favs)) dialogFavorites.value = favs.filter((x) => typeof x === "string" && x);
+    const recent = JSON.parse(conf.dialog_recent || "null") as string[] | null;
+    if (Array.isArray(recent)) dialogRecent.value = recent.filter((x) => typeof x === "string" && x);
+    newRecentCount.value = String(dialogJumpSettings.value.recentFolders);
+    newPanelRows.value = String(dialogJumpSettings.value.panelRows);
+    newDefaultDir.value = dialogJumpSettings.value.defaultDir;
+  } catch {
+    dialogJumpSettings.value = { ...defaultDialogJumpSettings };
   }
   const cr = Number(conf.corner);
   if (Number.isFinite(cr) && cr >= 0 && cr <= 100) corner.value = cr;
@@ -3337,6 +3558,25 @@ onMounted(async () => {
         }
       });
     }
+    if (isDialogPanelWindow) {
+      await listen<{ jumpMode: boolean; info: DialogInfo }>("dialog-panel-open", ({ payload }) => {
+        dialogPanelJumpMode.value = payload.jumpMode;
+        dialogPanelInfo.value = payload.info;
+        dialogPanelPath.value = "";
+        dialogPanelMessage.value = payload.info.found ? "" : formatMessage(t.value.dp_no_dialog, { key: shortcutLabel(shortcuts.value.dialogPanel) });
+        dialogPanelSelectedIndex.value = 0;
+        dialogPanelOpen.value = true;
+        void refreshDialogPanelInfo();
+        setTimeout(() => document.getElementById("dialog-panel-input")?.focus(), 80);
+      });
+      await listen("dialog-panel-dismiss", () => {
+        dialogPanelOpen.value = false;
+      });
+      await listen("dialog-jump-status", (event) => {
+        dialogPanelMessage.value = String(event.payload);
+      });
+      void refreshDialogPanelInfo();
+    }
     if (isQuickWindow) {
       await listen("quick-search-dismiss", () => {
         quickVisible.value = false;
@@ -3400,7 +3640,7 @@ onUnmounted(() => {
     }"
   >
     <div
-      v-if="!isQuickWindow && screen === 'home'"
+      v-if="!isQuickWindow && !isDialogPanelWindow && screen === 'home'"
       class="window"
       :class="['layout-' + layout, { collapsed, 'drag-over': dragOverActive }]"
     >
@@ -3747,7 +3987,7 @@ onUnmounted(() => {
         </button>
       </footer>
     </div>
-    <div v-else-if="!isQuickWindow && screen === 'settings'" class="window settings-window">
+    <div v-else-if="!isQuickWindow && !isDialogPanelWindow && screen === 'settings'" class="window settings-window">
       <header class="settings-header">
         <img :src="logo" /><strong>{{ t.settings_title }}</strong>
         <div class="push" />
@@ -4613,6 +4853,178 @@ onUnmounted(() => {
               {{ t.backup_tip }}
             </p></template
           >
+          <template v-else-if="settingsTab === 10"
+            ><h2>{{ t.sec_dialog_jump }}</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span>{{ t.dj_hotkey }}</span>
+                <button
+                  class="shortcut-button"
+                  @click="beginShortcutRecording('dialogJump')"
+                  @keydown="recordShortcut"
+                >
+                  {{ shortcutRecording === "dialogJump" ? t.press_key : shortcutLabel(shortcuts.dialogJump) }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dj_standard }}</span>
+                <button class="switch-button" :aria-pressed="dialogTypeStandard" @click="dialogTypeStandard = !dialogTypeStandard">
+                  {{ dialogTypeStandard ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dj_modern }}</span>
+                <button class="switch-button" :aria-pressed="dialogTypeModern" @click="dialogTypeModern = !dialogTypeModern">
+                  {{ dialogTypeModern ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dj_classic }}</span>
+                <button class="switch-button" :aria-pressed="dialogTypeClassic" @click="dialogTypeClassic = !dialogTypeClassic">
+                  {{ dialogTypeClassic ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dj_custom }}</span>
+                <button class="switch-button" :aria-pressed="dialogTypeCustom" @click="dialogTypeCustom = !dialogTypeCustom">
+                  {{ dialogTypeCustom ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dj_archive }}</span>
+                <button class="switch-button" :aria-pressed="dialogTypeArchive" @click="dialogTypeArchive = !dialogTypeArchive">
+                  {{ dialogTypeArchive ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dj_admin }}</span>
+                <button class="switch-button" :aria-pressed="dialogElevatedHelper" @click="dialogElevatedHelper = !dialogElevatedHelper">
+                  {{ dialogElevatedHelper ? t.on : t.off }}
+                </button>
+              </div>
+            </div>
+            <div class="setting-card sub-card">
+              <div class="setting-row">
+                <span class="dj-admin-title">{{ t.dj_admin_helper }} · {{ t.dj_admin_info }}</span>
+              </div>
+              <p class="note">{{ t.dj_admin_body }}</p>
+              <p class="note">{{ t.dj_admin_boundary }}</p>
+            </div>
+            <h2>{{ t.dj_strategy_title }}</h2>
+            <div class="setting-card">
+              <div v-for="row in djStrategyRows" :key="row.label" class="setting-row">
+                <span><strong>{{ row.label }}</strong><small class="setting-hint">{{ row.desc }}</small></span>
+              </div>
+            </div>
+            <div class="setting-card sub-card">
+              <div class="setting-row">
+                <span>{{ t.dp_demo }}</span>
+                <button class="primary-button" @click="openDialogPanelPreview">
+                  {{ t.dp_demo_btn }}
+                </button>
+              </div>
+            </div></template
+          >
+          <template v-else-if="settingsTab === 11"
+            ><h2>{{ t.sec_dialog_panel }}</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span>{{ t.dp_enable }}</span>
+                <button class="switch-button" :aria-pressed="dialogJumpEnabled" @click="dialogJumpEnabled = !dialogJumpEnabled">
+                  {{ dialogJumpEnabled ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_auto_show }}</span>
+                <button class="switch-button" :aria-pressed="dialogAutoShow" @click="dialogAutoShow = !dialogAutoShow">
+                  {{ dialogAutoShow ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_scope }}</span>
+                <div class="mode-row small">
+                  <button :class="{ active: dialogJumpSettings.scope === 'favorites' }" @click="dialogJumpSettings.scope = 'favorites'; saveDialogJumpSettings()">
+                    {{ t.dp_scope_fav }}</button
+                  ><button :class="{ active: dialogJumpSettings.scope === 'all' }" @click="dialogJumpSettings.scope = 'all'; saveDialogJumpSettings()">
+                    {{ t.dp_scope_all }}
+                  </button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_hotkey }}</span>
+                <button class="shortcut-button" @click="beginShortcutRecording('dialogPanel')" @keydown="recordShortcut">
+                  {{ shortcutRecording === "dialogPanel" ? t.press_key : shortcutLabel(shortcuts.dialogPanel) }}
+                </button>
+              </div>
+              <div class="setting-row inline-form-row">
+                <span>{{ t.dp_rows }}</span>
+                <input v-model="newPanelRows" class="dj-number-input" type="number" min="3" max="20" @change="applyPanelRows" />
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_width }}</span>
+                <div class="mode-row small">
+                  <button :class="{ active: dialogJumpSettings.panelWidth === 'auto' }" @click="dialogJumpSettings.panelWidth = 'auto'; saveDialogJumpSettings()">
+                    {{ t.dp_width_auto }}</button
+                  ><button :class="{ active: dialogJumpSettings.panelWidth !== 'auto' }" @click="dialogJumpSettings.panelWidth = 480; saveDialogJumpSettings()">
+                    {{ t.dp_width_custom }}
+                  </button>
+                </div>
+              </div>
+              <div class="setting-row inline-form-row">
+                <span>{{ t.dp_recent }}</span>
+                <input v-model="newRecentCount" class="dj-number-input" type="number" min="1" max="50" @change="applyRecentFolders" />
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_include_sub }}</span>
+                <button class="switch-button" :aria-pressed="dialogIncludeSub" @click="dialogIncludeSub = !dialogIncludeSub">
+                  {{ dialogIncludeSub ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_auto_current }}</span>
+                <button class="switch-button" :aria-pressed="dialogAutoCurrent" @click="dialogAutoCurrent = !dialogAutoCurrent">
+                  {{ dialogAutoCurrent ? t.on : t.off }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.dp_auto_on_open }}</span>
+                <button class="switch-button" :aria-pressed="dialogAutoOnOpen" @click="dialogAutoOnOpen = !dialogAutoOnOpen">
+                  {{ dialogAutoOnOpen ? t.on : t.off }}
+                </button>
+              </div>
+            </div>
+            <h2>{{ t.dp_fav_title }}</h2>
+            <div class="setting-card">
+              <div class="setting-row inline-form-row">
+                <input v-model="newFavoritePath" :placeholder="t.dp_default_dir" @keydown.enter.prevent="addDialogFavorite()" />
+                <button class="text-button" @click="addDialogFavoriteViaPicker">{{ t.choose_dir }}</button>
+                <button class="primary-button" @click="addDialogFavorite()">{{ t.add }}</button>
+              </div>
+              <div v-for="fav in dialogFavorites" :key="fav" class="setting-row">
+                <span class="path-ellipsis" :title="fav">{{ fav }}</span>
+                <button class="text-button danger-btn" @click="removeDialogFavorite(fav)">{{ t.remove }}</button>
+              </div>
+              <div v-if="!dialogFavorites.length" class="setting-row">
+                <span class="muted-text">{{ t.dp_no_match }}</span>
+              </div>
+            </div>
+            <div class="setting-card sub-card">
+              <div class="setting-row inline-form-row">
+                <span>{{ t.dp_default_dir }}</span>
+                <input v-model="newDefaultDir" :placeholder="t.dp_default_dir" @change="applyDefaultDir" />
+                <button class="text-button" @click="pickDefaultDir">{{ t.choose_dir }}</button>
+              </div>
+            </div>
+            <p class="note">{{ t.dp_hint }}</p>
+            <div class="setting-card sub-card">
+              <div class="setting-row">
+                <span>{{ t.dp_demo }}</span>
+                <button class="primary-button" @click="openDialogPanelPreview">
+                  {{ t.dp_demo_btn }}
+                </button>
+              </div>
+            </div></template
+          >
         </section>
       </div>
       <footer>
@@ -4624,7 +5036,7 @@ onUnmounted(() => {
         </button>
       </footer>
     </div>
-    <div v-else-if="isQuickWindow || screen === 'quick'" class="quick-backdrop" @click.self="onQuickBackdropClick">
+    <div v-else-if="(isQuickWindow || screen === 'quick') && !isDialogPanelWindow" class="quick-backdrop" @click.self="onQuickBackdropClick">
       <div class="window quick-window" @pointerdown.stop>
       <header class="quick-header">
         <img :src="logo" /><strong>{{ t.quick_title }}</strong><span class="push" /><button
@@ -6223,6 +6635,68 @@ onUnmounted(() => {
           {{ t.update_data_safe }}
         </div>
       </section>
+    </div>
+    <div
+      v-if="isDialogPanelWindow && dialogPanelOpen"
+      class="dialog-panel-shell"
+      @keydown.esc="closeDialogPanelWindow"
+    >
+      <header class="dialog-panel-head">
+        <FolderOpen class="dialog-panel-icon" />
+        <strong>{{ t.dp_title }}</strong>
+        <span v-if="dialogPanelInfo?.found" class="dialog-panel-strategy">
+          {{ formatMessage(t.dp_strategy, { strategy: dialogPanelInfo.strategy }) }}
+        </span>
+        <span class="push" />
+        <button class="icon-button" :title="t.dp_close" @click="closeDialogPanelWindow">
+          <X />
+        </button>
+      </header>
+      <div class="dialog-panel-search">
+        <Search />
+        <input
+          id="dialog-panel-input"
+          v-model="dialogPanelPath"
+          :placeholder="t.dp_search_ph"
+          @keydown.enter.prevent="performDialogJump(dialogPanelCandidates[dialogPanelSelectedIndex] || dialogPanelPath)"
+          @keydown.down.prevent="dialogPanelSelectedIndex = Math.min(dialogPanelSelectedIndex + 1, dialogPanelCandidates.length - 1)"
+          @keydown.up.prevent="dialogPanelSelectedIndex = Math.max(dialogPanelSelectedIndex - 1, 0)"
+        />
+        <button class="text-button" :title="t.dp_add_fav" @click="addDialogFavorite(dialogPanelPath)">
+          <Plus />
+        </button>
+      </div>
+      <div class="dialog-panel-list">
+        <button
+          v-for="(p, i) in dialogPanelCandidates"
+          :key="p"
+          type="button"
+          class="dialog-panel-item"
+          :class="{ active: i === dialogPanelSelectedIndex }"
+          :title="p"
+          @pointerenter="dialogPanelSelectedIndex = i"
+          @click="performDialogJump(p)"
+          @contextmenu.prevent="removeDialogFavorite(p)"
+        >
+          <Folder />
+          <span>{{ p.split(/[\\/]/).filter(Boolean).pop() || p }}</span>
+          <small>{{ p }}</small>
+        </button>
+        <p v-if="!dialogPanelCandidates.length" class="dialog-panel-empty">
+          {{ t.dp_no_match }}
+        </p>
+      </div>
+      <p v-if="dialogPanelMessage" class="dialog-panel-message" role="status">
+        {{ dialogPanelMessage }}
+      </p>
+      <footer class="dialog-panel-foot">
+        <span><kbd>Enter</kbd> {{ t.footer_open }}</span>
+        <span><kbd>Esc</kbd> {{ t.dp_close }}</span>
+        <span class="push" />
+        <button class="text-button" @click="screen = 'settings'; settingsTab = 11">
+          {{ t.dp_settings }}
+        </button>
+      </footer>
     </div>
     <Transition
       ><div v-if="message" class="toast" role="status">

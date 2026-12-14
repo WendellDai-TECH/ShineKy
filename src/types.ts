@@ -170,3 +170,25 @@ export interface UpdateProgressEvent {
   percent: number;
   message: string;
 }
+
+export interface DialogControlInfo {
+  kind: string;
+  text: string;
+  class_name: string;
+}
+export interface DialogInfo {
+  found: boolean;
+  strategy: string;
+  window_title: string;
+  class_name: string;
+  elevated: boolean;
+  controls: DialogControlInfo[];
+}
+export interface DialogJumpResult {
+  ok: boolean;
+  message: string;
+  strategy: string;
+  window_title: string;
+  applied_path: string;
+  requires_confirmation: boolean;
+}

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod dialog_jump;
 mod everything;
 mod icon;
 mod shell_actions;
@@ -166,6 +167,10 @@ static DOUBLE_ALT_ENABLED: AtomicBool = AtomicBool::new(false);
 static CTRL_TAP_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static ALT_TAP_PENDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static DIALOG_TARGET_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static DIALOG_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static LAST_CTRL_TAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(windows)]
@@ -346,6 +351,27 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
             .iter()
             .any(|key| key_down(*key));
         if is_key_down {
+            // Dialog panel: Esc closes it and returns focus to the target
+            // dialog. Handled in the global hook because the WebView may not
+            // receive keyboard events when focus is contested.
+            #[cfg(windows)]
+            if key.vkCode == 0x1B && DIALOG_PANEL_ACTIVE.load(Ordering::Acquire) {
+                if let Some(app) = SHORTCUT_APP.get() {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        if let Some(w) = handle.get_webview_window("dialog_panel") {
+                            let _ = w.hide();
+                        }
+                        DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
+                        let _ = handle.emit("dialog-panel-dismiss", ());
+                        let hwnd = DIALOG_TARGET_HWND.load(Ordering::Acquire);
+                        if hwnd != 0 {
+                            dialog_jump::refocus(hwnd as windows_sys::Win32::Foundation::HWND);
+                        }
+                    });
+                }
+                return 1;
+            }
             if let Some(shortcut) = matched_shortcut(key.vkCode) {
                 if has_modifier || foreground {
                     let prev = PRESSED_SHORTCUT_KEY.swap(key.vkCode, Ordering::AcqRel);
@@ -361,6 +387,10 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
                                     }
                                     GlobalShortcut::Source(index) => {
                                         toggle_quick_source(&handle, index)
+                                    }
+                                    GlobalShortcut::DialogJump => open_dialog_panel(&handle, true),
+                                    GlobalShortcut::DialogPanel => {
+                                        open_dialog_panel(&handle, false)
                                     }
                                     _ => Ok(()),
                                 };
@@ -390,6 +420,107 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
     }
 
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, message, data) }
+}
+
+#[cfg(windows)]
+fn monitor_work_area(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    let pt = POINT { x, y };
+    let monitor = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return (0, 0, 1920, 1080);
+    }
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    let ok = unsafe { GetMonitorInfoW(monitor, &mut info) };
+    if ok == 0 {
+        return (0, 0, 1920, 1080);
+    }
+    let r = info.rcWork;
+    (r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+#[cfg(windows)]
+fn open_dialog_panel(
+    app: &tauri::AppHandle,
+    jump_mode: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Capture the foreground dialog BEFORE showing our own window, otherwise
+    // the panel itself becomes the foreground window.
+    let target = dialog_jump::capture_foreground();
+    if target.is_null() {
+        let _ = app.emit("dialog-jump-status", "未检测到前台窗口");
+        return Ok(());
+    }
+    DIALOG_TARGET_HWND.store(target as isize, Ordering::Release);
+    if let Some(window) = app.get_webview_window("dialog_panel") {
+        let visible = window.is_visible()?;
+        if visible {
+            window.hide()?;
+            DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
+            let _ = window.emit("dialog-panel-dismiss", ());
+            return Ok(());
+        }
+        // Dock the panel just below the target dialog, clamped to that monitor.
+        #[cfg(windows)]
+        {
+            use tauri::PhysicalPosition;
+            let target_hwnd = target as windows_sys::Win32::Foundation::HWND;
+            if let Some((l, t, _r, b)) = dialog_jump::dialog_rect(target_hwnd) {
+                let width = window.outer_size().map(|s| s.width as i32).unwrap_or(560);
+                let height = window.outer_size().map(|s| s.height as i32).unwrap_or(300);
+                // Derive the monitor from the dialog position so multi-monitor
+                // setups with negative coordinates are handled correctly.
+                let (mx, my, mw, mh) = monitor_work_area(l, t);
+                let x = (l as i32).clamp(mx, (mx + mw - width).max(mx));
+                let below = b as i32;
+                let y = if below + height <= my + mh {
+                    below
+                } else {
+                    (t as i32 - height).max(my)
+                };
+                let _ = window.set_position(PhysicalPosition::new(x, y));
+            }
+        }
+        window.show()?;
+        // Windows blocks SetForegroundWindow from a background process. Attach
+        // to the foreground thread's input queue so the panel can legitimately
+        // take focus, then detach immediately.
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::HWND;
+            use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+            };
+            unsafe {
+                let fg = GetForegroundWindow();
+                if !fg.is_null() {
+                    let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
+                    let cur_thread = GetCurrentThreadId();
+                    if fg_thread != 0 && fg_thread != cur_thread {
+                        let _ = GetAsyncKeyState(0x10);
+                        if AttachThreadInput(cur_thread, fg_thread, 1) != 0 {
+                            let panel_hwnd = window.hwnd()?.0 as HWND;
+                            let _ = SetForegroundWindow(panel_hwnd);
+                            let _ = AttachThreadInput(cur_thread, fg_thread, 0);
+                        }
+                    }
+                }
+            }
+        }
+        let _ = window.set_focus();
+        DIALOG_PANEL_ACTIVE.store(true, Ordering::Release);
+        let _ = window.emit(
+            "dialog-panel-open",
+            serde_json::json!({ "jumpMode": jump_mode, "info": dialog_jump::info() }),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -498,6 +629,8 @@ enum GlobalShortcut {
     OpenSelected,
     MoveSelectionUp,
     MoveSelectionDown,
+    DialogJump,
+    DialogPanel,
 }
 
 #[cfg(windows)]
@@ -514,6 +647,8 @@ impl GlobalShortcut {
             Self::OpenSelected => "open-selected".into(),
             Self::MoveSelectionUp => "move-selection-up".into(),
             Self::MoveSelectionDown => "move-selection-down".into(),
+            Self::DialogJump => "dialog-jump".into(),
+            Self::DialogPanel => "dialog-panel".into(),
         }
     }
 }
@@ -536,6 +671,12 @@ fn matched_shortcut(key_code: u32) -> Option<GlobalShortcut> {
     }
     if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.main_window) {
         return Some(GlobalShortcut::MainWindow);
+    }
+    if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.dialog_panel) {
+        return Some(GlobalShortcut::DialogPanel);
+    }
+    if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.dialog_jump) {
+        return Some(GlobalShortcut::DialogJump);
     }
     if QUICK_SEARCH_ACTIVE.load(Ordering::Acquire) {
         let shortcuts = [
@@ -586,6 +727,8 @@ struct ShortcutBindings {
     open_selected: String,
     move_selection_up: String,
     move_selection_down: String,
+    dialog_jump: String,
+    dialog_panel: String,
 }
 
 #[cfg(windows)]
@@ -604,6 +747,8 @@ impl Default for ShortcutBindings {
             open_selected: "Enter".into(),
             move_selection_up: "ArrowUp".into(),
             move_selection_down: "ArrowDown".into(),
+            dialog_jump: "Ctrl+G".into(),
+            dialog_panel: "Ctrl+Shift+G".into(),
         }
     }
 }
@@ -672,6 +817,34 @@ fn shortcut_matches(
 #[cfg(all(test, windows))]
 mod shortcut_tests {
     use super::shortcut_matches;
+
+    #[test]
+    fn ctrl_shift_s_does_not_match_ctrl_shift_g() {
+        assert!(!shortcut_matches(
+            0x53,
+            true,
+            false,
+            true,
+            false,
+            "Ctrl+Shift+G"
+        ));
+        assert!(shortcut_matches(
+            0x47,
+            true,
+            false,
+            true,
+            false,
+            "Ctrl+Shift+G"
+        ));
+        assert!(!shortcut_matches(
+            0x47,
+            true,
+            false,
+            false,
+            false,
+            "Ctrl+Shift+G"
+        ));
+    }
 
     #[test]
     fn matches_configured_modifiers_and_virtual_keys() {
@@ -1795,6 +1968,67 @@ fn choose_folder() -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 #[tauri::command]
+fn open_dialog_panel_preview(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        if let Some(window) = app.get_webview_window("dialog_panel") {
+            DIALOG_TARGET_HWND.store(0, Ordering::Release);
+            let _ = window.show();
+            let _ = window.set_focus();
+            DIALOG_PANEL_ACTIVE.store(true, Ordering::Release);
+            let _ = window.emit(
+                "dialog-panel-open",
+                serde_json::json!({ "jumpMode": false, "info": dialog_jump::info() }),
+            );
+        }
+    }
+}
+#[tauri::command]
+fn get_dialog_info() -> serde_json::Value {
+    serde_json::to_value(dialog_jump::info()).unwrap_or(serde_json::Value::Null)
+}
+#[tauri::command]
+fn jump_dialog_to_folder(path: String, elevated_allowed: bool) -> serde_json::Value {
+    let valid = {
+        let b = path.as_bytes();
+        (b.len() >= 3 && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+            || path.starts_with("\\\\")
+    };
+    if !valid {
+        return serde_json::json!({
+            "ok": false,
+            "message": "请输入有效的本地或网络路径（如 D:\\Workspace 或 \\\\server\\share）",
+            "strategy": "unknown",
+            "windowTitle": "",
+            "appliedPath": "",
+            "requiresConfirmation": false
+        });
+    }
+    let result = dialog_jump::jump(&path, elevated_allowed);
+    serde_json::to_value(result).unwrap_or(serde_json::Value::Null)
+}
+#[tauri::command]
+fn refocus_dialog_window() {
+    #[cfg(windows)]
+    {
+        let hwnd = DIALOG_TARGET_HWND.load(Ordering::Acquire);
+        if hwnd != 0 {
+            dialog_jump::refocus(hwnd as windows_sys::Win32::Foundation::HWND);
+        }
+    }
+}
+#[tauri::command]
+fn close_dialog_panel(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
+        if let Some(window) = app.get_webview_window("dialog_panel") {
+            let _ = window.hide();
+        }
+        refocus_dialog_window();
+    }
+}
+#[tauri::command]
 fn settings_get(
     state: tauri::State<'_, store::Store>,
 ) -> Result<std::collections::HashMap<String, String>, String> {
@@ -2045,6 +2279,11 @@ fn main() {
             choose_folder,
             settings_get,
             settings_set,
+            get_dialog_info,
+            jump_dialog_to_folder,
+            open_dialog_panel_preview,
+            refocus_dialog_window,
+            close_dialog_panel,
             set_shortcut_recording,
             set_quick_search_active,
             set_quick_search_source,

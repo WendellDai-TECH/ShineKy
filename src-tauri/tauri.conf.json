@@ -44,6 +44,22 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "dragDropEnabled": false
+      },
+      {
+        "label": "dialog_panel",
+        "title": "ShineKy 文件夹跳转",
+        "width": 560,
+        "height": 300,
+        "minWidth": 380,
+        "minHeight": 200,
+        "center": true,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

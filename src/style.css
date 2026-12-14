@@ -2793,3 +2793,148 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
     width: 100%;
   }
 }
+
+/* ===== Dialog panel (文件夹跳转面板) ===== */
+.dialog-panel-shell {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 16px 40px #07142933;
+}
+.dialog-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 6px;
+  font-size: 12.5px;
+}
+.dialog-panel-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+.dialog-panel-strategy {
+  font-size: 10.5px;
+  color: var(--muted);
+  background: var(--soft);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.dialog-panel-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 12px 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+.dialog-panel-search svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex: none;
+}
+.dialog-panel-search input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.dialog-panel-list {
+  flex: 1;
+  overflow: auto;
+  padding: 0 8px;
+}
+.dialog-panel-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  grid-template-areas: "icon name" "icon path";
+  column-gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.dialog-panel-item svg {
+  grid-area: icon;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+.dialog-panel-item span {
+  grid-area: name;
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog-panel-item small {
+  grid-area: path;
+  font-size: 10.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog-panel-item.active {
+  background: var(--tint);
+}
+.dialog-panel-empty {
+  margin: 10px 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.dialog-panel-message {
+  margin: 4px 12px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.dialog-panel-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.dialog-panel-foot kbd {
+  font-size: 10px;
+}
+.dj-number-input {
+  width: 72px;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+.dj-admin-title {
+  font-weight: 500;
+}
