@@ -3718,7 +3718,7 @@ onUnmounted(() => {
             shortcutLabel(shortcuts.quickSearch)
           }}</kbd></button
         ><span class="push" /><span class="theme-label"
-          >{{ skin }} ·
+          >{{ skinLabel(skin) }} ·
           {{
             initialTheme === "system"
               ? t.theme_system
