@@ -2072,6 +2072,24 @@ body[data-theme="dark"] .cover-liquid-glass {
   max-height: calc(100vh - 60px);
   overflow: auto;
 }
+.category-config-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  padding: 0;
+}
+.category-config-btn svg {
+  width: 13px;
+  height: 13px;
+}
+.category-manage-row .category-config-btn {
+  margin-left: auto;
+  flex: none;
+}
+.category-manage-row .category-config-btn + .row-actions {
+  margin-left: 2px;
+  flex: none;
+}
 .category-config-tabs {
   margin-bottom: 10px;
 }

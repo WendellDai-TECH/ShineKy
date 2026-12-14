@@ -57,7 +57,7 @@ export const KO: MessageTable = {
   layout_grid: "격자",
   layout_list: "목록",
   layout_cover: "커버",
-  item_settings: "항목 설정",
+  item_settings: "카테고리 설정",
   add_item: "항목 추가",
   empty_title: "첫 실행 항목을 추가해 보세요",
   empty_body: "파일, 폴더 또는 URL을 등록할 수 있습니다. 실행 정보만 저장하며 원본 파일은 이동하지 않습니다.",

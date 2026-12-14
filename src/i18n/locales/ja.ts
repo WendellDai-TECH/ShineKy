@@ -57,7 +57,7 @@ export const JA: MessageTable = {
   layout_grid: "グリッド",
   layout_list: "リスト",
   layout_cover: "カバー",
-  item_settings: "項目設定",
+  item_settings: "カテゴリ設定",
   add_item: "項目を追加",
   empty_title: "最初の起動項目を追加しましょう",
   empty_body: "ファイル、フォルダー、URL を登録できます。起動情報のみ保存し、元のファイルは移動しません。",

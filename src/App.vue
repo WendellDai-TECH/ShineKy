@@ -4752,10 +4752,7 @@ onUnmounted(() => {
                 <PanelsTopLeft /></button
               ><button
                 :title="t.item_settings"
-                @click="
-                  screen = 'settings';
-                  settingsTab = 3;
-                "
+                @click="openCategoryConfig(categories[selected])"
               >
                 <Settings /></button
               ><button
@@ -5344,10 +5341,13 @@ onUnmounted(() => {
                   >
                   <div class="row-actions">
                     <button
-                      class="text-button"
+                      class="icon-button category-config-btn"
+                      :title="t.category_config"
+                      :aria-label="t.category_config + ' · ' + translateCategory(cat)"
+                      @pointerdown.stop
                       @click.stop="openCategoryConfig(cat)"
                     >
-                      <Settings />{{ t.category_config }}
+                      <Settings />
                     </button>
                     <button
                       class="text-button"

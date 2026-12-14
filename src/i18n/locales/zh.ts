@@ -55,7 +55,7 @@ export const ZH = {
   layout_grid: "平铺",
   layout_list: "列表",
   layout_cover: "封面",
-  item_settings: "项目设置",
+  item_settings: "分类设置",
   add_item: "添加项目",
   empty_title: "从添加第一个启动项目开始",
   empty_body: "文件、文件夹或网址；这里只保存启动入口，不会移动原文件。",

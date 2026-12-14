@@ -57,7 +57,7 @@ export const DE: MessageTable = {
   layout_grid: "Raster",
   layout_list: "Liste",
   layout_cover: "Cover",
-  item_settings: "Eintragseinstellungen",
+  item_settings: "Kategorie-Einstellungen",
   add_item: "Eintrag hinzufügen",
   empty_title: "Fügen Sie Ihren ersten Eintrag hinzu",
   empty_body: "Dateien, Ordner oder URLs. Es werden nur Starteinträge gespeichert; Originaldateien werden nie verschoben.",

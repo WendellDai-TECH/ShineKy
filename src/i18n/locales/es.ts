@@ -57,7 +57,7 @@ export const ES: MessageTable = {
   layout_grid: "Cuadrícula",
   layout_list: "Lista",
   layout_cover: "Portada",
-  item_settings: "Ajustes del elemento",
+  item_settings: "Ajustes de categoría",
   add_item: "Añadir elemento",
   empty_title: "Empiece añadiendo su primer elemento",
   empty_body: "Archivos, carpetas o URL. Solo se guardan entradas de inicio; los archivos originales nunca se mueven.",

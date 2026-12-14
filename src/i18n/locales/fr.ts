@@ -57,7 +57,7 @@ export const FR: MessageTable = {
   layout_grid: "Grille",
   layout_list: "Liste",
   layout_cover: "Couverture",
-  item_settings: "Paramètres de l’élément",
+  item_settings: "Paramètres de catégorie",
   add_item: "Ajouter un élément",
   empty_title: "Commencez par ajouter votre premier élément",
   empty_body: "Fichiers, dossiers ou URL. Seules les entrées de lancement sont enregistrées ; les fichiers d’origine ne sont jamais déplacés.",

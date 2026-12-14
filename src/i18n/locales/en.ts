@@ -57,7 +57,7 @@ export const EN: MessageTable = {
   layout_grid: "Grid",
   layout_list: "List",
   layout_cover: "Cover",
-  item_settings: "Item settings",
+  item_settings: "Category settings",
   add_item: "Add item",
   empty_title: "Start by adding your first item",
   empty_body: "Files, folders or URLs. Only launch entries are stored; original files are never moved.",
