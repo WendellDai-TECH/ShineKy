@@ -1,5 +1,23 @@
-use std::collections::HashMap;
+use base64::Engine;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IconCandidate {
+    pub id: String,
+    pub label: String,
+    pub group: String,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WebsiteMeta {
+    pub title: Option<String>,
+    pub favicons: Vec<IconCandidate>,
+    pub error: Option<String>,
+}
 
 static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
 
@@ -21,6 +39,1093 @@ pub fn resolve_item_icon(kind: &str, target: &str) -> Option<String> {
     resolved
 }
 
+pub fn list_icon_candidates(kind: &str, target: &str) -> Vec<IconCandidate> {
+    #[cfg(windows)]
+    {
+        list_icon_candidates_windows(kind, target)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (kind, target);
+        Vec::new()
+    }
+}
+
+pub fn load_custom_icon_file(path: &Path) -> Result<Vec<IconCandidate>, String> {
+    if !path.is_file() {
+        return Err("所选图标文件不存在".into());
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|v| v.to_str())
+        .unwrap_or("自定义图标")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|v| v.to_str())
+        .map(|v| v.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    if matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"
+    ) {
+        let bytes = std::fs::read(path).map_err(|e| format!("读取图片失败：{e}"))?;
+        if bytes.is_empty() {
+            return Err("所选图片文件内容为空".into());
+        }
+        if bytes.len() > 380_000 {
+            return Err("所选图片超过 380KB，请改用更小的图标文件".into());
+        }
+        let mime = match ext.as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            "svg" => "image/svg+xml",
+            _ => "image/png",
+        };
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Ok(vec![IconCandidate {
+            id: format!("custom:{file_name}"),
+            label: file_name,
+            group: "自定义图标".into(),
+            data_url: format!("data:{mime};base64,{encoded}"),
+        }]);
+    }
+
+    if matches!(ext.as_str(), "ico" | "exe" | "dll" | "cpl" | "scr") {
+        #[cfg(windows)]
+        {
+            let mut seen = HashSet::new();
+            let mut list =
+                extract_all_icons_from_file(path, "自定义图标", &file_name, 32, &mut seen);
+            if list.is_empty() {
+                if let Some(single) = extract_icon_png_data_url(path) {
+                    list.push(IconCandidate {
+                        id: format!("custom:{file_name}:0"),
+                        label: file_name.clone(),
+                        group: "自定义图标".into(),
+                        data_url: single,
+                    });
+                }
+            }
+            if list.is_empty() && ext == "ico" {
+                let bytes = std::fs::read(path).map_err(|e| format!("读取图标失败：{e}"))?;
+                if !bytes.is_empty() && bytes.len() <= 380_000 {
+                    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    list.push(IconCandidate {
+                        id: format!("custom:{file_name}:raw"),
+                        label: file_name,
+                        group: "自定义图标".into(),
+                        data_url: format!("data:image/x-icon;base64,{encoded}"),
+                    });
+                }
+            }
+            if list.is_empty() {
+                return Err("未能从该文件中提取到可用图标".into());
+            }
+            return Ok(list);
+        }
+        #[cfg(not(windows))]
+        {
+            return Err("当前平台暂不支持从可执行文件提取图标".into());
+        }
+    }
+
+    Err("不支持的图标格式，请选择 PNG/JPG/WEBP/SVG/ICO/EXE/DLL 文件".into())
+}
+
+pub fn fetch_website_meta(raw_url: &str) -> WebsiteMeta {
+    let trimmed = raw_url.trim();
+    let parsed = match url::Url::parse(trimmed) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() => u,
+        _ => {
+            return WebsiteMeta {
+                title: None,
+                favicons: Vec::new(),
+                error: Some("请输入有效的 http:// 或 https:// 网址".into()),
+            }
+        }
+    };
+
+    #[cfg(not(windows))]
+    {
+        let _ = parsed;
+        return WebsiteMeta {
+            title: None,
+            favicons: Vec::new(),
+            error: Some("抓取网页标题与图标仅支持 Windows 桌面端".into()),
+        };
+    }
+
+    #[cfg(windows)]
+    {
+        let mut title: Option<String> = None;
+        let mut icon_urls: Vec<String> = Vec::new();
+        let mut html_error: Option<String> = None;
+
+        match winhttp_get(parsed.as_str(), 6000, 262_144) {
+            Ok((bytes, content_type)) => {
+                let html = decode_html_bytes(&bytes, &content_type);
+                title = extract_html_title(&html);
+                for href in extract_favicon_hrefs(&html) {
+                    if let Ok(resolved) = parsed.join(&href) {
+                        if matches!(resolved.scheme(), "http" | "https") {
+                            let s = resolved.to_string();
+                            if !icon_urls.contains(&s) {
+                                icon_urls.push(s);
+                            }
+                        }
+                    }
+                }
+            }
+            Err(err) => {
+                html_error = Some(err);
+            }
+        }
+
+        if let Ok(default_ico) = parsed.join("/favicon.ico") {
+            let s = default_ico.to_string();
+            if !icon_urls.contains(&s) {
+                icon_urls.push(s);
+            }
+        }
+
+        let mut favicons = Vec::new();
+        let mut seen = HashSet::new();
+        for (idx, icon_url) in icon_urls.into_iter().take(5).enumerate() {
+            if favicons.len() >= 3 {
+                break;
+            }
+            if let Ok((bytes, ct)) = winhttp_get(&icon_url, 4000, 262_144) {
+                if let Some(mime) = detect_image_mime(&bytes, &ct, &icon_url) {
+                    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                    let data_url = format!("data:{mime};base64,{encoded}");
+                    if seen.insert(data_url.clone()) {
+                        favicons.push(IconCandidate {
+                            id: format!("favicon:{idx}"),
+                            label: if favicons.is_empty() {
+                                "网站 Favicon".into()
+                            } else {
+                                format!("网站图标 #{}", favicons.len() + 1)
+                            },
+                            group: "网站图标".into(),
+                            data_url,
+                        });
+                    }
+                }
+            }
+        }
+
+        let error = if title.is_none() && favicons.is_empty() {
+            Some(html_error.unwrap_or_else(|| {
+                "未能获取到网页标题或网站图标，可改用文字生成图标或默认图标".into()
+            }))
+        } else {
+            None
+        };
+
+        WebsiteMeta {
+            title,
+            favicons,
+            error,
+        }
+    }
+}
+
+fn extract_html_title(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let open_pos = lower.find("<title")?;
+    let after_open = &html[open_pos..];
+    let gt_offset = after_open.find('>')?;
+    let content_start = open_pos + gt_offset + 1;
+    let close_rel = lower[content_start..].find("</title>")?;
+    let raw_title = &html[content_start..content_start + close_rel];
+    let decoded = decode_html_entities(raw_title);
+    let compact: String = decoded.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = compact.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.chars().take(120).collect())
+    }
+}
+
+fn extract_favicon_hrefs(html: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0usize;
+    while let Some(pos) = lower[cursor..].find("<link") {
+        let start = cursor + pos;
+        let Some(end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let tag = &html[start..start + end_rel + 1];
+        let rel = extract_html_attr(tag, "rel")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let is_icon = rel.split_whitespace().any(|token| {
+            matches!(
+                token,
+                "icon" | "apple-touch-icon" | "apple-touch-icon-precomposed"
+            )
+        }) || rel.contains("shortcut icon");
+        if is_icon {
+            if let Some(href) = extract_html_attr(tag, "href") {
+                let clean = decode_html_entities(href.trim());
+                if !clean.is_empty() && !clean.starts_with("data:") && !result.contains(&clean) {
+                    result.push(clean);
+                }
+            }
+        }
+        cursor = start + end_rel + 1;
+    }
+    result
+}
+
+fn extract_html_attr(tag: &str, attr_name: &str) -> Option<String> {
+    let bytes = tag.as_bytes();
+    let target = attr_name.as_bytes();
+    let mut i = 0usize;
+    while i + target.len() < bytes.len() {
+        let prev_ok = i == 0 || bytes[i - 1].is_ascii_whitespace();
+        if prev_ok && bytes[i..i + target.len()].eq_ignore_ascii_case(target) {
+            let mut j = i + target.len();
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < bytes.len() && bytes[j] == b'=' {
+                j += 1;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j >= bytes.len() {
+                    return None;
+                }
+                if bytes[j] == b'"' || bytes[j] == b'\'' {
+                    let quote = bytes[j];
+                    let start = j + 1;
+                    let end = tag[start..].find(quote as char)? + start;
+                    return Some(tag[start..end].to_string());
+                } else {
+                    let start = j;
+                    let mut end = start;
+                    while end < bytes.len()
+                        && !bytes[end].is_ascii_whitespace()
+                        && bytes[end] != b'>'
+                    {
+                        end += 1;
+                    }
+                    return Some(tag[start..end].to_string());
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn decode_html_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '&' {
+            if let Some(rel_semi) = chars[i + 1..].iter().take(10).position(|&c| c == ';') {
+                let entity: String = chars[i + 1..i + 1 + rel_semi].iter().collect();
+                let decoded = match entity.as_str() {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" | "#39" => Some('\''),
+                    "nbsp" => Some(' '),
+                    s if s.starts_with("#x") || s.starts_with("#X") => {
+                        u32::from_str_radix(&s[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
+                    }
+                    s if s.starts_with('#') => s[1..].parse::<u32>().ok().and_then(char::from_u32),
+                    _ => None,
+                };
+                if let Some(ch) = decoded {
+                    out.push(ch);
+                    i += rel_semi + 2;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn detect_image_mime(bytes: &[u8], content_type: &str, url_str: &str) -> Option<&'static str> {
+    if bytes.len() < 4 || bytes.len() > 380_000 {
+        return None;
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some("image/jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if bytes.starts_with(&[0x00, 0x00, 0x01, 0x00]) {
+        return Some("image/x-icon");
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).to_ascii_lowercase();
+    if head.contains("<svg") {
+        return Some("image/svg+xml");
+    }
+    let ct = content_type.to_ascii_lowercase();
+    if ct.contains("image/svg") {
+        return Some("image/svg+xml");
+    }
+    if ct.contains("image/png") {
+        return Some("image/png");
+    }
+    if ct.contains("image/x-icon") || ct.contains("image/vnd.microsoft.icon") {
+        return Some("image/x-icon");
+    }
+    if ct.contains("image/jpeg") {
+        return Some("image/jpeg");
+    }
+    if ct.contains("image/webp") {
+        return Some("image/webp");
+    }
+    if url_str.to_ascii_lowercase().ends_with(".ico")
+        && !head.contains("<html")
+        && !head.contains("<!doctype")
+    {
+        return Some("image/x-icon");
+    }
+    None
+}
+
+pub fn parse_lnk_paths(path: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+    let Ok(data) = std::fs::read(path) else {
+        return (None, None);
+    };
+    if data.len() < 0x4C {
+        return (None, None);
+    }
+    let header_size = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+    if header_size != 0x4C {
+        return (None, None);
+    }
+    let flags = u32::from_le_bytes([data[0x14], data[0x15], data[0x16], data[0x17]]);
+    let has_id_list = (flags & 0x01) != 0;
+    let has_link_info = (flags & 0x02) != 0;
+    let has_name = (flags & 0x04) != 0;
+    let has_rel_path = (flags & 0x08) != 0;
+    let has_working_dir = (flags & 0x10) != 0;
+    let has_arguments = (flags & 0x20) != 0;
+    let has_icon_location = (flags & 0x40) != 0;
+    let is_unicode = (flags & 0x80) != 0;
+
+    let mut pos = 0x4Cusize;
+    if has_id_list {
+        if pos + 2 > data.len() {
+            return (None, None);
+        }
+        let id_len = u16::from_le_bytes([data[pos], data[pos + 1]]) as usize;
+        pos = pos.saturating_add(2 + id_len);
+    }
+
+    let mut target_path: Option<PathBuf> = None;
+    if has_link_info && pos + 0x1C <= data.len() {
+        let info_start = pos;
+        let info_size = u32::from_le_bytes([
+            data[info_start],
+            data[info_start + 1],
+            data[info_start + 2],
+            data[info_start + 3],
+        ]) as usize;
+        let info_hdr_size = u32::from_le_bytes([
+            data[info_start + 4],
+            data[info_start + 5],
+            data[info_start + 6],
+            data[info_start + 7],
+        ]) as usize;
+        let info_flags = u32::from_le_bytes([
+            data[info_start + 8],
+            data[info_start + 9],
+            data[info_start + 10],
+            data[info_start + 11],
+        ]);
+        if (info_flags & 0x01) != 0 && info_start + info_size <= data.len() {
+            let info_slice = &data[info_start..info_start + info_size];
+            let unicode_path = if info_hdr_size >= 0x24 && info_slice.len() >= 0x24 {
+                let off = u32::from_le_bytes([
+                    info_slice[0x1C],
+                    info_slice[0x1D],
+                    info_slice[0x1E],
+                    info_slice[0x1F],
+                ]) as usize;
+                read_utf16_cstr(info_slice, off)
+            } else {
+                None
+            };
+            let ansi_path = if info_slice.len() >= 0x14 {
+                let off = u32::from_le_bytes([
+                    info_slice[0x10],
+                    info_slice[0x11],
+                    info_slice[0x12],
+                    info_slice[0x13],
+                ]) as usize;
+                read_ansi_cstr(info_slice, off)
+            } else {
+                None
+            };
+            if let Some(p) = unicode_path.or(ansi_path) {
+                let pb = PathBuf::from(p);
+                if pb.is_file() {
+                    target_path = Some(pb);
+                }
+            }
+        }
+        pos = info_start.saturating_add(info_size);
+    }
+
+    let read_counted = |cursor: &mut usize| -> Option<String> {
+        if *cursor + 2 > data.len() {
+            return None;
+        }
+        let count = u16::from_le_bytes([data[*cursor], data[*cursor + 1]]) as usize;
+        *cursor += 2;
+        if is_unicode {
+            let byte_len = count.checked_mul(2)?;
+            if *cursor + byte_len > data.len() {
+                return None;
+            }
+            let mut units = Vec::with_capacity(count);
+            for chunk in data[*cursor..*cursor + byte_len].chunks_exact(2) {
+                units.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+            }
+            *cursor += byte_len;
+            Some(String::from_utf16_lossy(&units))
+        } else {
+            if *cursor + count > data.len() {
+                return None;
+            }
+            let s = String::from_utf8_lossy(&data[*cursor..*cursor + count]).into_owned();
+            *cursor += count;
+            Some(s)
+        }
+    };
+
+    if has_name {
+        let _ = read_counted(&mut pos);
+    }
+    if has_rel_path {
+        let _ = read_counted(&mut pos);
+    }
+    if has_working_dir {
+        let _ = read_counted(&mut pos);
+    }
+    if has_arguments {
+        let _ = read_counted(&mut pos);
+    }
+    let icon_location = if has_icon_location {
+        read_counted(&mut pos).and_then(|raw| {
+            let expanded = expand_system_env(&raw);
+            let pb = PathBuf::from(expanded.trim());
+            pb.is_file().then_some(pb)
+        })
+    } else {
+        None
+    };
+
+    (target_path, icon_location)
+}
+
+fn read_utf16_cstr(slice: &[u8], offset: usize) -> Option<String> {
+    if offset >= slice.len() {
+        return None;
+    }
+    let mut units = Vec::new();
+    let mut pos = offset;
+    while pos + 1 < slice.len() {
+        let u = u16::from_le_bytes([slice[pos], slice[pos + 1]]);
+        if u == 0 {
+            break;
+        }
+        units.push(u);
+        pos += 2;
+    }
+    (!units.is_empty()).then(|| String::from_utf16_lossy(&units))
+}
+
+fn read_ansi_cstr(slice: &[u8], offset: usize) -> Option<String> {
+    if offset >= slice.len() {
+        return None;
+    }
+    let end = slice[offset..]
+        .iter()
+        .position(|&b| b == 0)
+        .map(|rel| offset + rel)
+        .unwrap_or(slice.len());
+    if end <= offset {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&slice[offset..end]).into_owned())
+}
+
+fn expand_system_env(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '%' {
+            if let Some(rel) = chars[i + 1..].iter().position(|&c| c == '%') {
+                let name: String = chars[i + 1..i + 1 + rel].iter().collect();
+                if !name.is_empty() {
+                    if let Ok(val) = std::env::var(&name) {
+                        out.push_str(&val);
+                        i += rel + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+#[cfg(windows)]
+fn decode_html_bytes(bytes: &[u8], content_type: &str) -> String {
+    let ct_lower = content_type.to_ascii_lowercase();
+    let raw_hint = String::from_utf8_lossy(&bytes[..bytes.len().min(2048)]).to_ascii_lowercase();
+    let wants_gbk = ct_lower.contains("gbk")
+        || ct_lower.contains("gb2312")
+        || ct_lower.contains("gb18030")
+        || raw_hint.contains("charset=gbk")
+        || raw_hint.contains("charset=gb2312")
+        || raw_hint.contains("charset=\"gbk")
+        || raw_hint.contains("charset=\"gb2312")
+        || raw_hint.contains("charset=gb18030");
+
+    if !wants_gbk {
+        if let Ok(utf8) = std::str::from_utf8(bytes) {
+            return utf8.to_string();
+        }
+    }
+
+    use windows_sys::Win32::Globalization::MultiByteToWideChar;
+    const CP_GB18030: u32 = 54936;
+    if !bytes.is_empty() {
+        unsafe {
+            let len = MultiByteToWideChar(
+                CP_GB18030,
+                0,
+                bytes.as_ptr(),
+                bytes.len() as i32,
+                std::ptr::null_mut(),
+                0,
+            );
+            if len > 0 {
+                let mut wide = vec![0u16; len as usize];
+                let written = MultiByteToWideChar(
+                    CP_GB18030,
+                    0,
+                    bytes.as_ptr(),
+                    bytes.len() as i32,
+                    wide.as_mut_ptr(),
+                    len,
+                );
+                if written > 0 {
+                    return String::from_utf16_lossy(&wide[..written as usize]);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[cfg(windows)]
+fn winhttp_get(
+    raw_url: &str,
+    timeout_ms: i32,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, String), String> {
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Networking::WinHttp::{
+        WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+        WinHttpQueryDataAvailable, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+        WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
+        WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS, WINHTTP_QUERY_CONTENT_TYPE,
+        WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    };
+
+    fn wide_z(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let parsed = url::Url::parse(raw_url).map_err(|_| "网址格式无效".to_string())?;
+    let host = parsed.host_str().ok_or("网址缺少主机名")?;
+    let is_https = parsed.scheme() == "https";
+    let port = parsed
+        .port_or_known_default()
+        .unwrap_or(if is_https { 443 } else { 80 });
+    let mut path_and_query = parsed.path().to_string();
+    if path_and_query.is_empty() {
+        path_and_query.push('/');
+    }
+    if let Some(q) = parsed.query() {
+        path_and_query.push('?');
+        path_and_query.push_str(q);
+    }
+
+    let ua = wide_z("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+    let host_w = wide_z(host);
+    let verb_w = wide_z("GET");
+    let path_w = wide_z(&path_and_query);
+
+    unsafe {
+        let session = WinHttpOpen(
+            ua.as_ptr(),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            null(),
+            null(),
+            0,
+        );
+        if session.is_null() {
+            return Err("无法初始化系统网络组件".into());
+        }
+        let _ = WinHttpSetTimeouts(session, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
+        let redirect_policy: u32 = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+        let _ = WinHttpSetOption(
+            session,
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            &redirect_policy as *const u32 as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+
+        let connect = WinHttpConnect(session, host_w.as_ptr(), port, 0);
+        if connect.is_null() {
+            WinHttpCloseHandle(session);
+            return Err("无法连接目标站点".into());
+        }
+
+        let flags = if is_https { WINHTTP_FLAG_SECURE } else { 0 };
+        let request = WinHttpOpenRequest(
+            connect,
+            verb_w.as_ptr(),
+            path_w.as_ptr(),
+            null(),
+            null(),
+            null(),
+            flags,
+        );
+        if request.is_null() {
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            return Err("无法创建网络请求".into());
+        }
+
+        let sent = WinHttpSendRequest(request, null(), 0, null_mut(), 0, 0, 0);
+        if sent == 0 || WinHttpReceiveResponse(request, null_mut()) == 0 {
+            WinHttpCloseHandle(request);
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            return Err("请求超时或站点拒绝连接".into());
+        }
+
+        let mut status_code: u32 = 0;
+        let mut status_size: u32 = std::mem::size_of::<u32>() as u32;
+        let _ = WinHttpQueryHeaders(
+            request,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            null(),
+            &mut status_code as *mut u32 as *mut c_void,
+            &mut status_size,
+            null_mut(),
+        );
+        if status_code >= 400 {
+            WinHttpCloseHandle(request);
+            WinHttpCloseHandle(connect);
+            WinHttpCloseHandle(session);
+            return Err(format!("站点返回 HTTP {status_code}"));
+        }
+
+        let mut ct_buf = [0u16; 256];
+        let mut ct_len = (ct_buf.len() * 2) as u32;
+        let content_type = if WinHttpQueryHeaders(
+            request,
+            WINHTTP_QUERY_CONTENT_TYPE,
+            null(),
+            ct_buf.as_mut_ptr() as *mut c_void,
+            &mut ct_len,
+            null_mut(),
+        ) != 0
+        {
+            let units = (ct_len as usize) / 2;
+            let end = ct_buf[..units.min(ct_buf.len())]
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(units.min(ct_buf.len()));
+            String::from_utf16_lossy(&ct_buf[..end])
+        } else {
+            String::new()
+        };
+
+        let mut body = Vec::new();
+        loop {
+            let mut avail: u32 = 0;
+            if WinHttpQueryDataAvailable(request, &mut avail) == 0 || avail == 0 {
+                break;
+            }
+            let remaining = max_bytes.saturating_sub(body.len());
+            if remaining == 0 {
+                break;
+            }
+            let to_read = (avail as usize).min(remaining).min(16_384);
+            let mut chunk = vec![0u8; to_read];
+            let mut read: u32 = 0;
+            if WinHttpReadData(
+                request,
+                chunk.as_mut_ptr() as *mut c_void,
+                to_read as u32,
+                &mut read,
+            ) == 0
+                || read == 0
+            {
+                break;
+            }
+            body.extend_from_slice(&chunk[..read as usize]);
+        }
+
+        WinHttpCloseHandle(request);
+        WinHttpCloseHandle(connect);
+        WinHttpCloseHandle(session);
+        Ok((body, content_type))
+    }
+}
+
+#[cfg(windows)]
+fn list_icon_candidates_windows(kind: &str, target: &str) -> Vec<IconCandidate> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let path = Path::new(target.trim());
+
+    if kind == "文件" {
+        if !path.exists() {
+            return out;
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or("文件")
+            .to_string();
+        let ext = path
+            .extension()
+            .and_then(|v| v.to_str())
+            .map(|v| v.to_ascii_lowercase())
+            .unwrap_or_default();
+
+        if matches!(ext.as_str(), "exe" | "dll" | "ico" | "cpl" | "scr") {
+            if let Some(main_icon) = extract_icon_png_data_url(path) {
+                if seen.insert(main_icon.clone()) {
+                    out.push(IconCandidate {
+                        id: "file:default".into(),
+                        label: format!("{file_name}（默认）"),
+                        group: "当前文件".into(),
+                        data_url: main_icon,
+                    });
+                }
+            }
+            out.extend(extract_all_icons_from_file(
+                path,
+                "当前文件",
+                &file_name,
+                24,
+                &mut seen,
+            ));
+            return out;
+        }
+
+        if ext == "lnk" {
+            if let Some(lnk_icon) = extract_icon_png_data_url(path) {
+                if seen.insert(lnk_icon.clone()) {
+                    out.push(IconCandidate {
+                        id: "lnk:default".into(),
+                        label: "快捷方式当前图标".into(),
+                        group: "快捷方式".into(),
+                        data_url: lnk_icon,
+                    });
+                }
+            }
+            let (target_exe, icon_src) = parse_lnk_paths(path);
+            if let Some(ref icon_file) = icon_src {
+                let label = icon_file
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .unwrap_or("图标源");
+                out.extend(extract_all_icons_from_file(
+                    icon_file,
+                    "快捷方式图标源",
+                    label,
+                    16,
+                    &mut seen,
+                ));
+            }
+            if let Some(ref exe_file) = target_exe {
+                if icon_src.as_deref() != Some(exe_file.as_path()) {
+                    let label = exe_file
+                        .file_name()
+                        .and_then(|v| v.to_str())
+                        .unwrap_or("目标程序");
+                    out.extend(extract_all_icons_from_file(
+                        exe_file,
+                        "目标可执行文件",
+                        label,
+                        16,
+                        &mut seen,
+                    ));
+                }
+            }
+            return out;
+        }
+
+        if let Some(own) = extract_icon_png_data_url(path) {
+            if seen.insert(own.clone()) {
+                out.push(IconCandidate {
+                    id: "file:shell".into(),
+                    label: "文件自身图标".into(),
+                    group: "当前文件".into(),
+                    data_url: own,
+                });
+            }
+        }
+        let opener_exe = if matches!(ext.as_str(), "bat" | "cmd") {
+            system32_tool("cmd.exe")
+        } else if ext == "ps1" {
+            system32_tool(r"WindowsPowerShell\v1.0\powershell.exe")
+        } else if !ext.is_empty() {
+            associated_executable(&format!(".{ext}"))
+        } else {
+            None
+        };
+        if let Some(exe) = opener_exe {
+            let label = exe
+                .file_name()
+                .and_then(|v| v.to_str())
+                .unwrap_or("默认应用");
+            out.extend(extract_all_icons_from_file(
+                &exe,
+                "默认打开应用",
+                label,
+                16,
+                &mut seen,
+            ));
+        }
+        return out;
+    }
+
+    if kind == "文件夹" {
+        if path.is_dir() {
+            let exe_files = collect_folder_executables(path, 12);
+            let per_file_limit = if exe_files.len() <= 2 { 6 } else { 2 };
+            for exe in exe_files {
+                if out.len() >= 20 {
+                    break;
+                }
+                let label = exe.file_name().and_then(|v| v.to_str()).unwrap_or("程序");
+                out.extend(extract_all_icons_from_file(
+                    &exe,
+                    "文件夹内程序",
+                    label,
+                    per_file_limit,
+                    &mut seen,
+                ));
+            }
+        }
+        out.extend(extract_system_folder_icons(&mut seen));
+    }
+
+    out
+}
+
+#[cfg(windows)]
+fn collect_folder_executables(dir: &Path, limit: usize) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut subdirs = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file() {
+                let ext = p
+                    .extension()
+                    .and_then(|v| v.to_str())
+                    .map(|v| v.to_ascii_lowercase())
+                    .unwrap_or_default();
+                if matches!(ext.as_str(), "exe" | "ico") {
+                    found.push(p);
+                    if found.len() >= limit {
+                        return found;
+                    }
+                }
+            } else if p.is_dir() && subdirs.len() < 12 {
+                subdirs.push(p);
+            }
+        }
+    }
+    for sub in subdirs {
+        if found.len() >= limit {
+            break;
+        }
+        if let Ok(entries) = std::fs::read_dir(sub) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    let ext = p
+                        .extension()
+                        .and_then(|v| v.to_str())
+                        .map(|v| v.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    if matches!(ext.as_str(), "exe" | "ico") {
+                        found.push(p);
+                        if found.len() >= limit {
+                            return found;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+#[cfg(windows)]
+fn extract_system_folder_icons(seen: &mut HashSet<String>) -> Vec<IconCandidate> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ExtractIconExW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
+
+    let Some(shell32) = system32_tool("shell32.dll") else {
+        return Vec::new();
+    };
+    let wide: Vec<u16> = shell32
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let picks: &[(i32, &str)] = &[
+        (3, "经典文件夹"),
+        (4, "打开文件夹"),
+        (15, "此电脑"),
+        (18, "网络目录"),
+        (21, "工具设置"),
+        (35, "主页目录"),
+        (43, "星标收藏"),
+        (45, "归档目录"),
+        (110, "共享目录"),
+        (126, "文档"),
+        (127, "图片"),
+        (128, "音乐"),
+        (129, "视频"),
+        (137, "应用工具"),
+        (165, "开发组件"),
+        (166, "安全目录"),
+        (210, "搜索目录"),
+        (235, "收藏夹"),
+    ];
+    let mut out = Vec::new();
+    for &(index, label) in picks {
+        let mut large: HICON = std::ptr::null_mut();
+        let count =
+            unsafe { ExtractIconExW(wide.as_ptr(), index, &mut large, std::ptr::null_mut(), 1) };
+        if count > 0 && !large.is_null() {
+            if let Some(data_url) = hicon_to_png_data_url(large) {
+                if seen.insert(data_url.clone()) {
+                    out.push(IconCandidate {
+                        id: format!("sys:shell32:{index}"),
+                        label: label.to_string(),
+                        group: "系统自带图标".into(),
+                        data_url,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+fn extract_all_icons_from_file(
+    path: &Path,
+    group: &str,
+    label_prefix: &str,
+    limit: usize,
+    seen: &mut HashSet<String>,
+) -> Vec<IconCandidate> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ExtractIconExW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::HICON;
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let total = unsafe {
+        ExtractIconExW(
+            wide.as_ptr(),
+            -1,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if total == 0 || total == u32::MAX {
+        return Vec::new();
+    }
+    let want = (total as usize).min(limit);
+    let mut large_icons: Vec<HICON> = vec![std::ptr::null_mut(); want];
+    let extracted = unsafe {
+        ExtractIconExW(
+            wide.as_ptr(),
+            0,
+            large_icons.as_mut_ptr(),
+            std::ptr::null_mut(),
+            want as u32,
+        )
+    } as usize;
+    let mut out = Vec::new();
+    for (idx, hicon) in large_icons.into_iter().take(extracted).enumerate() {
+        if hicon.is_null() {
+            continue;
+        }
+        if let Some(data_url) = hicon_to_png_data_url(hicon) {
+            if seen.insert(data_url.clone()) {
+                let label = if extracted == 1 {
+                    label_prefix.to_string()
+                } else {
+                    format!("{label_prefix} #{}", idx + 1)
+                };
+                out.push(IconCandidate {
+                    id: format!("res:{}:{idx}", path.to_string_lossy()),
+                    label,
+                    group: group.to_string(),
+                    data_url,
+                });
+            }
+        }
+    }
+    out
+}
 #[cfg(not(windows))]
 fn resolve_file_icon_impl(_target: &str) -> Option<String> {
     None
@@ -197,14 +1302,8 @@ fn extract_hicon_without_overlay(
 
 #[cfg(windows)]
 fn extract_icon_png_data_url(path: &std::path::Path) -> Option<String> {
-    use base64::Engine;
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Graphics::Gdi::{
-        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-    };
     use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
     unsafe {
         let _ = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
@@ -216,6 +1315,18 @@ fn extract_icon_png_data_url(path: &std::path::Path) -> Option<String> {
         .chain(std::iter::once(0))
         .collect();
     let hicon = extract_hicon_without_overlay(&wide_path)?;
+    hicon_to_png_data_url(hicon)
+}
+
+#[cfg(windows)]
+fn hicon_to_png_data_url(
+    hicon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
+) -> Option<String> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
     let rgba_result = unsafe {
         let mut icon_info: ICONINFO = std::mem::zeroed();
@@ -391,5 +1502,44 @@ mod tests {
             .is_some_and(|v| v.starts_with("data:image/png;base64,")));
         assert!(resolve_item_icon("文件夹", tmp.path().to_str().unwrap()).is_none());
         assert!(resolve_item_icon("网址", "https://example.com").is_none());
+    }
+
+    #[test]
+    fn lists_multi_icons_for_file_and_system_icons_for_folder() {
+        let shell_icons = list_icon_candidates("文件", r"C:\Windows\System32\shell32.dll");
+        assert!(
+            shell_icons.len() >= 10,
+            "expected multiple embedded icons from shell32.dll, got {}",
+            shell_icons.len()
+        );
+        let folder_icons = list_icon_candidates("文件夹", r"C:\Windows\System32");
+        assert!(
+            folder_icons.iter().any(|c| c.group == "系统自带图标"),
+            "expected system folder icon candidates"
+        );
+        assert!(
+            folder_icons.iter().any(|c| c.group == "文件夹内程序"),
+            "expected executable icons discovered inside folder"
+        );
+    }
+
+    #[test]
+    fn extracts_html_title_entities_and_favicon_links() {
+        let html = r#"
+        <html><head>
+          <title>  GitHub &amp; ShineKy &#8212; 闪启  </title>
+          <link rel="shortcut icon" href="/assets/favicon.ico">
+          <link rel="apple-touch-icon" href="https://cdn.example.com/apple.png">
+        </head></html>
+        "#;
+        assert_eq!(
+            extract_html_title(html).as_deref(),
+            Some("GitHub & ShineKy — 闪启")
+        );
+        let hrefs = extract_favicon_hrefs(html);
+        assert_eq!(
+            hrefs,
+            vec!["/assets/favicon.ico", "https://cdn.example.com/apple.png"]
+        );
     }
 }

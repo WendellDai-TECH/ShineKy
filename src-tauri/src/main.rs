@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod everything;
 mod icon;
+mod shell_actions;
 mod store;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -645,7 +646,10 @@ fn list_items(state: tauri::State<'_, store::Store>) -> Result<Vec<store::Item>,
         } else {
             item.target.clone()
         };
-        item.icon = icon::resolve_item_icon(&item.kind, &resolved);
+        item.icon = item
+            .custom_icon
+            .clone()
+            .or_else(|| icon::resolve_item_icon(&item.kind, &resolved));
     }
     Ok(items)
 }
@@ -662,6 +666,7 @@ fn add_item(
     target: String,
     kind: String,
     category: String,
+    custom_icon: Option<String>,
     state: tauri::State<'_, store::Store>,
 ) -> Result<store::Item, String> {
     let n = name.trim();
@@ -689,8 +694,18 @@ fn add_item(
     if !valid_category_name(&category) {
         return Err("分类无效，请刷新闪启后重试".into());
     }
-    let mut item = state.add_with_resolved_target(n, t, &resolved, &kind, category.trim())?;
-    item.icon = icon::resolve_item_icon(&item.kind, &resolved);
+    let mut item = state.add_with_resolved_target_and_icon(
+        n,
+        t,
+        &resolved,
+        &kind,
+        category.trim(),
+        custom_icon.as_deref(),
+    )?;
+    item.icon = item
+        .custom_icon
+        .clone()
+        .or_else(|| icon::resolve_item_icon(&item.kind, &resolved));
     Ok(item)
 }
 #[tauri::command]
@@ -700,6 +715,7 @@ fn update_item(
     target: String,
     kind: String,
     category: String,
+    custom_icon: Option<String>,
     state: tauri::State<'_, store::Store>,
 ) -> Result<store::Item, String> {
     let n = name.trim();
@@ -727,10 +743,57 @@ fn update_item(
     if !valid_category_name(&category) {
         return Err("分类无效，请刷新闪启后重试".into());
     }
-    let mut item =
-        state.update_with_resolved_target(id, n, t, &resolved, &kind, category.trim())?;
-    item.icon = icon::resolve_item_icon(&item.kind, &resolved);
+    let mut item = state.update_with_resolved_target_and_icon(
+        id,
+        n,
+        t,
+        &resolved,
+        &kind,
+        category.trim(),
+        custom_icon.as_deref(),
+    )?;
+    item.icon = item
+        .custom_icon
+        .clone()
+        .or_else(|| icon::resolve_item_icon(&item.kind, &resolved));
     Ok(item)
+}
+#[tauri::command]
+async fn list_icon_candidates(
+    kind: String,
+    target: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<Vec<icon::IconCandidate>, String> {
+    let resolved = resolve_target_path(target.trim(), &state);
+    tauri::async_runtime::spawn_blocking(move || icon::list_icon_candidates(&kind, &resolved))
+        .await
+        .map_err(|e| format!("读取图标候选异常：{e}"))
+}
+#[tauri::command]
+async fn pick_custom_icon() -> Result<Vec<icon::IconCandidate>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("选择图标或图片文件")
+            .add_filter(
+                "图标与图片文件",
+                &[
+                    "png", "jpg", "jpeg", "webp", "svg", "gif", "ico", "exe", "dll",
+                ],
+            )
+            .pick_file()
+        else {
+            return Ok(Vec::new());
+        };
+        icon::load_custom_icon_file(&path)
+    })
+    .await
+    .map_err(|e| format!("打开图标选择器异常：{e}"))?
+}
+#[tauri::command]
+async fn fetch_website_meta(url: String) -> Result<icon::WebsiteMeta, String> {
+    tauri::async_runtime::spawn_blocking(move || icon::fetch_website_meta(&url))
+        .await
+        .map_err(|e| format!("获取网页信息异常：{e}"))
 }
 #[tauri::command]
 fn reveal_in_explorer(target: String) -> Result<(), String> {
@@ -933,6 +996,55 @@ fn open_local_path(path: String) -> Result<(), String> {
         return Err("目标文件或文件夹已不存在".into());
     }
     open::that(target).map_err(|e| format!("无法打开：{e}"))
+}
+
+#[tauri::command]
+fn run_as_admin(target: String, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+    let resolved = resolve_target_path(target.trim(), &state);
+    shell_actions::run_as_admin(&resolved)
+}
+
+#[tauri::command]
+fn open_with_dialog(target: String, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+    let resolved = resolve_target_path(target.trim(), &state);
+    shell_actions::open_with_dialog(&resolved)
+}
+
+#[tauri::command]
+async fn show_explorer_context_menu(
+    target: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<(), String> {
+    let resolved = resolve_target_path(target.trim(), &state);
+    tauri::async_runtime::spawn_blocking(move || {
+        shell_actions::show_explorer_context_menu(&resolved)
+    })
+    .await
+    .map_err(|e| format!("弹出资源管理器菜单异常：{e}"))?
+}
+
+#[tauri::command]
+async fn create_desktop_shortcut(
+    name: String,
+    target: String,
+    kind: String,
+    state: tauri::State<'_, store::Store>,
+) -> Result<String, String> {
+    let resolved = if kind == "网址" {
+        target.trim().to_string()
+    } else {
+        resolve_target_path(target.trim(), &state)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        shell_actions::create_desktop_shortcut(&name, &resolved, &kind)
+    })
+    .await
+    .map_err(|e| format!("创建桌面快捷方式异常：{e}"))?
+}
+
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 fn validate_terminal_command(raw: &str) -> Result<String, String> {
@@ -1634,6 +1746,9 @@ fn main() {
             list_items,
             add_item,
             update_item,
+            list_icon_candidates,
+            pick_custom_icon,
+            fetch_website_meta,
             add_dropped_paths,
             reveal_in_explorer,
             get_data_dir,
@@ -1648,6 +1763,11 @@ fn main() {
             open_web_url,
             search_everything,
             open_local_path,
+            run_as_admin,
+            open_with_dialog,
+            show_explorer_context_menu,
+            create_desktop_shortcut,
+            exit_app,
             run_terminal_command,
             test_proxy_connection,
             get_autostart,

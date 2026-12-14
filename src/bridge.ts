@@ -4,9 +4,11 @@ import type {
   DetectedBrowser,
   DropImportResult,
   EverythingSearchResponse,
+  IconCandidate,
   LauncherItem,
   LauncherKind,
   TerminalShell,
+  WebsiteMeta,
 } from "./types";
 const isTauri = () => "__TAURI_INTERNALS__" in window;
 const demoKey = "shineky.preview.v1";
@@ -26,9 +28,16 @@ export const api = {
     target: string,
     kind: LauncherKind,
     category = "常用收藏",
+    customIcon?: string | null,
   ): Promise<LauncherItem> {
     if (isTauri())
-      return invoke<LauncherItem>("add_item", { name, target, kind, category });
+      return invoke<LauncherItem>("add_item", {
+        name,
+        target,
+        kind,
+        category,
+        customIcon: customIcon ?? null,
+      });
     const items = loadDemo();
     const row = {
       id: Date.now(),
@@ -36,6 +45,8 @@ export const api = {
       target,
       category,
       kind,
+      icon: customIcon || undefined,
+      custom_icon: customIcon || undefined,
       created_at: Date.now(),
       last_launched: null,
     };
@@ -49,6 +60,7 @@ export const api = {
     target: string,
     kind: LauncherKind,
     category: string,
+    customIcon?: string | null,
   ): Promise<LauncherItem> {
     if (isTauri())
       return invoke<LauncherItem>("update_item", {
@@ -57,14 +69,49 @@ export const api = {
         target,
         kind,
         category,
+        customIcon: customIcon === undefined ? null : customIcon,
       });
     const items = loadDemo();
     const idx = items.findIndex((x) => x.id === id);
     if (idx < 0) throw new Error("项目已不存在");
-    const updated = { ...items[idx], name, target, kind, category };
+    const nextIcon =
+      customIcon === undefined
+        ? items[idx].custom_icon
+        : customIcon || undefined;
+    const updated = {
+      ...items[idx],
+      name,
+      target,
+      kind,
+      category,
+      icon: nextIcon,
+      custom_icon: nextIcon,
+    };
     items[idx] = updated;
     localStorage.setItem(demoKey, JSON.stringify(items));
     return updated;
+  },
+  async listIconCandidates(
+    kind: string,
+    target: string,
+  ): Promise<IconCandidate[]> {
+    if (!isTauri()) return [];
+    return invoke<IconCandidate[]>("list_icon_candidates", { kind, target });
+  },
+  async pickCustomIcon(): Promise<IconCandidate[]> {
+    if (!isTauri())
+      throw new Error("自选本地图标文件需要在 ShineKy 桌面客户端中使用");
+    return invoke<IconCandidate[]>("pick_custom_icon");
+  },
+  async fetchWebsiteMeta(url: string): Promise<WebsiteMeta> {
+    if (!isTauri()) {
+      return {
+        title: null,
+        favicons: [],
+        error: "网页预览暂不支持自动抓取网页标题与 Favicon",
+      };
+    }
+    return invoke<WebsiteMeta>("fetch_website_meta", { url });
   },
   async addDroppedPaths(
     paths: string[],
@@ -189,6 +236,29 @@ export const api = {
       shell,
       keepOpen,
     });
+  },
+  async runAsAdmin(target: string) {
+    if (!isTauri())
+      throw new Error("管理员身份运行需要在 ShineKy 桌面客户端中使用");
+    return invoke<void>("run_as_admin", { target });
+  },
+  async openWithDialog(target: string) {
+    if (!isTauri())
+      throw new Error("「打开方式」对话框需要在 ShineKy 桌面客户端中使用");
+    return invoke<void>("open_with_dialog", { target });
+  },
+  async showExplorerContextMenu(target: string) {
+    if (!isTauri())
+      throw new Error("资源管理器菜单需要在 ShineKy 桌面客户端中使用");
+    return invoke<void>("show_explorer_context_menu", { target });
+  },
+  async createDesktopShortcut(name: string, target: string, kind: string) {
+    if (!isTauri())
+      throw new Error("创建桌面快捷方式需要在 ShineKy 桌面客户端中使用");
+    return invoke<string>("create_desktop_shortcut", { name, target, kind });
+  },
+  async exitApp() {
+    if (isTauri()) return invoke<void>("exit_app");
   },
   async testProxyConnection(
     mode: string,

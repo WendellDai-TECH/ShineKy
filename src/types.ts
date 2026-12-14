@@ -6,8 +6,20 @@ export interface LauncherItem {
   category: string;
   kind: LauncherKind;
   icon?: string;
+  custom_icon?: string;
   created_at: number;
   last_launched: number | null;
+}
+export interface IconCandidate {
+  id: string;
+  label: string;
+  group: string;
+  data_url: string;
+}
+export interface WebsiteMeta {
+  title: string | null;
+  favicons: IconCandidate[];
+  error: string | null;
 }
 export type UiTheme = "system" | "light" | "dark";
 export interface DropImportResult {

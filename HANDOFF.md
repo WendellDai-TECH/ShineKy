@@ -417,5 +417,15 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
 - **构建与测试结果**：
   - `npm run build`（`vue-tsc --noEmit && vite build`）：通过。
   - `cargo fmt --manifest-path src-tauri/Cargo.toml --check`：通过。
-  - `cargo test --manifest-path src-tauri/Cargo.toml`：14/14 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化）。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：18/18 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化、`custom_icon` 持久化与备份恢复、多图标与系统文件夹图标提取、HTML 标题与 Favicon 解析、快捷方式文件名清洗）。
   - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe` 已重启运行。
+- **项目图标自由选择与网站标题/Favicon 抓取**：
+  - `store.rs` 为 `item` 表自动迁移新增 `custom_icon` 列，备份导出/恢复同步兼容旧数据并保留用户自选图标。
+  - `icon.rs` 新增 `list_icon_candidates`、`load_custom_icon_file` 与基于 Windows 原生 `WinHTTP` 的 `fetch_website_meta`：
+    - 文件类项目：提取 `.exe`/`.dll`/`.ico` 内嵌多图标，解析 `.lnk` 目标可执行文件与图标源，提取文档关联默认打开应用的全部内嵌图标，并支持自选本地图片或图标文件（PNG/JPG/WEBP/SVG/GIF/ICO/EXE/DLL）。
+    - 文件夹类项目：扫描目录内可执行文件/图标并加载 `shell32.dll` 精选系统自带图标，同样支持恢复默认或自选本地图标文件。
+    - 网站类项目：一键抓取网页 `<title>`（含 UTF-8/GB18030 解码与 HTML 实体还原）与网站 Favicon，内置自定义颜色与 1–4 字首字母/汉字/词组矢量文字图标生成器，并支持切换软件默认图标或自选本地图片。
+- **完整右键菜单、响应式顶部标题栏、关于与快捷键说明弹窗**：
+  - 新增 `src-tauri/src/shell_actions.rs`，为项目右键菜单补全：以管理员身份运行(A)、打开方式(W)、打开文件所在位置(F)、原生 Windows 资源管理器菜单(X)（`IShellFolder` + `IContextMenu`）、复制完整路径(C)、创建桌面快捷方式(S)、新建项目(N)、按名称排序(R)、编辑项目信息(E)、更换图标与删除，并支持菜单展开时按字母键触发。
+  - 顶部标题栏实现基于窗口宽度的响应式收纳：`<=980px` 时将「设置」「快捷键说明」「关于」统一收纳在 `...` 更多菜单中；窗口拉宽超过 `980px`、`1080px`、`1180px` 时依次移出到顶部直接以仅图标按钮显示，全展开时「关于」位于关闭按钮左侧。
+  - 新增「关于 ShineKy 闪启」弹窗（版权归属 **Wendell Dai**，包含版本、诊断信息复制、数据隐私声明、软件版权与免责协议、第三方开源组件列表与退出入口）及「快捷键说明」弹窗（动态读取当前自定义热键、来源直达及折叠操作说明）。

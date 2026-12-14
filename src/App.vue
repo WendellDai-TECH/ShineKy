@@ -38,12 +38,23 @@ import {
   Check,
   PanelLeft,
   ArrowUpRight,
+  Info,
+  Keyboard,
+  Shield,
+  ExternalLink,
+  Copy,
+  FileText,
+  Package,
+  Power,
+  ArrowDownAZ,
+  Link2,
 } from "lucide-vue-next";
 import { api } from "./bridge";
 import type {
   DetectedBrowser,
   EnvVarEntry,
   EverythingItem,
+  IconCandidate,
   LauncherItem,
   NetworkProxyConfig,
   TerminalShell,
@@ -178,6 +189,75 @@ const items = ref<LauncherItem[]>([]),
   contextMenu = ref<{ item: LauncherItem; x: number; y: number } | null>(null);
 const removingItem = ref<LauncherItem | null>(null);
 const deletingCategory = ref<string | null>(null);
+const aboutDialogOpen = ref(false);
+const aboutLicenseExpanded = ref(false);
+const aboutThirdPartyExpanded = ref(false);
+const shortcutsHelpOpen = ref(false);
+const shortcutsHelpSections = ref({
+  quick: false,
+  drag: false,
+  menu: false,
+});
+const moreMenuOpen = ref(false);
+const windowWidth = ref(typeof window !== "undefined" ? window.innerWidth : 948);
+const showSettingsInTitlebar = computed(() => windowWidth.value > 980);
+const showShortcutsInTitlebar = computed(() => windowWidth.value > 1080);
+const showAboutInTitlebar = computed(() => windowWidth.value > 1180);
+const hasTitlebarOverflow = computed(
+  () =>
+    !showSettingsInTitlebar.value ||
+    !showShortcutsInTitlebar.value ||
+    !showAboutInTitlebar.value,
+);
+function onWindowResize() {
+  windowWidth.value = window.innerWidth;
+  if (!hasTitlebarOverflow.value) moreMenuOpen.value = false;
+}
+function openSettingsFromTitlebar() {
+  moreMenuOpen.value = false;
+  screen.value = "settings";
+  settingsTab.value = 0;
+}
+function openShortcutsHelp() {
+  moreMenuOpen.value = false;
+  shortcutsHelpOpen.value = true;
+}
+function openAboutDialog() {
+  moreMenuOpen.value = false;
+  aboutDialogOpen.value = true;
+}
+function closeTitlebarMenus() {
+  closeContextMenu();
+  moreMenuOpen.value = false;
+}
+function splitShortcutKeys(shortcut: string) {
+  return shortcutLabel(shortcut)
+    .split(" + ")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+async function copyDiagnosticInfo() {
+  const lines = [
+    "应用：ShineKy 闪启 v0.1.0（免安装版）",
+    "版权：© 2026 Wendell Dai",
+    `运行环境：${desktop ? "Windows Tauri 2 + WebView2" : "浏览器预览"}`,
+    `主题与皮肤：${initialTheme.value} / ${skin.value}（磨砂=${frostedGlass.value ? "开" : "关"}，透明度=${windowOpacity.value}%）`,
+    `数据统计：${items.value.length} 个启动项，${userCategories.value.length} 个分类`,
+    `数据目录：${dataDirPath.value || "未获取"}`,
+    `全局热键：主窗口=${shortcuts.value.mainWindow}，快速搜索=${shortcuts.value.quickSearch}`,
+  ];
+  try {
+    await navigator.clipboard.writeText(lines.join("\n"));
+    toast("诊断信息已复制到剪贴板");
+  } catch {
+    toast("当前环境无法写入剪贴板");
+  }
+}
+function exitShineKy() {
+  aboutDialogOpen.value = false;
+  if (desktop) void api.exitApp();
+  else toast("浏览器预览模式无法退出程序");
+}
 const draggingItem = ref<LauncherItem | null>(null);
 const draggingItemPos = ref({ x: 0, y: 0 });
 const draggingItemTargetIndex = ref<number | null>(null);
@@ -308,8 +388,243 @@ const addDialogOpen = ref(false),
   addType = ref<"文件" | "文件夹" | "网址">(desktop ? "文件" : "网址"),
   addName = ref(""),
   addTarget = ref(""),
-  itemCategory = ref(defaultUserCategories[0]);
+  itemCategory = ref(defaultUserCategories[0]),
+  addCustomIcon = ref<string | null>(null),
+  addOriginalIcon = ref<string | null>(null),
+  iconCandidates = ref<IconCandidate[]>([]),
+  pickedIconCandidates = ref<IconCandidate[]>([]),
+  iconCandidatesLoading = ref(false),
+  iconGroupFilter = ref("全部"),
+  fetchedSiteTitle = ref<string | null>(null),
+  fetchingSiteMeta = ref(false),
+  badgeText = ref(""),
+  badgeColor = ref("#3b82f6"),
+  badgeTextManual = ref(false);
+const badgeColorPresets = [
+  "#3b82f6",
+  "#6366f1",
+  "#8b5cf6",
+  "#ec4899",
+  "#ef4444",
+  "#f97316",
+  "#eab308",
+  "#10b981",
+  "#06b6d4",
+  "#334155",
+];
+let iconLoadTimer = 0;
+let iconLoadSeq = 0;
 const addKinds: ("文件" | "文件夹" | "网址")[] = ["文件", "文件夹", "网址"];
+function suggestBadgeText(name: string, target: string) {
+  const cleanName = name.trim();
+  if (cleanName) {
+    const first = Array.from(cleanName)[0] || "";
+    return /[a-z]/i.test(first) ? first.toUpperCase() : first;
+  }
+  try {
+    const host = new URL(target.trim()).hostname.replace(/^www\./i, "");
+    const ch = Array.from(host)[0] || "";
+    return ch ? ch.toUpperCase() : "W";
+  } catch {
+    return "网";
+  }
+}
+function escapeXml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+function darkenHexColor(hex: string, factor = 0.76) {
+  const clean = hex.replace("#", "").trim();
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return "#1e40af";
+  const r = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(0, 2), 16) * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(2, 4), 16) * factor)));
+  const b = Math.max(0, Math.min(255, Math.round(parseInt(clean.slice(4, 6), 16) * factor)));
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+function generateBadgeIconDataUrl(rawText: string, color: string) {
+  const chars = Array.from(rawText.trim()).slice(0, 4);
+  const text = chars.join("") || suggestBadgeText(addName.value, addTarget.value);
+  const len = Array.from(text).length;
+  const fontSize = len <= 1 ? 48 : len === 2 ? 34 : len === 3 ? 25 : 21;
+  const darker = darkenHexColor(color, 0.72);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${color}"/><stop offset="100%" stop-color="${darker}"/></linearGradient></defs><rect x="2" y="2" width="92" height="92" rx="22" fill="url(#g)"/><text x="48" y="50" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="Segoe UI, Microsoft YaHei UI, sans-serif" font-size="${fontSize}" font-weight="700">${escapeXml(text)}</text></svg>`;
+  const bytes = new TextEncoder().encode(svg);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `data:image/svg+xml;base64,${btoa(bin)}`;
+}
+const allIconCandidates = computed(() => {
+  const merged: IconCandidate[] = [];
+  const seen = new Set<string>();
+  for (const item of [...pickedIconCandidates.value, ...iconCandidates.value]) {
+    if (!seen.has(item.data_url)) {
+      seen.add(item.data_url);
+      merged.push(item);
+    }
+  }
+  return merged;
+});
+const iconCandidateGroups = computed(() => {
+  const groups: string[] = [];
+  for (const item of allIconCandidates.value) {
+    if (!groups.includes(item.group)) groups.push(item.group);
+  }
+  return groups;
+});
+const filteredIconCandidates = computed(() => {
+  if (
+    iconGroupFilter.value === "全部" ||
+    !iconCandidateGroups.value.includes(iconGroupFilter.value)
+  ) {
+    return allIconCandidates.value;
+  }
+  return allIconCandidates.value.filter(
+    (c) => c.group === iconGroupFilter.value,
+  );
+});
+const addPreviewIcon = computed(() => {
+  if (addCustomIcon.value) return addCustomIcon.value;
+  if (addType.value === "文件") {
+    return iconCandidates.value[0]?.data_url || addOriginalIcon.value || null;
+  }
+  return null;
+});
+function resetIconPickerState(existingCustomIcon: string | null = null, existingAutoIcon: string | null = null) {
+  addCustomIcon.value = existingCustomIcon;
+  addOriginalIcon.value = existingAutoIcon;
+  iconCandidates.value = [];
+  pickedIconCandidates.value = [];
+  iconGroupFilter.value = "全部";
+  fetchedSiteTitle.value = null;
+  fetchingSiteMeta.value = false;
+  badgeTextManual.value = false;
+  badgeText.value = suggestBadgeText(addName.value, addTarget.value);
+}
+async function loadIconCandidatesNow() {
+  if (!addDialogOpen.value || !desktop) return;
+  const kind = addType.value;
+  if (kind === "网址") return;
+  const target = addTarget.value.trim();
+  if (kind === "文件" && !target) {
+    iconCandidates.value = [];
+    iconCandidatesLoading.value = false;
+    return;
+  }
+  const seq = ++iconLoadSeq;
+  iconCandidatesLoading.value = true;
+  try {
+    const list = await api.listIconCandidates(kind, target);
+    if (seq !== iconLoadSeq) return;
+    iconCandidates.value = list;
+  } catch {
+    if (seq === iconLoadSeq) iconCandidates.value = [];
+  } finally {
+    if (seq === iconLoadSeq) iconCandidatesLoading.value = false;
+  }
+}
+watch([addDialogOpen, addType, addTarget], ([open, kind]) => {
+  window.clearTimeout(iconLoadTimer);
+  if (!open) return;
+  if (!badgeTextManual.value) {
+    badgeText.value = suggestBadgeText(addName.value, addTarget.value);
+  }
+  if (kind === "网址") {
+    iconCandidatesLoading.value = false;
+    return;
+  }
+  iconGroupFilter.value = "全部";
+  iconLoadTimer = window.setTimeout(() => {
+    void loadIconCandidatesNow();
+  }, 180);
+});
+watch(addName, (val) => {
+  if (addDialogOpen.value && !badgeTextManual.value) {
+    badgeText.value = suggestBadgeText(val, addTarget.value);
+  }
+});
+async function pickCustomIconFile() {
+  try {
+    const picked = await api.pickCustomIcon();
+    if (!picked.length) return;
+    pickedIconCandidates.value = [
+      ...picked,
+      ...pickedIconCandidates.value.filter(
+        (old) => !picked.some((p) => p.data_url === old.data_url),
+      ),
+    ];
+    addCustomIcon.value = picked[0].data_url;
+    iconGroupFilter.value = "全部";
+    toast(
+      picked.length > 1
+        ? `已从文件提取 ${picked.length} 个图标，可点击切换`
+        : "已选择自定义图标",
+    );
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function fetchWebsiteInfo() {
+  const url = addTarget.value.trim();
+  if (
+    !url ||
+    !(
+      url.toLowerCase().startsWith("http://") ||
+      url.toLowerCase().startsWith("https://")
+    )
+  ) {
+    return toast("请先输入以 http:// 或 https:// 开头的网址");
+  }
+  fetchingSiteMeta.value = true;
+  fetchedSiteTitle.value = null;
+  try {
+    const meta = await api.fetchWebsiteMeta(url);
+    if (meta.title) {
+      fetchedSiteTitle.value = meta.title;
+      if (!addName.value.trim()) {
+        addName.value = meta.title;
+      }
+      if (!badgeTextManual.value) {
+        badgeText.value = suggestBadgeText(meta.title, url);
+      }
+    }
+    if (meta.favicons.length) {
+      iconCandidates.value = meta.favicons;
+      if (!addCustomIcon.value) {
+        addCustomIcon.value = meta.favicons[0].data_url;
+      }
+    }
+    if (meta.error) {
+      toast(meta.error);
+    } else if (meta.title && meta.favicons.length) {
+      toast("已获取网站标题与 Favicon");
+    } else if (meta.title) {
+      toast("已获取网站标题（未找到 Favicon，可使用文字图标或默认图标）");
+    } else if (meta.favicons.length) {
+      toast("已获取网站 Favicon");
+    }
+  } catch (e) {
+    notifyError(e);
+  } finally {
+    fetchingSiteMeta.value = false;
+  }
+}
+function applyGeneratedBadgeIcon(color?: string) {
+  if (color) badgeColor.value = color;
+  addCustomIcon.value = generateBadgeIconDataUrl(
+    badgeText.value || suggestBadgeText(addName.value, addTarget.value),
+    badgeColor.value,
+  );
+}
+function onBadgeTextInput() {
+  badgeTextManual.value = true;
+  if (addCustomIcon.value?.startsWith("data:image/svg+xml;base64,")) {
+    applyGeneratedBadgeIcon();
+  }
+}
 function inferDisplayName(path: string, isFolder: boolean) {
   const normalized = path.replace(/[\\/]+$/, "");
   const segment = normalized.split(/[\\/]/).pop() || normalized;
@@ -326,6 +641,7 @@ async function add() {
       ? userCategories.value[selected.value]
       : userCategories.value[0];
   addType.value = desktop ? "文件" : "网址";
+  resetIconPickerState(null, null);
   addDialogOpen.value = true;
 }
 function editItem(x: LauncherItem) {
@@ -337,6 +653,7 @@ function editItem(x: LauncherItem) {
   itemCategory.value = userCategories.value.includes(x.category)
     ? x.category
     : userCategories.value[0];
+  resetIconPickerState(x.custom_icon || null, x.icon || null);
   addDialogOpen.value = true;
 }
 async function addBrowse() {
@@ -378,24 +695,33 @@ async function saveItem() {
         target,
         addType.value,
         itemCategory.value,
+        addCustomIcon.value ?? "",
       );
       toast("项目已更新");
     } else {
-      await api.addItem(name, target, addType.value, itemCategory.value);
+      await api.addItem(
+        name,
+        target,
+        addType.value,
+        itemCategory.value,
+        addCustomIcon.value,
+      );
       toast("项目已添加");
     }
     await reload();
     editingItemId.value = null;
     addType.value = desktop ? "文件" : "网址";
+    resetIconPickerState(null, null);
     addDialogOpen.value = false;
   } catch (e) {
     notifyError(e);
   }
 }
 function openItemContextMenu(x: LauncherItem, event: MouseEvent) {
+  moreMenuOpen.value = false;
   selectedItemId.value = x.id;
-  const menuWidth = 178;
-  const menuHeight = x.kind === "网址" ? 182 : 218;
+  const menuWidth = 204;
+  const menuHeight = x.kind === "文件" ? 364 : x.kind === "文件夹" ? 298 : 244;
   const menuX = Math.min(
     event.clientX,
     Math.max(8, window.innerWidth - menuWidth - 10),
@@ -408,6 +734,63 @@ function openItemContextMenu(x: LauncherItem, event: MouseEvent) {
 }
 function closeContextMenu() {
   contextMenu.value = null;
+}
+async function runItemAsAdmin(x: LauncherItem) {
+  closeContextMenu();
+  try {
+    await api.runAsAdmin(x.target);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function openItemWithDialog(x: LauncherItem) {
+  closeContextMenu();
+  try {
+    await api.openWithDialog(x.target);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function openItemExplorerMenu(x: LauncherItem) {
+  closeContextMenu();
+  try {
+    await api.showExplorerContextMenu(x.target);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function createItemDesktopShortcut(x: LauncherItem) {
+  closeContextMenu();
+  try {
+    const created = await api.createDesktopShortcut(x.name, x.target, x.kind);
+    const shortName = created.split(/[\\/]/).pop() || created;
+    toast(`已在桌面创建快捷方式：${shortName}`);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function sortCurrentCategoryByName() {
+  closeContextMenu();
+  if (categories.value[selected.value] === "最近使用") {
+    sort.value = "name";
+    toast("已按名称排序");
+    return;
+  }
+  const cat = categories.value[selected.value];
+  const catItems = items.value
+    .filter((item) => item.category === cat)
+    .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  sort.value = "manual";
+  if (catItems.length > 1) {
+    try {
+      await api.reorderItems(catItems.map((i) => i.id));
+      await reload();
+    } catch (e) {
+      notifyError(e);
+      return;
+    }
+  }
+  toast(`已将「${cat}」按名称排序`);
 }
 async function revealItemLocation(x: LauncherItem) {
   closeContextMenu();
@@ -1751,6 +2134,18 @@ function handleGlobalShortcut(shortcut: string) {
 }
 function keydown(e: KeyboardEvent) {
   if (recordShortcut(e)) return;
+  if (e.key === "Escape" && shortcutsHelpOpen.value) {
+    shortcutsHelpOpen.value = false;
+    return;
+  }
+  if (e.key === "Escape" && aboutDialogOpen.value) {
+    aboutDialogOpen.value = false;
+    return;
+  }
+  if (e.key === "Escape" && moreMenuOpen.value) {
+    moreMenuOpen.value = false;
+    return;
+  }
   if (e.key === "Escape" && draggingItem.value) {
     onItemPointerCancel();
     return;
@@ -1780,6 +2175,62 @@ function keydown(e: KeyboardEvent) {
   if (e.key === "Escape" && contextMenu.value) {
     closeContextMenu();
     return;
+  }
+  if (
+    contextMenu.value &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.metaKey &&
+    e.key.length === 1
+  ) {
+    const item = contextMenu.value.item;
+    const k = e.key.toUpperCase();
+    if (k === "A" && item.kind === "文件") {
+      e.preventDefault();
+      void runItemAsAdmin(item);
+      return;
+    }
+    if (k === "W" && item.kind === "文件") {
+      e.preventDefault();
+      void openItemWithDialog(item);
+      return;
+    }
+    if (k === "F" && item.kind !== "网址") {
+      e.preventDefault();
+      void revealItemLocation(item);
+      return;
+    }
+    if (k === "X" && item.kind !== "网址") {
+      e.preventDefault();
+      void openItemExplorerMenu(item);
+      return;
+    }
+    if (k === "C") {
+      e.preventDefault();
+      void copyItemTarget(item);
+      return;
+    }
+    if (k === "S") {
+      e.preventDefault();
+      void createItemDesktopShortcut(item);
+      return;
+    }
+    if (k === "N") {
+      e.preventDefault();
+      closeContextMenu();
+      void add();
+      return;
+    }
+    if (k === "R") {
+      e.preventDefault();
+      void sortCurrentCategoryByName();
+      return;
+    }
+    if (k === "E") {
+      e.preventDefault();
+      editItem(item);
+      return;
+    }
   }
   if (
     !isQuickWindow &&
@@ -1972,7 +2423,8 @@ onMounted(async () => {
       .then((enabled) => (autostart.value = enabled))
       .catch(() => {});
   }
-  window.addEventListener("pointerdown", closeContextMenu);
+  window.addEventListener("pointerdown", closeTitlebarMenus);
+  window.addEventListener("resize", onWindowResize);
   if (desktop) {
     window.addEventListener("quick-search-shown", focusQuickInput);
     window.addEventListener("quick-search-hidden", clearQuickSearchFocus);
@@ -2121,7 +2573,8 @@ onMounted(async () => {
 });
 onUnmounted(() => {
   window.removeEventListener("keydown", keydown);
-  window.removeEventListener("pointerdown", closeContextMenu);
+  window.removeEventListener("pointerdown", closeTitlebarMenus);
+  window.removeEventListener("resize", onWindowResize);
   cleanupItemDragListeners();
   cleanupCategoryReorderListeners();
   window.removeEventListener("quick-search-shown", focusQuickInput);
@@ -2140,6 +2593,7 @@ onUnmounted(() => {
   window.clearTimeout(everythingTimer);
   window.clearTimeout(suppressClickTimer);
   window.clearTimeout(suppressCategoryClickTimer);
+  window.clearTimeout(iconLoadTimer);
 });
 </script>
 <template>
@@ -2191,15 +2645,60 @@ onUnmounted(() => {
         >
           <Minimize2 /></button
         ><button
+          v-if="showSettingsInTitlebar"
           class="icon-button"
-          title="主菜单"
+          title="设置"
           @pointerdown.stop
-          @click="
-            screen = 'settings';
-            settingsTab = 0;
-          "
+          @click="openSettingsFromTitlebar"
         >
-          <MoreHorizontal /></button
+          <Settings /></button
+        ><button
+          v-if="showShortcutsInTitlebar"
+          class="icon-button"
+          title="快捷键说明"
+          @pointerdown.stop
+          @click="openShortcutsHelp"
+        >
+          <Keyboard /></button
+        ><button
+          v-if="showAboutInTitlebar"
+          class="icon-button"
+          title="关于 ShineKy"
+          @pointerdown.stop
+          @click="openAboutDialog"
+        >
+          <Info /></button
+        ><div
+          v-if="hasTitlebarOverflow"
+          class="titlebar-more-wrap"
+          @pointerdown.stop
+        >
+          <button
+            class="icon-button"
+            :class="{ active: moreMenuOpen }"
+            title="更多"
+            @click="moreMenuOpen = !moreMenuOpen"
+          >
+            <MoreHorizontal />
+          </button>
+          <div v-if="moreMenuOpen" class="titlebar-more-menu">
+            <button
+              v-if="!showSettingsInTitlebar"
+              @click="openSettingsFromTitlebar"
+            >
+              <Settings />设置
+            </button>
+            <button
+              v-if="!showShortcutsInTitlebar"
+              @click="openShortcutsHelp"
+            >
+              <Keyboard />快捷键说明
+            </button>
+            <button v-if="!showAboutInTitlebar" @click="openAboutDialog">
+              <Info />关于 ShineKy
+            </button>
+          </div>
+        </div
         ><button
           class="icon-button close-button"
           title="隐藏到托盘 / 关闭预览"
@@ -2394,7 +2893,7 @@ onUnmounted(() => {
                     v-else-if="makeIcon(x) === '应用'" /><NotebookPen
                     v-else-if="makeIcon(x) === '图片'" /><Files
                     v-else /><ArrowUpRight
-                    v-if="makeIcon(x) === '网址'"
+                    v-if="makeIcon(x) === '网址' && !x.icon"
                     class="external" /></span
                 ><strong>{{ x.name }}</strong
                 ><span v-if="layout !== 'grid'" class="item-path">{{
@@ -3407,7 +3906,7 @@ onUnmounted(() => {
     </div>
     <div v-if="addDialogOpen" class="modal-backdrop" @click.self="closeAdd">
       <section
-        class="sheet"
+        class="sheet item-editor-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="add-title"
@@ -3463,11 +3962,30 @@ onUnmounted(() => {
               </button>
             </div></label
           ><label v-else
-            >网址<input
-              v-model="addTarget"
-              maxlength="4096"
-              placeholder="https://example.com"
-              @keydown.enter.prevent="saveItem" /></label
+            >网址
+            <div class="actions">
+              <input
+                v-model="addTarget"
+                maxlength="4096"
+                placeholder="https://example.com"
+                @keydown.enter.prevent="saveItem"
+              /><button
+                type="button"
+                class="primary-button"
+                :disabled="fetchingSiteMeta"
+                @click="fetchWebsiteInfo"
+              >
+                {{ fetchingSiteMeta ? "获取中…" : "获取标题与图标" }}
+              </button>
+            </div>
+            <button
+              v-if="fetchedSiteTitle && fetchedSiteTitle !== addName.trim()"
+              type="button"
+              class="text-button title-suggestion"
+              @click="addName = fetchedSiteTitle"
+            >
+              采用网页标题：{{ fetchedSiteTitle }}
+            </button></label
           ><label
             >所属分类<select v-model="itemCategory">
               <option v-for="c in userCategories" :key="c">
@@ -3475,6 +3993,143 @@ onUnmounted(() => {
               </option>
             </select></label
           >
+          <div class="icon-picker-box">
+            <div class="icon-picker-head">
+              <span class="icon-preview-box" :class="{ 'has-native-icon': Boolean(addPreviewIcon) }">
+                <img
+                  v-if="addPreviewIcon"
+                  :src="addPreviewIcon"
+                  alt="图标预览"
+                  class="native-icon"
+                  draggable="false"
+                />
+                <Globe v-else-if="addType === '网址'" />
+                <Folder v-else-if="addType === '文件夹'" />
+                <Files v-else />
+              </span>
+              <div class="icon-picker-meta">
+                <strong>项目图标</strong>
+                <span>{{
+                  addCustomIcon
+                    ? "已选用自定义图标"
+                    : addType === "网址"
+                      ? "当前使用默认网站图标"
+                      : addType === "文件夹"
+                        ? "当前使用默认文件夹图标"
+                        : "当前使用默认提取图标"
+                }}</span>
+              </div>
+              <div class="icon-picker-actions">
+                <button
+                  v-if="addCustomIcon"
+                  type="button"
+                  class="text-button"
+                  @click="addCustomIcon = null"
+                >
+                  默认图标
+                </button>
+                <button
+                  v-if="desktop"
+                  type="button"
+                  class="text-button"
+                  @click="pickCustomIconFile"
+                >
+                  自选图标/图片…
+                </button>
+              </div>
+            </div>
+            <div
+              v-if="iconCandidateGroups.length > 1"
+              class="icon-group-tabs"
+            >
+              <button
+                type="button"
+                :class="{ active: iconGroupFilter === '全部' }"
+                @click="iconGroupFilter = '全部'"
+              >
+                全部 ({{ allIconCandidates.length }})
+              </button>
+              <button
+                v-for="group in iconCandidateGroups"
+                :key="group"
+                type="button"
+                :class="{ active: iconGroupFilter === group }"
+                @click="iconGroupFilter = group"
+              >
+                {{ group }}
+              </button>
+            </div>
+            <div v-if="iconCandidatesLoading" class="icon-picker-tip">
+              正在提取可用图标…
+            </div>
+            <div
+              v-else-if="filteredIconCandidates.length || addType === '网址' || addType === '文件夹'"
+              class="icon-grid-picker"
+            >
+              <button
+                type="button"
+                class="icon-swatch"
+                :class="{ active: !addCustomIcon }"
+                title="使用本软件默认图标"
+                @click="addCustomIcon = null"
+              >
+                <Globe v-if="addType === '网址'" />
+                <Folder v-else-if="addType === '文件夹'" />
+                <Files v-else />
+                <small>默认</small>
+              </button>
+              <button
+                v-for="cand in filteredIconCandidates"
+                :key="cand.id"
+                type="button"
+                class="icon-swatch"
+                :class="{ active: addCustomIcon === cand.data_url }"
+                :title="`${cand.group} · ${cand.label}`"
+                @click="addCustomIcon = cand.data_url"
+              >
+                <img :src="cand.data_url" :alt="cand.label" draggable="false" />
+                <small>{{ cand.label }}</small>
+              </button>
+            </div>
+            <div v-if="addType === '网址'" class="badge-builder">
+              <div class="badge-builder-row">
+                <span>文字图标</span>
+                <input
+                  v-model="badgeText"
+                  maxlength="4"
+                  placeholder="首字/词组"
+                  class="badge-text-input"
+                  @input="onBadgeTextInput"
+                />
+                <input
+                  v-model="badgeColor"
+                  type="color"
+                  class="badge-color-input"
+                  title="自定义背景颜色"
+                  @input="applyGeneratedBadgeIcon()"
+                />
+                <button
+                  type="button"
+                  class="text-button"
+                  @click="applyGeneratedBadgeIcon()"
+                >
+                  应用文字图标
+                </button>
+              </div>
+              <div class="badge-color-row">
+                <button
+                  v-for="c in badgeColorPresets"
+                  :key="c"
+                  type="button"
+                  class="color-dot"
+                  :class="{ active: badgeColor.toLowerCase() === c }"
+                  :style="{ background: c }"
+                  :title="c"
+                  @click="applyGeneratedBadgeIcon(c)"
+                />
+              </div>
+            </div>
+          </div>
           <p>只保存启动入口；移除记录不会删除原文件。</p>
           <div class="actions">
             <button type="button" @click="closeAdd">取消</button
@@ -3491,20 +4146,55 @@ onUnmounted(() => {
       :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
       @pointerdown.stop
     >
-      <button @click="open(contextMenu.item); closeContextMenu()">
-        <ArrowUpRight />打开
+      <button
+        v-if="contextMenu.item.kind === '文件'"
+        @click="runItemAsAdmin(contextMenu.item)"
+      >
+        <Shield />以管理员身份运行(A)
+      </button>
+      <button
+        v-if="contextMenu.item.kind === '文件'"
+        @click="openItemWithDialog(contextMenu.item)"
+      >
+        <ExternalLink />打开方式(W)
       </button>
       <button
         v-if="contextMenu.item.kind !== '网址'"
         @click="revealItemLocation(contextMenu.item)"
       >
-        <FolderOpen />打开所在位置
+        <FolderOpen />打开文件所在位置(F)
+      </button>
+      <button
+        v-if="contextMenu.item.kind !== '网址'"
+        @click="openItemExplorerMenu(contextMenu.item)"
+      >
+        <MoreHorizontal />资源管理器菜单(X)
       </button>
       <button @click="copyItemTarget(contextMenu.item)">
-        <Files />{{ contextMenu.item.kind === "网址" ? "复制网址" : "复制路径" }}
+        <Copy />{{
+          contextMenu.item.kind === "网址" ? "复制网址(C)" : "复制完整路径(C)"
+        }}
+      </button>
+      <button @click="createItemDesktopShortcut(contextMenu.item)">
+        <Link2 />创建桌面快捷方式(S)
+      </button>
+      <hr />
+      <button
+        @click="
+          closeContextMenu();
+          add();
+        "
+      >
+        <Plus />新建项目(N)
+      </button>
+      <button @click="sortCurrentCategoryByName">
+        <ArrowDownAZ />按名称排序(R)
       </button>
       <button @click="editItem(contextMenu.item)">
-        <PenTool />编辑项目
+        <PenTool />编辑项目信息(E)
+      </button>
+      <button @click="editItem(contextMenu.item)">
+        <Layers />更换图标
       </button>
       <hr />
       <button
@@ -3515,8 +4205,331 @@ onUnmounted(() => {
           remove(targetItem);
         "
       >
-        <Trash2 />移除启动项
+        <Trash2 />删除
       </button>
+    </div>
+    <div
+      v-if="aboutDialogOpen"
+      class="modal-backdrop"
+      @click.self="aboutDialogOpen = false"
+    >
+      <section
+        class="sheet about-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="about-title"
+      >
+        <header class="sheet-head">
+          <strong id="about-title">关于 ShineKy 闪启</strong
+          ><button
+            class="icon-button"
+            type="button"
+            @click="aboutDialogOpen = false"
+          >
+            <X />
+          </button>
+        </header>
+        <div class="about-hero">
+          <img :src="logo" alt="ShineKy" class="about-logo" />
+          <div class="about-hero-meta">
+            <div class="about-name-row">
+              <strong>ShineKy 闪启</strong>
+              <span class="about-ver">v0.1.0 · 免安装版</span>
+            </div>
+            <p class="about-sub">
+              轻量、现代、本地优先的 Windows 快速启动器。
+            </p>
+            <span class="about-copy"
+              >© 2026 Wendell Dai. 保留所有权利。</span
+            >
+          </div>
+          <button
+            type="button"
+            class="about-action-btn"
+            @click="exitShineKy"
+          >
+            <Power />退出闪启
+          </button>
+        </div>
+        <div class="about-section-title">项目、声明与协议</div>
+        <div class="about-list">
+          <div class="about-card">
+            <div class="about-card-row">
+              <FileText class="about-card-icon" />
+              <div class="about-card-body">
+                <strong>诊断信息</strong>
+                <span>复制当前版本、主题外观、项目与分类数量及本机数据目录。</span>
+              </div>
+              <button
+                type="button"
+                class="about-action-btn"
+                @click="copyDiagnosticInfo"
+              >
+                <Copy />复制诊断信息
+              </button>
+            </div>
+          </div>
+          <div class="about-card">
+            <div class="about-card-row">
+              <FolderOpen class="about-card-icon" />
+              <div class="about-card-body">
+                <strong>本地数据与隐私声明</strong>
+                <span>所有启动项、分类、自定义图标与设置均仅保存在本机 SQLite，移除项目不删除原文件。</span>
+              </div>
+              <button
+                type="button"
+                class="about-action-btn"
+                @click="openDataDirectory"
+              >
+                打开数据目录
+              </button>
+            </div>
+          </div>
+          <div class="about-card">
+            <div class="about-card-row">
+              <Shield class="about-card-icon" />
+              <div class="about-card-body">
+                <strong>软件声明与版权协议</strong>
+                <span>ShineKy 闪启版权归 Wendell Dai 所有，按“现状”提供，不包含任何明示或暗示担保。</span>
+              </div>
+              <button
+                type="button"
+                class="about-action-btn"
+                @click="aboutLicenseExpanded = !aboutLicenseExpanded"
+              >
+                {{ aboutLicenseExpanded ? "收起声明" : "查看协议" }}
+              </button>
+            </div>
+            <div v-if="aboutLicenseExpanded" class="about-detail-box">
+              <p>版权所有 © 2026 Wendell Dai。未经版权人书面许可，不得以商业目的重新打包、篡改版权标识或冒名分发。</p>
+              <p>本软件仅作为本地快速启动与检索入口使用，用户通过本软件启动的第三方应用程序、打开的本地文件、访问的外部网址及在命令行终端中执行的指令，其风险与责任由使用者自行承担。</p>
+            </div>
+          </div>
+          <div class="about-card">
+            <div class="about-card-row">
+              <Package class="about-card-icon" />
+              <div class="about-card-body">
+                <strong>第三方开源组件</strong>
+                <span>基于 Tauri 2、Vue 3、Vite、Rusqlite、Lucide Icons 与 windows-sys 构建。</span>
+              </div>
+              <button
+                type="button"
+                class="about-action-btn"
+                @click="aboutThirdPartyExpanded = !aboutThirdPartyExpanded"
+              >
+                {{ aboutThirdPartyExpanded ? "收起列表" : "查看许可声明" }}
+              </button>
+            </div>
+            <div v-if="aboutThirdPartyExpanded" class="about-detail-box">
+              <p>Tauri 2 (MIT / Apache-2.0) · Vue 3 (MIT) · Vite (MIT) · Lucide Icons (ISC)</p>
+              <p>rusqlite / SQLite (MIT / Public Domain) · windows-sys (MIT / Apache-2.0) · serde / serde_json (MIT / Apache-2.0) · rfd (MIT) · png (MIT / Apache-2.0)</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div
+      v-if="shortcutsHelpOpen"
+      class="modal-backdrop"
+      @click.self="shortcutsHelpOpen = false"
+    >
+      <section
+        class="sheet shortcuts-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="shortcuts-help-title"
+      >
+        <header class="shortcuts-head">
+          <span class="shortcuts-badge"><Keyboard /></span>
+          <div class="shortcuts-head-meta">
+            <strong id="shortcuts-help-title">快捷键说明</strong>
+            <span>常用操作、窗口唤起、快速搜索与列表交互快捷键。</span>
+          </div>
+          <button
+            class="icon-button"
+            type="button"
+            @click="shortcutsHelpOpen = false"
+          >
+            <X />
+          </button>
+        </header>
+        <div class="shortcuts-card-grid">
+          <div class="shortcut-info-card">
+            <div class="shortcut-card-title">
+              <Search /><span>搜索当前分类</span>
+            </div>
+            <div class="keycap-row"><kbd>Tab</kbd></div>
+            <small>在主窗口直接聚焦顶部搜索框，按 Esc 清空并返回。</small>
+          </div>
+          <div class="shortcut-info-card">
+            <div class="shortcut-card-title">
+              <LayoutGrid /><span>平铺图标缩放</span>
+            </div>
+            <div class="keycap-row"><kbd>Ctrl</kbd><span>+</span><kbd>滚轮</kbd></div>
+            <small>鼠标悬停在分类项目面板时按住 Ctrl 滚动滚轮等比例缩放图标。</small>
+          </div>
+          <div class="shortcut-info-card">
+            <div class="shortcut-card-title">
+              <Trash2 /><span>移除选中项目</span>
+            </div>
+            <div class="keycap-row"><kbd>Delete</kbd></div>
+            <small>移除主窗口当前选中的启动项，确认前不会删除，原文件始终保留。</small>
+          </div>
+          <div class="shortcut-info-card">
+            <div class="shortcut-card-title">
+              <PanelsTopLeft /><span>显示或隐藏快速搜索</span>
+              <span class="global-tag">全局</span>
+            </div>
+            <div class="keycap-row">
+              <template
+                v-for="(k, idx) in splitShortcutKeys(shortcuts.quickSearch)"
+                :key="`qs-${idx}`"
+              >
+                <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
+              </template>
+            </div>
+            <small>按一次弹出快速搜索，再按一次直接隐藏。</small>
+          </div>
+        </div>
+        <div class="shortcut-info-card wide">
+          <div class="shortcut-card-title">
+            <Command /><span>显示或隐藏 ShineKy 主窗口</span>
+            <span class="global-tag">全局</span>
+          </div>
+          <div class="keycap-row">
+            <template
+              v-for="(k, idx) in splitShortcutKeys(shortcuts.mainWindow)"
+              :key="`mw-${idx}`"
+            >
+              <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
+            </template>
+            <template v-if="doubleCtrl">
+              <span class="key-or">/</span><kbd>双击 Ctrl</kbd>
+            </template>
+            <template v-if="doubleAlt">
+              <span class="key-or">/</span><kbd>双击 Alt</kbd>
+            </template>
+          </div>
+          <small>当前配置，在其他程序中也可使用；按一次显示，再按一次隐藏。</small>
+        </div>
+        <div class="shortcuts-section">
+          <div class="shortcuts-section-head">
+            <strong>快速搜索来源直达</strong>
+            <span class="keycap-row inline">
+              <kbd>全局</kbd>
+            </span>
+          </div>
+          <div class="source-shortcut-grid">
+            <div
+              v-for="(label, idx) in ['项目', '网络', 'Everything', '命令行']"
+              :key="label"
+              class="source-shortcut-item"
+            >
+              <span>{{ label }}</span>
+              <div class="keycap-row inline">
+                <template
+                  v-for="(k, kidx) in splitShortcutKeys(shortcuts.sources[idx])"
+                  :key="`src-${idx}-${kidx}`"
+                >
+                  <span v-if="kidx > 0">+</span><kbd>{{ k }}</kbd>
+                </template>
+              </div>
+            </div>
+          </div>
+          <div class="shortcuts-cycle-row">
+            <div class="keycap-row inline">
+              <template
+                v-for="(k, idx) in splitShortcutKeys(shortcuts.sourceNext)"
+                :key="`sn-${idx}`"
+              >
+                <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
+              </template>
+              <span class="key-or">/</span>
+              <template
+                v-for="(k, idx) in splitShortcutKeys(shortcuts.sourcePrevious)"
+                :key="`sp-${idx}`"
+              >
+                <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
+              </template>
+            </div>
+            <span>切换到下一个 / 上一个搜索来源</span>
+          </div>
+        </div>
+        <div class="shortcuts-accordion">
+          <div class="accordion-item">
+            <button
+              type="button"
+              class="accordion-trigger"
+              @click="shortcutsHelpSections.quick = !shortcutsHelpSections.quick"
+            >
+              <span>快速搜索窗口内操作</span>
+              <ChevronDown
+                :class="{ rotated: shortcutsHelpSections.quick }"
+              />
+            </button>
+            <div v-if="shortcutsHelpSections.quick" class="accordion-body">
+              <div><kbd>{{ shortcutLabel(shortcuts.moveSelectionUp) }}</kbd> / <kbd>{{ shortcutLabel(shortcuts.moveSelectionDown) }}</kbd> 上下选择候选项</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.openSelected) }}</kbd> 打开项目 / 执行网页搜索 / 运行命令行</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.expandResults) }}</kbd> 展开或收起 Everything 全部结果（支持 <code>/all</code>、<code>/f</code>、<code>/fo</code>）</div>
+              <div><kbd>{{ shortcutLabel(shortcuts.closeQuick) }}</kbd> 关闭快速搜索窗口</div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button
+              type="button"
+              class="accordion-trigger"
+              @click="shortcutsHelpSections.drag = !shortcutsHelpSections.drag"
+            >
+              <span>鼠标拖拽整理与排序</span>
+              <ChevronDown
+                :class="{ rotated: shortcutsHelpSections.drag }"
+              />
+            </button>
+            <div v-if="shortcutsHelpSections.drag" class="accordion-body">
+              <div>从系统桌面或资源管理器拖入文件、快捷方式或文件夹，自动创建启动项。</div>
+              <div>按住启动项拖到左侧分类可切换归属分类，拖到当前分类其他项目上可调整排序。</div>
+              <div>在左侧分类栏长按分类可上下拖动调整顺序，在「设置 → 分类」面板可直接拖动行排序。</div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button
+              type="button"
+              class="accordion-trigger"
+              @click="shortcutsHelpSections.menu = !shortcutsHelpSections.menu"
+            >
+              <span>右键菜单快捷访问键</span>
+              <ChevronDown
+                :class="{ rotated: shortcutsHelpSections.menu }"
+              />
+            </button>
+            <div v-if="shortcutsHelpSections.menu" class="accordion-body">
+              <div>打开项目右键菜单后，可直接按字母键触发：<kbd>A</kbd> 管理员运行、<kbd>W</kbd> 打开方式、<kbd>F</kbd> 打开位置、<kbd>X</kbd> 资源管理器菜单、<kbd>C</kbd> 复制路径、<kbd>S</kbd> 创建桌面快捷方式、<kbd>N</kbd> 新建项目、<kbd>R</kbd> 按名称排序、<kbd>E</kbd> 编辑信息。</div>
+            </div>
+          </div>
+        </div>
+        <footer class="shortcuts-footer">
+          <span><kbd>Esc</kbd> 关闭说明</span>
+          <div class="shortcuts-footer-actions">
+            <button
+              type="button"
+              @click="
+                shortcutsHelpOpen = false;
+                screen = 'settings';
+                settingsTab = 4;
+              "
+            >
+              自定义快捷键
+            </button>
+            <button
+              type="button"
+              class="primary-button"
+              @click="shortcutsHelpOpen = false"
+            >
+              关闭
+            </button>
+          </div>
+        </footer>
+      </section>
     </div>
     <div
       v-if="removingItem"

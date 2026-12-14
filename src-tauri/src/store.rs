@@ -14,6 +14,8 @@ pub struct Item {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_icon: Option<String>,
     pub created_at: i64,
     pub last_launched: Option<i64>,
 }
@@ -48,6 +50,22 @@ fn infer(target: &str) -> String {
     } else {
         "文件".into()
     }
+}
+fn normalize_custom_icon(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if !trimmed.starts_with("data:image/") {
+        return Err("自定义图标格式无效，仅支持图片数据".into());
+    }
+    if trimmed.len() > 512_000 {
+        return Err("自定义图标体积过大，请选择更小的图片（不超过 500KB）".into());
+    }
+    Ok(Some(trimmed.to_string()))
 }
 #[cfg(test)]
 mod tests {
@@ -181,6 +199,47 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["B", "C", "A"]);
     }
+    #[test]
+    fn persists_custom_icon_across_update_and_backup_restore() {
+        let d = tempfile::tempdir().unwrap();
+        let src_path = d.path().join("src_icon.db");
+        let dst_path = d.path().join("dst_icon.db");
+        let src = Store::at(src_path).unwrap();
+        let icon_uri = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+        let created = src
+            .add_with_resolved_target_and_icon(
+                "示例网站",
+                "https://example.com",
+                "https://example.com",
+                "网址",
+                "常用收藏",
+                Some(icon_uri),
+            )
+            .unwrap();
+        assert_eq!(created.custom_icon.as_deref(), Some(icon_uri));
+        let backup = src.export_backup_json().unwrap();
+
+        let dst = Store::at(dst_path).unwrap();
+        let summary = dst
+            .import_backup_json(&backup, "safety.json".into())
+            .unwrap();
+        assert_eq!(summary.restored_items, 1);
+        let restored = &dst.list().unwrap()[0];
+        assert_eq!(restored.custom_icon.as_deref(), Some(icon_uri));
+
+        let cleared = dst
+            .update_with_resolved_target_and_icon(
+                restored.id,
+                "示例网站",
+                "https://example.com",
+                "https://example.com",
+                "网址",
+                "常用收藏",
+                Some(""),
+            )
+            .unwrap();
+        assert!(cleared.custom_icon.is_none());
+    }
 }
 impl Store {
     pub fn data_dir() -> Result<PathBuf, String> {
@@ -230,6 +289,10 @@ impl Store {
             )
             .map_err(|e| format!("升级本地数据失败：{e}"))?;
         }
+        if !has_column("custom_icon")? {
+            conn.execute("ALTER TABLE item ADD COLUMN custom_icon TEXT", [])
+                .map_err(|e| format!("升级本地数据失败：{e}"))?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -247,13 +310,14 @@ impl Store {
             category: r.get(3)?,
             kind: r.get(4)?,
             icon: None,
+            custom_icon: r.get(7)?,
             created_at: r.get(5)?,
             last_launched: r.get(6)?,
         })
     }
     pub fn list(&self) -> Result<Vec<Item>, String> {
         let c = self.lock()?;
-        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
+        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched,custom_icon FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
         let result = q
             .query_map([], Self::decode)
             .map_err(|e| e.to_string())?
@@ -293,6 +357,17 @@ impl Store {
         kind: &str,
         category: &str,
     ) -> Result<Item, String> {
+        self.add_with_resolved_target_and_icon(name, target, resolved_target, kind, category, None)
+    }
+    pub fn add_with_resolved_target_and_icon(
+        &self,
+        name: &str,
+        target: &str,
+        resolved_target: &str,
+        kind: &str,
+        category: &str,
+        custom_icon: Option<&str>,
+    ) -> Result<Item, String> {
         let c = self.lock()?;
         if name.trim().is_empty()
             || name.chars().count() > 180
@@ -308,9 +383,10 @@ impl Store {
         if kind != inferred {
             return Err("项目类型和目标不一致；请重新选择文件、文件夹或网址".into());
         }
+        let normalized_icon = normalize_custom_icon(custom_icon)?;
         c.execute(
-            "INSERT INTO item(name,target,category,kind,created_at) VALUES(?1,?2,?3,?4,?5)",
-            params![name, target, category, kind, now()],
+            "INSERT INTO item(name,target,category,kind,created_at,custom_icon) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![name, target, category, kind, now(), normalized_icon],
         )
         .map_err(|e| {
             if e.to_string().contains("UNIQUE") {
@@ -341,6 +417,27 @@ impl Store {
         kind: &str,
         category: &str,
     ) -> Result<Item, String> {
+        self.update_with_resolved_target_and_icon(
+            id,
+            name,
+            target,
+            resolved_target,
+            kind,
+            category,
+            None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_resolved_target_and_icon(
+        &self,
+        id: i64,
+        name: &str,
+        target: &str,
+        resolved_target: &str,
+        kind: &str,
+        category: &str,
+        custom_icon: Option<&str>,
+    ) -> Result<Item, String> {
         let c = self.lock()?;
         if name.trim().is_empty()
             || name.chars().count() > 180
@@ -356,18 +453,25 @@ impl Store {
         if kind != inferred {
             return Err("项目类型和目标不一致；请重新选择文件、文件夹或网址".into());
         }
-        let changed = c
-            .execute(
+        let changed = if let Some(icon_raw) = custom_icon {
+            let normalized_icon = normalize_custom_icon(Some(icon_raw))?;
+            c.execute(
+                "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5 WHERE id=?6",
+                params![name, target, kind, category, normalized_icon, id],
+            )
+        } else {
+            c.execute(
                 "UPDATE item SET name=?1, target=?2, kind=?3, category=?4 WHERE id=?5",
                 params![name, target, kind, category, id],
             )
-            .map_err(|e| {
-                if e.to_string().contains("UNIQUE") {
-                    "该路径已经添加，请勿重复".into()
-                } else {
-                    format!("更新失败：{e}")
-                }
-            })?;
+        }
+        .map_err(|e| {
+            if e.to_string().contains("UNIQUE") {
+                "该路径已经添加，请勿重复".into()
+            } else {
+                format!("更新失败：{e}")
+            }
+        })?;
         if changed == 0 {
             return Err("项目已不存在，请刷新列表".into());
         }
@@ -378,7 +482,7 @@ impl Store {
     }
     fn get(c: &Connection, id: i64) -> Result<Option<Item>, String> {
         c.query_row(
-            "SELECT id,name,target,category,kind,created_at,last_launched FROM item WHERE id=?1",
+            "SELECT id,name,target,category,kind,created_at,last_launched,custom_icon FROM item WHERE id=?1",
             [id],
             Self::decode,
         )
@@ -471,14 +575,15 @@ impl Store {
                 continue;
             }
             match c.execute(
-                "INSERT INTO item(name,target,category,kind,created_at,last_launched) VALUES(?1,?2,?3,?4,?5,?6)",
+                "INSERT INTO item(name,target,category,kind,created_at,last_launched,custom_icon) VALUES(?1,?2,?3,?4,?5,?6,?7)",
                 params![
                     name,
                     target,
                     category,
                     item.kind,
                     if item.created_at > 0 { item.created_at } else { now() },
-                    item.last_launched
+                    item.last_launched,
+                    normalize_custom_icon(item.custom_icon.as_deref()).ok().flatten()
                 ],
             ) {
                 Ok(_) => restored_items += 1,
