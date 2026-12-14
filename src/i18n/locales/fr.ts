@@ -376,7 +376,7 @@ export const FR: MessageTable = {
   ctx_change_icon: "Changer l’icône",
 
   about_title: "À propos de ShineKy",
-  about_portable: "v0.1.0 · Portable",
+  about_portable: "{version} · Portable",
   about_tagline: "Un lanceur rapide Windows, léger, moderne et local.",
   about_copyright: "© 2026 Wendell Dai · GNU GPL-3.0",
   quit_app: "Quitter ShineKy",
@@ -547,7 +547,7 @@ export const FR: MessageTable = {
   sc_act_moveSelectionUp: "Sélectionner le précédent",
   sc_act_moveSelectionDown: "Sélectionner le suivant",
 
-  diag_app: "Application : ShineKy v0.1.0 (portable)",
+  diag_app: "Application : ShineKy {version} (portable)",
   diag_copyright: "Copyright : © 2026 Wendell Dai",
   diag_license: "Licence : GNU GPL-3.0 (https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE)",
   diag_runtime: "Environnement : {env}",

@@ -376,7 +376,7 @@ export const JA: MessageTable = {
   ctx_change_icon: "アイコンを変更",
 
   about_title: "ShineKy について",
-  about_portable: "v0.1.0 · ポータブル版",
+  about_portable: "{version} · ポータブル版",
   about_tagline: "軽量・モダン・ローカルファーストの Windows クイックランチャー。",
   about_copyright: "© 2026 Wendell Dai · GNU GPL-3.0",
   quit_app: "ShineKy を終了",
@@ -547,7 +547,7 @@ export const JA: MessageTable = {
   sc_act_moveSelectionUp: "前の候補を選択",
   sc_act_moveSelectionDown: "次の候補を選択",
 
-  diag_app: "アプリ: ShineKy v0.1.0（ポータブル版）",
+  diag_app: "アプリ: ShineKy {version}（ポータブル版）",
   diag_copyright: "著作権: © 2026 Wendell Dai",
   diag_license: "ライセンス: GNU GPL-3.0（https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE）",
   diag_runtime: "実行環境: {env}",

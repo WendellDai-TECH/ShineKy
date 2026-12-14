@@ -8,7 +8,9 @@
 
 <p><strong>轻量、本地优先的 Windows 快速启动器，基于 Tauri 2 + Rust + Vue 3 构建</strong></p>
 
-<p>按下 <code>Alt+Space</code> 随时检索启动项、Everything 本地文件、网络搜索与终端命令，或通过左侧分类面板高效管理常用软件、文件夹与网址，单文件免安装运行。</p>
+<p>按下 <code>Alt+Space</code> 随时检索启动项、Everything 本地文件、网络搜索与终端命令，或通过左侧分类面板高效管理常用软件、文件夹与网址，单文件免安装运行。
+
+<p>界面内置 <strong>简体中文、English、日本語、한국어、Deutsch、Español、Français</strong> 7 种语言，默认跟随系统语言，也可在「设置 → 常规」中手动固定；项目名称、分类与路径等个人数据始终保持原样。</p></p>
 
 <p>
   <a href="https://github.com/WendellDai-TECH/ShineKy/releases"><img src="https://img.shields.io/github/v/release/WendellDai-TECH/ShineKy?label=release" alt="Release" /></a>

@@ -1,6 +1,6 @@
 [package]
 name="shineky"
-version="0.1.0"
+version="0.1.1"
 edition="2021"
 authors= ["Wendell Dai"]
 description="ShineKy (闪启) - A lightweight, local-first Windows quick launcher"

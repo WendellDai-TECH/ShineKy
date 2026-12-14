@@ -86,6 +86,7 @@ import type {
   WithIconsItem,
 } from "./types";
 import logo from "./assets/logo.png";
+import { version as APP_VERSION } from "../package.json";
 const defaultUserCategories = [
   "常用收藏",
   "常用办公",
@@ -500,7 +501,7 @@ function splitShortcutKeys(shortcut: string) {
 }
 async function copyDiagnosticInfo() {
   const lines = [
-    t.value.diag_app,
+    formatMessage(t.value.diag_app, { version: APP_VERSION }),
     t.value.diag_copyright,
     t.value.diag_license,
     formatMessage(t.value.diag_runtime, {
@@ -3891,7 +3892,7 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>
-                  {{ formatMessage(t.current_version, { version: "0.1.0" }) }}
+                  {{ formatMessage(t.current_version, { version: APP_VERSION }) }}
                   <template v-if="updateInfo?.has_update">
                     · {{ formatMessage(t.update_available, { version: updateInfo.latest_version }) }}
                   </template>
@@ -5538,7 +5539,7 @@ onUnmounted(() => {
           <div class="about-hero-meta">
             <div class="about-name-row">
               <strong>{{ t.app_title }}</strong>
-              <span class="about-ver">{{ t.about_portable }}</span>
+              <span class="about-ver">{{ formatMessage(t.about_portable, { version: APP_VERSION }) }}</span>
             </div>
             <p class="about-sub">
               {{ t.about_tagline }}
@@ -6043,7 +6044,7 @@ onUnmounted(() => {
           <div class="update-ver-meta">
             <div class="update-ver-row">
               <strong>
-                {{ formatMessage(t.current_short, { version: updateInfo?.current_version || "0.1.0" }) }}
+                {{ formatMessage(t.current_short, { version: updateInfo?.current_version || APP_VERSION }) }}
                 <template v-if="updateInfo">
                   → {{ formatMessage(t.latest_short, { version: updateInfo.latest_version }) }}
                 </template>

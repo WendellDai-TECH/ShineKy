@@ -780,14 +780,14 @@
           <a
             id="primaryDownload"
             class="btn-primary"
-            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip"
+            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.1/ShineKy-v0.1.1-windows-x64-portable.zip"
             data-i18n="cta_zip"
-            >下载免安装压缩包 v0.1.0</a
+            >下载免安装压缩包 v0.1.1</a
           >
           <a
             id="exeDownload"
             class="btn-secondary"
-            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe"
+            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.1/ShineKy-v0.1.1-windows-x64.exe"
             data-i18n="cta_exe"
             >单文件直下 (.exe)</a
           >
@@ -813,7 +813,7 @@
           </div>
         </div>
         <div class="hero-meta" id="releaseMeta" data-i18n="hero_meta">
-          最新版本 v0.1.0 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0
+          最新版本 v0.1.1 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0
         </div>
         <div class="demo-stage">
           <div class="demo-toolbar">
@@ -907,7 +907,7 @@
         </div>
         <div class="metrics">
           <div class="metric-card">
-            <strong>27.9 MB</strong>
+            <strong>28.0 MB</strong>
             <span data-i18n="m_size">免安装压缩包体积</span>
           </div>
           <div class="metric-card">
@@ -919,7 +919,11 @@
             <span data-i18n="m_themes">皮肤与深浅磨砂模式</span>
           </div>
           <div class="metric-card">
-            <strong>22</strong>
+            <strong>7</strong>
+            <span data-i18n="m_langs">内置界面语言</span>
+          </div>
+          <div class="metric-card">
+            <strong>28</strong>
             <span data-i18n="m_tests">Rust 自动化单元测试</span>
           </div>
           <div class="metric-card">
@@ -985,9 +989,9 @@
             </p>
           </article>
           <article class="card">
-            <h3 data-i18n="f9_t">GNU GPL-3.0 自由开源</h3>
+            <h3 data-i18n="f9_t">7 种界面语言，跟随系统</h3>
             <p data-i18n="f9_d">
-              代码完全公开，零遥测、零登录账号，Windows GitHub Actions 持续运行前端构建与 Rust 单元测试检验每次变更。
+              内置简体中文、English、日本語、한국어、Deutsch、Español、Français，默认跟随系统语言，也可在设置中手动固定；项目名称、分类与路径等个人数据保持原样不翻译。
             </p>
           </article>
         </div>
@@ -1162,6 +1166,7 @@
           m_size: "免安装压缩包体积",
           m_icons: "离线内置矢量图标",
           m_themes: "皮肤与深浅磨砂模式",
+          m_langs: "内置界面语言",
           m_tests: "Rust 自动化单元测试",
           m_license: "自由开源 · 零遥测",
           why_title: "为什么选择 ShineKy",
@@ -1181,9 +1186,9 @@
           f7_t: "五套皮肤与亚克力磨砂",
           f7_d: "极光蓝、翠雾绿、落日珊瑚、暮紫星河、墨韵青石五套皮肤配合浅色/深色/跟随系统、窗口圆角、透明度滑块与 Windows 亚克力毛玻璃效果。",
           f8_t: "本地 SQLite 与无损安全",
-          f8_d: "数据保存在 %LOCALAPPDATA%\\ShineKy\\shineky.db，自动平滑迁移旧表，移除记录绝不删除硬盘原文件，自定义 %环境变量% 与恢复前自动快照保护本机数据。",
-          f9_t: "GNU GPL-3.0 自由开源",
-          f9_d: "代码完全公开，零遥测、零登录账号，Windows GitHub Actions 持续运行前端构建与 Rust 单元测试检验每次变更。",
+          f8_d: "数据保存在 %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db，自动平滑迁移旧表；移除记录绝不删除硬盘原文件，自定义 %环境变量% 与恢复前自动快照保护本机数据。代码以 GNU GPL-3.0 开源，零遥测、零登录账号。",
+          f9_t: "7 种界面语言，跟随系统",
+          f9_d: "内置简体中文、English、日本語、한국어、Deutsch、Español、Français，默认跟随系统语言，也可在设置中手动固定；项目名称、分类与路径等个人数据保持原样不翻译。",
           sc_title: "快捷键与使用说明",
           sc_sub: "全部主要全局与面板快捷键均可在设置页自由录制修改。",
           th_action: "操作",
@@ -1243,6 +1248,7 @@
           m_size: "ポータブル ZIP サイズ",
           m_icons: "オフライン内蔵アイコン",
           m_themes: "スキンとライト/ダークモード",
+          m_langs: "内蔵インターフェース言語",
           m_tests: "Rust 自動ユニットテスト",
           m_license: "自由な OSS · テレメトリなし",
           why_title: "ShineKy が選ばれる理由",
@@ -1262,9 +1268,9 @@
           f7_t: "5 つのスキンとアクリル磨砂",
           f7_d: "オーロラ、エメラルド、コーラル、バイオレット、スレートの 5 スキン。ライト/ダーク/システム連動、ウィンドウ角丸、透明度スライダー、Windows アクリル効果に対応。",
           f8_t: "ローカル SQLite と安全なデータ保護",
-          f8_d: "データは %LOCALAPPDATA%\\ShineKy\\shineky.db に保存。旧テーブルを自動移行し、項目を削除しても元のファイルは削除しません。カスタム %環境変数% と復元前の自動スナップショットでデータを保護します。",
-          f9_t: "GNU GPL-3.0 オープンソース",
-          f9_d: "コードは完全公開。テレメトリなし、アカウント不要。Windows GitHub Actions がフロントエンドビルドと Rust ユニットテストを継続的に実行します。",
+          f8_d: "データは %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db に保存され、旧テーブルを自動移行します。項目を削除しても元ファイルは削除せず、カスタム %環境変数% と復元前の自動スナップショットでデータを保護します。GNU GPL-3.0 で公開、テレメトリなし、アカウント不要。",
+          f9_t: "7 言語対応、システム連動",
+          f9_d: "簡体字中国語、English、日本語、한국어、Deutsch、Español、Français を内蔵。既定ではシステム言語に従い、設定で固定も可能。項目名・カテゴリ・パスなどの個人データは翻訳されません。",
           sc_title: "ショートカットと使い方",
           sc_sub: "主要なグローバル・パネルショートカットはすべて設定画面で記録・変更できます。",
           th_action: "操作",
@@ -1324,6 +1330,7 @@
           m_size: "포터블 ZIP 크기",
           m_icons: "오프라인 내장 아이콘",
           m_themes: "스킨 및 라이트/다크 모드",
+          m_langs: "내장 인터페이스 언어",
           m_tests: "Rust 자동 단위 테스트",
           m_license: "자유 OSS · 텔레메트리 없음",
           why_title: "ShineKy를 선택하는 이유",
@@ -1343,9 +1350,9 @@
           f7_t: "5가지 스킨과 아크릴 반투명",
           f7_d: "오로라, 에메랄드, 코랄, 바이올렛, 슬레이트 5가지 스킨과 라이트/다크/시스템, 창 모서리, 투명도 슬라이더, Windows 아크릴 효과를 지원합니다.",
           f8_t: "로컬 SQLite와 안전한 데이터 보호",
-          f8_d: "데이터는 %LOCALAPPDATA%\\ShineKy\\shineky.db에 저장됩니다. 이전 테이블을 자동 마이그레이션하며 항목을 제거해도 원본 파일은 삭제하지 않습니다. 사용자 지정 %환경변수%와 복원 전 자동 스냅샷으로 데이터를 보호합니다.",
-          f9_t: "GNU GPL-3.0 오픈소스",
-          f9_d: "코드는 완전 공개이며 텔레메트리와 계정이 없습니다. Windows GitHub Actions가 프런트엔드 빌드와 Rust 단위 테스트를 지속 실행합니다.",
+          f8_d: "데이터는 %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db에 저장되며 이전 테이블을 자동 마이그레이션합니다. 항목을 제거해도 원본 파일은 삭제하지 않으며, 사용자 지정 %환경변수%와 복원 전 자동 스냅샷으로 데이터를 보호합니다. GNU GPL-3.0 오픈소스, 텔레메트리 없음, 계정 불필요.",
+          f9_t: "7개 언어 지원, 시스템 연동",
+          f9_d: "简体中文、English、日本語、한국어、Deutsch、Español、Français를 내장하며 기본적으로 시스템 언어를 따르고 설정에서 고정할 수 있습니다. 항목 이름, 카테고리, 경로 등 개인 데이터는 번역되지 않습니다.",
           sc_title: "단축키와 사용 방법",
           sc_sub: "주요 글로벌 및 패널 단축키는 모두 설정에서 기록하고 변경할 수 있습니다.",
           th_action: "작업",
@@ -1405,6 +1412,7 @@
           m_size: "Größe des portablen ZIP",
           m_icons: "Eingebaute Offline-Symbole",
           m_themes: "Skins & Hell/Dunkel-Modi",
+          m_langs: "Eingebaute Sprachen",
           m_tests: "Rust-Unit-Tests",
           m_license: "Freie OSS · ohne Telemetrie",
           why_title: "Warum ShineKy",
@@ -1424,9 +1432,9 @@
           f7_t: "Fünf Skins und Acryl-Schleifeffekt",
           f7_d: "Aurora, Smaragd, Koralle, Violett und Schiefer mit Hell/Dunkel/System, Fensterecken, Transparenzregler und Windows-Acryl-Effekt.",
           f8_t: "Lokales SQLite und sicherer Datenschutz",
-          f8_d: "Daten liegen in %LOCALAPPDATA%\\ShineKy\\shineky.db. Alte Tabellen werden automatisch migriert, Entfernen löscht nie Originaldateien. Eigene %Umgebungsvariablen% und automatische Snapshots vor der Wiederherstellung schützen Ihre Daten.",
-          f9_t: "GNU GPL-3.0 Open Source",
-          f9_d: "Vollständig öffentlicher Code, keine Telemetrie, kein Konto. Windows GitHub Actions führt Frontend-Builds und Rust-Unit-Tests bei jeder Änderung aus.",
+          f8_d: "Daten liegen in %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db mit automatischer Migration alter Tabellen; Entfernen löscht nie Originaldateien, eigene %Variablen% und Snapshots vor der Wiederherstellung schützen lokale Daten. Open Source unter GNU GPL-3.0, ohne Telemetrie, ohne Konto.",
+          f9_t: "7 Oberflächensprachen, systemnah",
+          f9_d: "简体中文, English, 日本語, 한국어, Deutsch, Español und Français sind integriert, folgen standardmäßig der Systemsprache und lassen sich in den Einstellungen festlegen. Persönliche Daten wie Eintragsnamen, Kategorien und Pfade werden nie übersetzt.",
           sc_title: "Tastenkürzel & Verwendung",
           sc_sub: "Alle wichtigen globalen und Panel-Kürzel lassen sich in den Einstellungen frei aufnehmen und ändern.",
           th_action: "Aktion",
@@ -1486,6 +1494,7 @@
           m_size: "Tamaño del ZIP portable",
           m_icons: "Iconos sin conexión integrados",
           m_themes: "Skins y modos claro/oscuro",
+          m_langs: "Idiomas integrados",
           m_tests: "Pruebas unitarias Rust",
           m_license: "OSS libre · Sin telemetría",
           why_title: "Por qué elegir ShineKy",
@@ -1505,9 +1514,9 @@
           f7_t: "Cinco skins y efecto acrílico",
           f7_d: "Aurora, esmeralda, coral, violeta y pizarra con claro/oscuro/sistema, esquinas de ventana, control de opacidad y efecto acrílico de Windows.",
           f8_t: "SQLite local y seguridad sin pérdidas",
-          f8_d: "Los datos se guardan en %LOCALAPPDATA%\\ShineKy\\shineky.db. Migra tablas antiguas automáticamente y quitar entradas nunca elimina archivos originales. Variables %de entorno% y snapshot automático antes de restaurar protegen sus datos.",
-          f9_t: "Código abierto GNU GPL-3.0",
-          f9_d: "Código completamente público, sin telemetría y sin cuentas. GitHub Actions ejecuta continuamente compilación frontend y pruebas unitarias Rust en Windows.",
+          f8_d: "Los datos se guardan en %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db con migración automática de tablas antiguas; quitar entradas nunca elimina archivos originales, y las %variables% personalizadas y las instantáneas previas protegen sus datos. Código abierto bajo GNU GPL-3.0, sin telemetría ni cuenta.",
+          f9_t: "7 idiomas de interfaz, según el sistema",
+          f9_d: "简体中文, English, 日本語, 한국어, Deutsch, Español y Français integrados; siguen el idioma del sistema por defecto y pueden fijarse en Configuración. Los datos personales como nombres de elementos, categorías y rutas nunca se traducen.",
           sc_title: "Atajos y uso",
           sc_sub: "Todos los atajos globales y de panel pueden grabarse y modificarse libremente en la configuración.",
           th_action: "Acción",
@@ -1567,6 +1576,7 @@
           m_size: "Taille du ZIP portable",
           m_icons: "Icônes hors ligne intégrées",
           m_themes: "Skins et modes clair/sombre",
+          m_langs: "Langues intégrées",
           m_tests: "Tests unitaires Rust",
           m_license: "OSS libre · Sans télémétrie",
           why_title: "Pourquoi ShineKy",
@@ -1586,9 +1596,9 @@
           f7_t: "Cinq skins et effet acrylique",
           f7_d: "Aurore, émeraude, corail, violet et ardoise avec clair/sombre/système, coins de fenêtre, curseur d'opacité et effet acrylique Windows.",
           f8_t: "SQLite local et sécurité sans perte",
-          f8_d: "Les données sont stockées dans %LOCALAPPDATA%\\ShineKy\\shineky.db. Migre automatiquement les anciennes tables et retirer une entrée ne supprime jamais les fichiers d'origine. Variables %d'environnement% et instantané automatique avant restauration protègent vos données.",
-          f9_t: "Open source GNU GPL-3.0",
-          f9_d: "Code entièrement public, sans télémétrie ni compte. GitHub Actions exécute en continu la compilation frontend et les tests unitaires Rust sous Windows.",
+          f8_d: "Les données sont stockées dans %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db avec migration automatique des anciennes tables ; retirer une entrée ne supprime jamais les fichiers d'origine, et les %variables% personnalisées ainsi que les instantanés avant restauration protègent vos données. Open source sous GNU GPL-3.0, sans télémétrie ni compte.",
+          f9_t: "7 langues d'interface, selon le système",
+          f9_d: "简体中文, English, 日本語, 한국어, Deutsch, Español et Français sont intégrées, suivent par défaut la langue du système et peuvent être fixées dans les paramètres. Les données personnelles telles que noms d'éléments, catégories et chemins ne sont jamais traduites.",
           sc_title: "Raccourcis et utilisation",
           sc_sub: "Tous les raccourcis globaux et de panneau peuvent être enregistrés et modifiés librement dans les paramètres.",
           th_action: "Action",
@@ -1648,6 +1658,7 @@
           m_size: "Portable ZIP size",
           m_icons: "Built-in offline SVGs",
           m_themes: "Skins & acrylic modes",
+          m_langs: "Built-in UI languages",
           m_tests: "Automated Rust tests",
           m_license: "Free & open · Zero telemetry",
           why_title: "Why ShineKy",
@@ -1668,9 +1679,9 @@
           f7_t: "Five Skins & Acrylic Glass",
           f7_d: "Choose among Aurora, Emerald, Coral, Violet, and Slate skins with Light, Dark, or System themes, corner radius, opacity slider, and native Windows Acrylic blur.",
           f8_t: "Local SQLite & Non-Destructive Safety",
-          f8_d: "Data stays in %LOCALAPPDATA%\\ShineKy\\shineky.db with automatic migrations. Removing entries never deletes files on disk, and restoring backups writes a safety snapshot first.",
-          f9_t: "GNU GPL-3.0 Open Source",
-          f9_d: "Fully transparent source code with zero telemetry or accounts, backed by automated Windows CI builds and Rust unit tests.",
+          f8_d: "Data lives in %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db with automatic legacy table migration; removing an entry never deletes the original file, and custom %VARS% plus pre-restore snapshots protect local data. Open source under GNU GPL-3.0, zero telemetry, no account.",
+          f9_t: "7 interface languages, system-aware",
+          f9_d: "Built-in 简体中文, English, 日本語, 한국어, Deutsch, Español and Français follow the OS language by default and can be pinned in Settings. Personal data such as item names, categories and paths is never translated.",
           sc_title: "Shortcuts & Controls",
           sc_sub:
             "Every primary global and window shortcut can be customized in Settings.",
@@ -1726,7 +1737,7 @@
           { title: "ShineKy GitHub", meta: "网址 · github.com/WendellDai-TECH/ShineKy" },
         ],
         everything: [
-          { title: "ShineKy-v0.1.0-windows-x64-portable.zip", meta: "E:\\Downloads\\ · 27.9 MB" },
+          { title: "ShineKy-v0.1.1-windows-x64-portable.zip", meta: "E:\\Downloads\\ · 28.0 MB" },
           { title: "2026-Q4-Architecture.pdf", meta: "D:\\Workspace\\Docs\\" },
           { title: "Cargo.toml", meta: "E:\\Workspace\\ShineKy\\src-tauri\\" },
         ],
@@ -1761,16 +1772,16 @@
       let activeDlSource = "gitee";
       const downloadChannels = {
         gitee: {
-          tag: "v0.1.0",
+          tag: "v0.1.1",
           repo: "https://gitee.com/SmartVision/ShineKy",
-          zip: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip",
-          exe: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe",
+          zip: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.1/ShineKy-v0.1.1-windows-x64-portable.zip",
+          exe: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.1/ShineKy-v0.1.1-windows-x64.exe",
         },
         github: {
-          tag: "v0.1.0",
+          tag: "v0.1.1",
           repo: "https://github.com/WendellDai-TECH/ShineKy",
-          zip: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip",
-          exe: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe",
+          zip: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.1/ShineKy-v0.1.1-windows-x64-portable.zip",
+          exe: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.1/ShineKy-v0.1.1-windows-x64.exe",
         },
       };
       function applyDownloadChannel() {

@@ -376,7 +376,7 @@ export const KO: MessageTable = {
   ctx_change_icon: "아이콘 변경",
 
   about_title: "ShineKy 정보",
-  about_portable: "v0.1.0 · 포터블",
+  about_portable: "{version} · 포터블",
   about_tagline: "가볍고 현대적인 로컬 우선 Windows 빠른 실행 도구.",
   about_copyright: "© 2026 Wendell Dai · GNU GPL-3.0",
   quit_app: "ShineKy 종료",
@@ -547,7 +547,7 @@ export const KO: MessageTable = {
   sc_act_moveSelectionUp: "이전 항목 선택",
   sc_act_moveSelectionDown: "다음 항목 선택",
 
-  diag_app: "앱: ShineKy v0.1.0(포터블)",
+  diag_app: "앱: ShineKy {version}(포터블)",
   diag_copyright: "저작권: © 2026 Wendell Dai",
   diag_license: "라이선스: GNU GPL-3.0(https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE)",
   diag_runtime: "실행 환경: {env}",

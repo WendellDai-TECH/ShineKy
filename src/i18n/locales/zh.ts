@@ -372,7 +372,7 @@ export const ZH = {
   ctx_change_icon: "更换图标",
 
   about_title: "关于 ShineKy 闪启",
-  about_portable: "v0.1.0 · 免安装版",
+  about_portable: "{version} · 免安装版",
   about_tagline: "轻量、现代、本地优先的 Windows 快速启动器。",
   about_copyright: "© 2026 Wendell Dai · GNU GPL-3.0 开源协议",
   quit_app: "退出闪启",
@@ -544,7 +544,7 @@ export const ZH = {
   sc_act_moveSelectionUp: "选择上一项",
   sc_act_moveSelectionDown: "选择下一项",
 
-  diag_app: "应用：ShineKy 闪启 v0.1.0（免安装版）",
+  diag_app: "应用：ShineKy 闪启 {version}（免安装版）",
   diag_copyright: "版权：© 2026 Wendell Dai",
   diag_license: "开源协议：GNU GPL-3.0（https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE）",
   diag_runtime: "运行环境：{env}",

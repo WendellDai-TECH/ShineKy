@@ -8,7 +8,9 @@
 
 <p><strong>A lightweight, local-first Windows quick launcher built with Tauri 2, Rust, and Vue 3</strong></p>
 
-<p>Press <code>Alt+Space</code> to search apps, files, folders, URLs, Everything index, web engines, and terminal commands, or manage categorized visual boards from a single portable Windows executable.</p>
+<p>Press <code>Alt+Space</code> to search apps, files, folders, URLs, Everything index, web engines, and terminal commands, or manage categorized visual boards from a single portable Windows executable.
+
+<p>The interface ships in <strong>简体中文, English, 日本語, 한국어, Deutsch, Español and Français</strong>. It follows the OS language by default and can be pinned in Settings → General; personal data such as item names, categories and paths is never translated.</p></p>
 
 <p>
   <a href="https://github.com/WendellDai-TECH/ShineKy/releases"><img src="https://img.shields.io/github/v/release/WendellDai-TECH/ShineKy?label=release" alt="Release" /></a>

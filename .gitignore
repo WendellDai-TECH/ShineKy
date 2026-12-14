@@ -16,3 +16,8 @@ src-tauri/icons/ios/
 # Local workspace notes, memory logs, and private research docs stay local only.
 .workbuddy/
 docs/
+
+# Release artifacts are uploaded to GitHub/Gitee Releases, never committed.
+/ShineKy-v*-windows-x64*
+/SHA256SUMS.txt
+/release-stage*/
