@@ -1,0 +1,71 @@
+name: Build Portable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-portable:
+    name: Build Portable Windows x64
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build portable executable
+        run: npm run desktop
+
+      - name: Package portable artifacts & SHA256
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag }}"
+          $stage = "release-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "src-tauri/target/release/shineky.exe" "$stage/shineky.exe"
+          Copy-Item "README.md" "$stage/README.md"
+          Copy-Item "README.zh-CN.md" "$stage/README.zh-CN.md"
+          Copy-Item "LICENSE" "$stage/LICENSE"
+          $zip = "ShineKy-$tag-windows-x64-portable.zip"
+          $exe = "ShineKy-$tag-windows-x64.exe"
+          Copy-Item "src-tauri/target/release/shineky.exe" $exe
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $hZip = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $hExe = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$hZip  $zip"
+            "$hExe  $exe"
+          ) | Set-Content -Path "SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShineKy-${{ inputs.tag }}-portable
+          path: |
+            ShineKy-${{ inputs.tag }}-windows-x64-portable.zip
+            ShineKy-${{ inputs.tag }}-windows-x64.exe
+            SHA256SUMS.txt

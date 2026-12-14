@@ -11,6 +11,8 @@
 <p>Press <code>Alt+Space</code> to search apps, files, folders, URLs, Everything index, web engines, and terminal commands, or manage categorized visual boards from a single portable Windows executable.</p>
 
 <p>
+  <a href="https://github.com/WendellDai-TECH/ShineKy/releases"><img src="https://img.shields.io/github/v/release/WendellDai-TECH/ShineKy?label=release" alt="Release" /></a>
+  <a href="https://github.com/WendellDai-TECH/ShineKy/releases"><img src="https://img.shields.io/github/downloads/WendellDai-TECH/ShineKy/total" alt="Downloads" /></a>
   <a href="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml"><img src="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows CI" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
@@ -73,7 +75,7 @@ All primary hotkeys can be customized in **Settings → General / Quick Search**
 
 ShineKy currently ships as a portable Windows executable (`shineky.exe`) requiring Windows 10 or Windows 11 with Microsoft Edge WebView2 (pre-installed on modern Windows).
 
-1. Build or download the portable `shineky.exe` and place it in any folder.
+1. Download the latest portable package from [GitHub Releases](https://github.com/WendellDai-TECH/ShineKy/releases) (unzip `ShineKy-*-windows-x64-portable.zip` or run `ShineKy-*-windows-x64.exe` directly in any folder).
 2. Launch `shineky.exe`. The icon appears in the Windows system tray (double-click to open, right-click for **Open ShineKy**, **Settings**, and **Exit**).
 3. Drag files, folders, `.lnk`, or `.url` shortcuts onto the board, or click **Add** to register apps, folders, and websites.
 4. Press `Alt+Space` anytime to search and launch.

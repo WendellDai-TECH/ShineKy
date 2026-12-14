@@ -11,6 +11,8 @@
 <p>按下 <code>Alt+Space</code> 随时检索启动项、Everything 本地文件、网络搜索与终端命令，或通过左侧分类面板高效管理常用软件、文件夹与网址，单文件免安装运行。</p>
 
 <p>
+  <a href="https://github.com/WendellDai-TECH/ShineKy/releases"><img src="https://img.shields.io/github/v/release/WendellDai-TECH/ShineKy?label=release" alt="Release" /></a>
+  <a href="https://github.com/WendellDai-TECH/ShineKy/releases"><img src="https://img.shields.io/github/downloads/WendellDai-TECH/ShineKy/total" alt="Downloads" /></a>
   <a href="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml"><img src="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows CI" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
@@ -73,7 +75,7 @@
 
 当前采用免安装单文件发布形态，适用于 Windows 10 / 11（需已安装系统自带的 Microsoft Edge WebView2）。
 
-1. 获取或自行编译 `shineky.exe`，放入任意文件夹双击运行。
+1. 前往 [GitHub Releases](https://github.com/WendellDai-TECH/ShineKy/releases) 下载最新免安装版（解压 `ShineKy-*-windows-x64-portable.zip` 或直接将单文件 `ShineKy-*-windows-x64.exe` 放入任意文件夹双击运行）。
 2. 程序常驻右下角系统托盘（双击打开主窗口，右键菜单包含「打开闪启」「设置」「退出」）。
 3. 将桌面快捷方式、程序、文件夹或 `.url` 直接拖进窗口即可添加，也可以点击顶部「添加」手动创建。
 4. 随时按 `Alt+Space` 呼出快速搜索，输入关键词回车启动。
