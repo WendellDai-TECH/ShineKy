@@ -389,3 +389,32 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
   - 用户确认 `.preview-deps/` 与 `.workbuddy/memory/` 纳入提交范围。
   - 提交 `4e44af1`（`feat: ShineKy Windows 快速启动器首次提交`），35 个文件、15,753 行插入，工作区干净。
   - 已排除：`.workbuddy/db-backups/`（含用户路径的本机库备份）、`docs/_rea_work/`（Ghidra/REA 中间产物）、`node_modules/`、`dist/`、`src-tauri/target/`。密钥类文件扫描无命中。
+
+## 2026-12-14 第二轮功能增强与 Rolan 数据转换
+
+- **Everything 本地文件搜索（零外部依赖 IPC 接入）**：
+  - 新增 `src-tauri/src/everything.rs`，按 voidtools 官方 `everything_ipc.h` 协议通过 `EVERYTHING_TASKBAR_NOTIFICATION`（含 1.5a 兼容）发送 `EVERYTHING_IPC_COPYDATAQUERYW (2)` 的 `WM_COPYDATA` 查询，并用 `HWND_MESSAGE` 窗口接收回传的 `EVERYTHING_IPC_LISTW` 数据。
+  - 修复 `WM_COPYDATA` 同步发送消息不会自动唤醒 `GetMessageW` 导致等待 2 秒超时的问题，在收到回复后立即 `PostMessageW(hwnd, WM_APP, 0, 0)` 唤醒；新增 `search_everything` 与 `open_local_path` 命令。
+  - 前端快速搜索「Everything」选项卡支持 `/all`、`/f`、`/fo` 过滤、防抖查询、结果计数、回车或点击直接打开、右键定位所在目录、F3 展开至最多 100 项，未运行 Everything 时显示诚实提示。
+  - 实测本机 Everything 1.4.1.1032 服务实时 IPC 查询 `ShineKy.html` 耗时约 110ms，返回真实路径 `E:\Workspace\WorkPlatform\OtherProject\ShineKy\ShineKy.html`。
+- **命令行执行（独立可见终端窗口）**：
+  - 新增 `run_terminal_command` 命令，通过 `CREATE_NEW_CONSOLE` 打开可见的 `cmd.exe`（使用 `CommandExt::raw_arg` 保留原始命令引号与管道）或 `powershell.exe` 窗口，支持切换“执行后保留窗口 / 自动关闭”，不静默后台执行。
+  - 快速搜索「命令行」选项卡支持输入命令回车执行、CMD / PowerShell 切换及最近命令历史（持久化到 `terminal_history`）。
+- **托盘设置入口与快速搜索底部栏固定**：
+  - 系统托盘右键菜单新增「设置」项（`打开闪启` / `设置` / `退出`），点击后恢复主窗口并直接进入设置页（`tray-open-settings`）。
+  - 修复 `.quick-content` 缺少 `flex: 1; min-height: 0` 导致底部操作说明与设置栏随结果条数上下浮动的问题，现已固定贴底（CUA 截图已确认）。
+- **启动项移除、拖拽归类、分类与项目排序及快捷键显隐切换**：
+  - 右键菜单「移除启动记录」更名为「移除启动项」，并用应用内确认弹窗替代 `window.confirm()`（同时替换删除分类的 `window.confirm()`），避免无边框透明 WebView2 中原生确认框被拦截，移除时仍严格保留本机原文件。
+  - 采用指针事件实现主界面拖拽交互（避免与 Tauri `dragDropEnabled: true` 外部文件拖入冲突）：
+    - 启动项拖到左侧分类栏可直接移动所属分类；
+    - 启动项在当前分类面板内拖动到其他项目上可调整顺序，SQLite `item` 表自动迁移新增 `sort_order` 列并新增 `reorder_items` 持久化；
+    - 左侧分类栏长按（260ms）分类后拖动可调整分类顺序；设置 → 分类面板直接按住分类行拖动也可调整顺序，自动持久化 `categories`。
+  - 全局快捷键钩子改为在 `WH_KEYBOARD_LL` 中通过 `run_on_main_thread` 异步派发并修正 `PRESSED_SHORTCUT_KEY` 释放条件，新增 `QUICK_SEARCH_SOURCE` 状态与 `toggle_quick_source`，统一 `Alt+Space`、`Alt+Shift+Space`、双击 Ctrl/Alt 以及 `Alt+1~4` 四个选项卡快捷键的“按一次显示、再按一次隐藏”行为（实机验证三组快捷键均通过）。
+- **Rolan 数据分析与备份转换**：
+  - 解析确认 `D:\Softstore\Rolan\Data`（4,565B）与 `Settings`（546B）为标准 raw Deflate（`wbits=-15`）压缩的 UTF-8 JSON（共 10 个分组、134 条原始条目）。
+  - 已生成符合 ShineKy `BackupPayload` 格式的备份文件 `.workbuddy/db-backups/rolan-to-shineky-backup.json`（已被 `.gitignore` 排除出 Git），包含 117 条去重且本机存在的有效启动项（114 个文件、2 个文件夹、1 个由 Edge PWA 转换的网址 `https://regex101.com/`）及保留现有顺序并合并 `系统工具`、`其它工具` 的 11 个分类；跳过了 12 条 Rolan 内部重复路径和 5 条本机已失效路径，并在临时数据库副本上验证合并导入无报错。
+- **构建与测试结果**：
+  - `npm run build`（`vue-tsc --noEmit && vite build`）：通过。
+  - `cargo fmt --manifest-path src-tauri/Cargo.toml --check`：通过。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：14/14 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化）。
+  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe` 已重启运行。

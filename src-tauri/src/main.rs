@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod everything;
 mod icon;
 mod store;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     OnceLock,
 };
 use tauri::{Emitter, Manager};
@@ -12,11 +13,11 @@ static SHORTCUT_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 #[cfg(windows)]
 static PRESSED_SHORTCUT_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[cfg(windows)]
-static PRESSED_SHORTCUT_EVENT: std::sync::atomic::AtomicBool = AtomicBool::new(false);
-#[cfg(windows)]
 static SHORTCUT_RECORDING: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static QUICK_SEARCH_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static QUICK_SEARCH_SOURCE: AtomicUsize = AtomicUsize::new(0);
 #[cfg(windows)]
 static SHORTCUT_BINDINGS: OnceLock<std::sync::RwLock<ShortcutBindings>> = OnceLock::new();
 #[cfg(windows)]
@@ -76,7 +77,10 @@ fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
                 if prev > 0 && now.saturating_sub(prev) <= DOUBLE_TAP_WINDOW_MS {
                     LAST_CTRL_TAP_MS.store(0, Ordering::Release);
                     if let Some(app) = SHORTCUT_APP.get() {
-                        let _ = toggle_between_main_and_quick(app);
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            let _ = toggle_between_main_and_quick(&handle);
+                        });
                     }
                 }
             }
@@ -87,7 +91,10 @@ fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
                 if prev > 0 && now.saturating_sub(prev) <= DOUBLE_TAP_WINDOW_MS {
                     LAST_ALT_TAP_MS.store(0, Ordering::Release);
                     if let Some(app) = SHORTCUT_APP.get() {
-                        let _ = toggle_between_main_and_quick(app);
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            let _ = toggle_between_main_and_quick(&handle);
+                        });
                     }
                 }
             }
@@ -101,7 +108,6 @@ fn set_shortcut_recording(recording: bool) {
     SHORTCUT_RECORDING.store(recording, Ordering::Release);
     if !recording {
         PRESSED_SHORTCUT_KEY.store(0, Ordering::Release);
-        PRESSED_SHORTCUT_EVENT.store(false, Ordering::Release);
     }
 }
 
@@ -109,6 +115,14 @@ fn set_shortcut_recording(recording: bool) {
 #[tauri::command]
 fn set_quick_search_active(active: bool) {
     QUICK_SEARCH_ACTIVE.store(active, Ordering::Release);
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn set_quick_search_source(source: usize) {
+    if source < 4 {
+        QUICK_SEARCH_SOURCE.store(source, Ordering::Release);
+    }
 }
 
 #[cfg(windows)]
@@ -130,6 +144,9 @@ fn set_shortcut_recording(_recording: bool) {}
 #[cfg(not(windows))]
 #[tauri::command]
 fn set_quick_search_active(_active: bool) {}
+#[cfg(not(windows))]
+#[tauri::command]
+fn set_quick_search_source(_source: usize) {}
 #[cfg(not(windows))]
 #[tauri::command]
 fn update_shortcut_bindings(_shortcuts: String) -> Result<(), String> {
@@ -193,27 +210,30 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
         if is_key_down {
             if let Some(shortcut) = matched_shortcut(key.vkCode) {
                 if has_modifier || foreground {
-                    let already_pressed = PRESSED_SHORTCUT_KEY
-                        .compare_exchange(0, key.vkCode, Ordering::AcqRel, Ordering::Acquire)
-                        .is_err();
-                    if !already_pressed && !PRESSED_SHORTCUT_EVENT.swap(true, Ordering::AcqRel) {
+                    let prev = PRESSED_SHORTCUT_KEY.swap(key.vkCode, Ordering::AcqRel);
+                    if prev != key.vkCode {
                         if let Some(app) = SHORTCUT_APP.get() {
-                            let event_name = shortcut.event();
-                            let handled = if event_name == "quick-search" {
-                                toggle_quick_search(app)
-                            } else if event_name == "main-window" {
-                                toggle_between_main_and_quick(app)
-                            } else {
-                                Ok(())
-                            };
-                            match handled
-                                .and_then(|_| Ok(app.emit("global-shortcut-pressed", event_name)?))
-                            {
-                                Ok(()) => {}
-                                Err(error) => {
-                                    eprintln!("Global shortcut event emit failed: {error}")
+                            let handle = app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                let event_name = shortcut.event();
+                                let handled = match shortcut {
+                                    GlobalShortcut::QuickSearch => toggle_quick_search(&handle),
+                                    GlobalShortcut::MainWindow => {
+                                        toggle_between_main_and_quick(&handle)
+                                    }
+                                    GlobalShortcut::Source(index) => {
+                                        toggle_quick_source(&handle, index)
+                                    }
+                                    _ => Ok(()),
+                                };
+                                if let Err(error) = handled.and_then(|_| {
+                                    handle
+                                        .emit("global-shortcut-pressed", event_name)
+                                        .map_err(|e| e.into())
+                                }) {
+                                    eprintln!("Global shortcut dispatch failed: {error}");
                                 }
-                            }
+                            });
                         }
                     }
                     return 1;
@@ -221,10 +241,10 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
             }
         }
         if key_up {
-            if PRESSED_SHORTCUT_KEY.load(Ordering::Acquire) == key.vkCode {
+            let tracked = PRESSED_SHORTCUT_KEY.load(Ordering::Acquire);
+            if tracked != 0 && (tracked == key.vkCode || !has_modifier) {
                 PRESSED_SHORTCUT_KEY.store(0, Ordering::Release);
-                PRESSED_SHORTCUT_EVENT.store(false, Ordering::Release);
-                if has_modifier || foreground {
+                if tracked == key.vkCode && (has_modifier || foreground) {
                     return 1;
                 }
             }
@@ -241,6 +261,7 @@ fn toggle_quick_search(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error:
         if visible {
             window.hide()?;
             QUICK_SEARCH_ACTIVE.store(false, Ordering::Release);
+            let _ = window.emit("quick-search-dismiss", ());
         } else {
             if let Some(main) = app.get_webview_window("main") {
                 main.hide()?;
@@ -255,10 +276,39 @@ fn toggle_quick_search(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error:
 }
 
 #[cfg(windows)]
+fn toggle_quick_source(
+    app: &tauri::AppHandle,
+    index: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(window) = app.get_webview_window("quick_search") {
+        let visible = window.is_visible()?;
+        if visible && QUICK_SEARCH_SOURCE.load(Ordering::Acquire) == index {
+            window.hide()?;
+            QUICK_SEARCH_ACTIVE.store(false, Ordering::Release);
+            let _ = window.emit("quick-search-dismiss", ());
+            return Ok(());
+        }
+        if let Some(main) = app.get_webview_window("main") {
+            main.hide()?;
+        }
+        QUICK_SEARCH_SOURCE.store(index, Ordering::Release);
+        QUICK_SEARCH_ACTIVE.store(true, Ordering::Release);
+        let _ = window.emit("quick-search-source", index);
+        if !visible {
+            window.center()?;
+            window.show()?;
+        }
+        window.set_focus()?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn toggle_between_main_and_quick(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(window) = app.get_webview_window("quick_search") {
         if window.is_visible()? {
             window.hide()?;
+            let _ = window.emit("quick-search-dismiss", ());
             if let Some(main) = app.get_webview_window("main") {
                 main.unminimize()?;
                 main.show()?;
@@ -269,7 +319,9 @@ fn toggle_between_main_and_quick(app: &tauri::AppHandle) -> Result<(), Box<dyn s
         }
     }
     if let Some(main) = app.get_webview_window("main") {
-        if main.is_visible()? {
+        let visible = main.is_visible()?;
+        let minimized = main.is_minimized().unwrap_or(false);
+        if visible && !minimized {
             main.hide()?;
         } else {
             main.unminimize()?;
@@ -735,6 +787,10 @@ fn reassign_category(
     state.rename_category(&from_category, &to_category)
 }
 #[tauri::command]
+fn reorder_items(ids: Vec<i64>, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+    state.reorder_items(&ids)
+}
+#[tauri::command]
 fn check_invalid_items(state: tauri::State<'_, store::Store>) -> Result<Vec<store::Item>, String> {
     let items = state.list()?;
     let custom_vars = load_custom_env_vars(&state);
@@ -853,6 +909,94 @@ fn open_web_url(url: String, state: tauri::State<'_, store::Store>) -> Result<()
         return Err("仅支持打开有效的 HTTP(S) 网址".into());
     }
     launch_url_with_preference(trimmed, &state)
+}
+
+#[tauri::command]
+async fn search_everything(
+    query: String,
+    max_results: Option<u32>,
+) -> Result<everything::EverythingSearchResponse, String> {
+    let limit = max_results.unwrap_or(100);
+    tauri::async_runtime::spawn_blocking(move || everything::query(&query, limit))
+        .await
+        .map_err(|e| format!("Everything 查询线程异常：{e}"))
+}
+
+#[tauri::command]
+fn open_local_path(path: String) -> Result<(), String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.chars().any(char::is_control) {
+        return Err("路径无效或超过长度限制".into());
+    }
+    let target = std::path::Path::new(trimmed);
+    if !target.is_absolute() || !target.exists() {
+        return Err("目标文件或文件夹已不存在".into());
+    }
+    open::that(target).map_err(|e| format!("无法打开：{e}"))
+}
+
+fn validate_terminal_command(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请输入要执行的命令".into());
+    }
+    if trimmed.len() > 4096 {
+        return Err("命令长度超过 4096 字符限制".into());
+    }
+    if trimmed.chars().any(|c| c == '\0' || c == '\r' || c == '\n') {
+        return Err("命令不能包含换行符或空字符".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+fn run_terminal_command(
+    command: String,
+    shell: Option<String>,
+    keep_open: Option<bool>,
+) -> Result<(), String> {
+    let cmd_text = validate_terminal_command(&command)?;
+    let use_powershell = matches!(
+        shell.as_deref().map(str::trim),
+        Some("powershell" | "pwsh" | "ps")
+    );
+    let keep = keep_open.unwrap_or(true);
+    let work_dir = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+
+        let mut proc = if use_powershell {
+            let mut p = std::process::Command::new("powershell.exe");
+            if keep {
+                p.arg("-NoExit");
+            }
+            p.args(["-Command", &cmd_text]);
+            p
+        } else {
+            let mut p = std::process::Command::new("cmd.exe");
+            let flag = if keep { "/K" } else { "/C" };
+            p.raw_arg(format!("{flag} {cmd_text}"));
+            p
+        };
+        if let Some(dir) = work_dir {
+            proc.current_dir(dir);
+        }
+        proc.creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map_err(|e| format!("无法启动终端窗口：{e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (use_powershell, keep, work_dir, cmd_text);
+        Err("命令行终端启动仅支持 Windows 桌面端".into())
+    }
 }
 #[tauri::command]
 fn test_proxy_connection(mode: String, host: String, port: u16) -> Result<String, String> {
@@ -1403,8 +1547,9 @@ fn main() {
                 tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
             };
             let show = MenuItem::with_id(app, "show", "打开闪启", true, None::<&str>)?;
+            let settings = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
             TrayIconBuilder::new()
                 .tooltip("ShineKy 闪启")
                 .icon(
@@ -1414,10 +1559,15 @@ fn main() {
                 )
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, e| {
-                    if e.id.as_ref() == "quit" {
-                        app.exit(0)
-                    } else {
+                .on_menu_event(|app, e| match e.id.as_ref() {
+                    "quit" => app.exit(0),
+                    "settings" => {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.emit("tray-open-settings", ());
+                        }
+                        restore(app)
+                    }
+                    _ => {
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.emit("tray-open-main", ());
                         }
@@ -1490,11 +1640,15 @@ fn main() {
             open_data_dir,
             rename_category,
             reassign_category,
+            reorder_items,
             check_invalid_items,
             backup_export,
             backup_restore,
             detect_browsers,
             open_web_url,
+            search_everything,
+            open_local_path,
+            run_terminal_command,
             test_proxy_connection,
             get_autostart,
             set_autostart,
@@ -1507,6 +1661,7 @@ fn main() {
             settings_set,
             set_shortcut_recording,
             set_quick_search_active,
+            set_quick_search_source,
             update_shortcut_bindings
         ])
         .run(tauri::generate_context!())
@@ -1580,6 +1735,17 @@ mod drop_import_tests {
         assert_eq!(
             expand_env_vars_with_list(r"%UNKNOWN_SHINEKY_VAR%\a.txt", &custom),
             r"%UNKNOWN_SHINEKY_VAR%\a.txt"
+        );
+    }
+
+    #[test]
+    fn validates_terminal_commands_strictly() {
+        assert!(validate_terminal_command("").is_err());
+        assert!(validate_terminal_command("   ").is_err());
+        assert!(validate_terminal_command("echo hi\ncalc").is_err());
+        assert_eq!(
+            validate_terminal_command("  ipconfig /all  ").unwrap(),
+            "ipconfig /all"
         );
     }
 }

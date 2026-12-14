@@ -40,3 +40,16 @@ export interface BackupRestoreSummary {
   restored_settings: number;
   safety_backup_path: string;
 }
+export interface EverythingItem {
+  name: string;
+  path: string;
+  full_path: string;
+  is_folder: boolean;
+}
+export interface EverythingSearchResponse {
+  available: boolean;
+  total: number;
+  items: EverythingItem[];
+  message: string | null;
+}
+export type TerminalShell = "cmd" | "powershell";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
@@ -43,8 +43,10 @@ import { api } from "./bridge";
 import type {
   DetectedBrowser,
   EnvVarEntry,
+  EverythingItem,
   LauncherItem,
   NetworkProxyConfig,
+  TerminalShell,
   UiTheme,
   WebSearchEngine,
 } from "./types";
@@ -153,6 +155,14 @@ const items = ref<LauncherItem[]>([]),
   newEngineKeyword = ref(""),
   newEngineName = ref(""),
   newEngineUrl = ref(""),
+  everythingItems = ref<EverythingItem[]>([]),
+  everythingTotal = ref(0),
+  everythingAvailable = ref(true),
+  everythingLoading = ref(false),
+  everythingMessage = ref<string | null>(null),
+  terminalShell = ref<TerminalShell>("cmd"),
+  terminalKeepOpen = ref(true),
+  terminalHistory = ref<string[]>([]),
   proxyConfig = ref<NetworkProxyConfig>({
     mode: "system",
     host: "127.0.0.1",
@@ -166,6 +176,34 @@ const items = ref<LauncherItem[]>([]),
   newEnvKey = ref(""),
   newEnvValue = ref(""),
   contextMenu = ref<{ item: LauncherItem; x: number; y: number } | null>(null);
+const removingItem = ref<LauncherItem | null>(null);
+const deletingCategory = ref<string | null>(null);
+const draggingItem = ref<LauncherItem | null>(null);
+const draggingItemPos = ref({ x: 0, y: 0 });
+const draggingItemTargetIndex = ref<number | null>(null);
+const draggingItemOverId = ref<number | null>(null);
+const draggingItemOverIndex = ref<number | null>(null);
+let dragCandidate: { item: LauncherItem; startX: number; startY: number } | null =
+  null;
+let suppressNextItemClick = false;
+let suppressClickTimer = 0;
+const reorderingCategory = ref<{
+  mode: "sidebar" | "settings";
+  fromIndex: number;
+  name: string;
+} | null>(null);
+const reorderingCategoryTargetIndex = ref<number | null>(null);
+const reorderingCategoryPos = ref({ x: 0, y: 0 });
+let categoryLongPressTimer = 0;
+let categoryDragCandidate: {
+  mode: "sidebar" | "settings";
+  fromIndex: number;
+  name: string;
+  startX: number;
+  startY: number;
+} | null = null;
+let suppressNextCategoryClick = false;
+let suppressCategoryClickTimer = 0;
 const settingsPages = [
     "常规",
     "外观",
@@ -388,29 +426,213 @@ async function copyItemTarget(x: LauncherItem) {
     toast("当前环境无法写入剪贴板");
   }
 }
-async function remove(x: LauncherItem) {
-  if (
-    !window.confirm(
-      `只从闪启中移除「${x.name}」的启动记录？\n原文件不会被删除。`,
-    )
-  )
-    return;
+function remove(x: LauncherItem) {
+  removingItem.value = x;
+}
+function cancelRemoveItem() {
+  removingItem.value = null;
+}
+async function confirmRemoveItem() {
+  const target = removingItem.value;
+  if (!target) return;
   try {
-    await api.removeItem(x.id);
+    await api.removeItem(target.id);
+    removingItem.value = null;
+    if (selectedItemId.value === target.id) selectedItemId.value = null;
     await reload();
-    toast("已移除项目记录");
+    toast(`已移除启动项「${target.name}」（原文件未删除）`);
   } catch (e) {
     notifyError(e);
   }
+}
+function hitTestUserCategoryIndex(clientX: number, clientY: number): number | null {
+  const buttons = document.querySelectorAll<HTMLElement>(
+    ".sidebar button.category[data-category-index]",
+  );
+  for (const button of buttons) {
+    const rect = button.getBoundingClientRect();
+    if (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      const idx = Number(button.dataset.categoryIndex);
+      if (Number.isInteger(idx) && idx >= 0 && idx < userCategories.value.length) {
+        return idx;
+      }
+    }
+  }
+  return null;
+}
+function hitTestItemTile(
+  clientX: number,
+  clientY: number,
+): { id: number; index: number } | null {
+  if (categories.value[selected.value] === "最近使用") return null;
+  const tiles = document.querySelectorAll<HTMLElement>(
+    ".item-grid button.item-tile[data-item-id]",
+  );
+  for (let i = 0; i < tiles.length; i += 1) {
+    const rect = tiles[i].getBoundingClientRect();
+    if (
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      const id = Number(tiles[i].dataset.itemId);
+      if (Number.isFinite(id)) return { id, index: i };
+    }
+  }
+  return null;
+}
+async function reorderItemInCurrentCategory(
+  movingItem: LauncherItem,
+  targetItemId: number,
+) {
+  if (movingItem.id === targetItemId) return;
+  if (categories.value[selected.value] === "最近使用") return;
+  const currentList = [...sortedItems.value];
+  const fromIndex = currentList.findIndex((item) => item.id === movingItem.id);
+  const toIndex = currentList.findIndex((item) => item.id === targetItemId);
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+  const [moved] = currentList.splice(fromIndex, 1);
+  currentList.splice(toIndex, 0, moved);
+  const orderedIds = currentList.map((item) => item.id);
+  const remainingInCategory = items.value
+    .filter(
+      (item) =>
+        item.category === movingItem.category && !orderedIds.includes(item.id),
+    )
+    .map((item) => item.id);
+  const finalIds = [...orderedIds, ...remainingInCategory];
+  if (sort.value !== "manual") sort.value = "manual";
+  try {
+    await api.reorderItems(finalIds);
+    await reload();
+    toast(`已调整「${movingItem.name}」的顺序`);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+const draggingItemSourceIndex = computed(() => {
+  if (!draggingItem.value) return -1;
+  return sortedItems.value.findIndex((x) => x.id === draggingItem.value?.id);
+});
+const draggingItemOverName = computed(() => {
+  if (draggingItemOverId.value === null) return "";
+  return (
+    sortedItems.value.find((x) => x.id === draggingItemOverId.value)?.name || ""
+  );
+});
+async function moveItemToCategory(item: LauncherItem, targetCategory: string) {
+  if (!targetCategory || targetCategory === item.category) return;
+  try {
+    await api.updateItem(
+      item.id,
+      item.name,
+      item.target,
+      item.kind,
+      targetCategory,
+    );
+    await reload();
+    toast(`已将「${item.name}」移动到「${targetCategory}」`);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+function cleanupItemDragListeners() {
+  window.removeEventListener("pointermove", onItemPointerMove);
+  window.removeEventListener("pointerup", onItemPointerUp);
+  window.removeEventListener("pointercancel", onItemPointerCancel);
+}
+function onItemPointerDown(x: LauncherItem, event: PointerEvent) {
+  if (event.button !== 0) return;
+  if (isQuickWindow || screen.value !== "home") return;
+  dragCandidate = {
+    item: x,
+    startX: event.clientX,
+    startY: event.clientY,
+  };
+  window.addEventListener("pointermove", onItemPointerMove);
+  window.addEventListener("pointerup", onItemPointerUp);
+  window.addEventListener("pointercancel", onItemPointerCancel);
+}
+function onItemPointerMove(event: PointerEvent) {
+  if (!dragCandidate) return;
+  if (!draggingItem.value) {
+    const dist = Math.hypot(
+      event.clientX - dragCandidate.startX,
+      event.clientY - dragCandidate.startY,
+    );
+    if (dist < 6) return;
+    draggingItem.value = dragCandidate.item;
+  }
+  draggingItemPos.value = { x: event.clientX, y: event.clientY };
+  const catIdx = hitTestUserCategoryIndex(
+    event.clientX,
+    event.clientY,
+  );
+  draggingItemTargetIndex.value = catIdx;
+  if (catIdx !== null) {
+    draggingItemOverId.value = null;
+    draggingItemOverIndex.value = null;
+  } else {
+    const tileHit = hitTestItemTile(event.clientX, event.clientY);
+    draggingItemOverId.value = tileHit ? tileHit.id : null;
+    draggingItemOverIndex.value = tileHit ? tileHit.index : null;
+  }
+}
+function onItemPointerUp(event: PointerEvent) {
+  cleanupItemDragListeners();
+  const active = draggingItem.value;
+  const targetIdx = active
+    ? hitTestUserCategoryIndex(event.clientX, event.clientY)
+    : null;
+  const tileHit =
+    active && targetIdx === null
+      ? hitTestItemTile(event.clientX, event.clientY)
+      : null;
+  dragCandidate = null;
+  draggingItem.value = null;
+  draggingItemTargetIndex.value = null;
+  draggingItemOverId.value = null;
+  draggingItemOverIndex.value = null;
+  if (active) {
+    suppressNextItemClick = true;
+    window.clearTimeout(suppressClickTimer);
+    suppressClickTimer = window.setTimeout(() => {
+      suppressNextItemClick = false;
+    }, 100);
+    if (targetIdx !== null) {
+      const targetCategory = userCategories.value[targetIdx];
+      if (targetCategory && targetCategory !== active.category) {
+        void moveItemToCategory(active, targetCategory);
+      }
+    } else if (tileHit && tileHit.id !== active.id) {
+      void reorderItemInCurrentCategory(active, tileHit.id);
+    }
+  }
+}
+function onItemPointerCancel() {
+  cleanupItemDragListeners();
+  dragCandidate = null;
+  draggingItem.value = null;
+  draggingItemTargetIndex.value = null;
+  draggingItemOverId.value = null;
+  draggingItemOverIndex.value = null;
 }
 function open(x: LauncherItem) {
   triggerLaunch(x);
 }
 function onItemClick(x: LauncherItem) {
+  if (suppressNextItemClick) return;
   selectedItemId.value = x.id;
   if (openMode.value === "click") triggerLaunch(x);
 }
 function onItemDoubleClick(x: LauncherItem) {
+  if (suppressNextItemClick) return;
   selectedItemId.value = x.id;
   triggerLaunch(x);
 }
@@ -445,6 +667,7 @@ async function launch(x: LauncherItem) {
   }
 }
 function selectCategory(index: number) {
+  if (suppressNextCategoryClick) return;
   selected.value = index;
   if (rememberLastCategory.value) {
     void api.settingsSet(
@@ -452,6 +675,167 @@ function selectCategory(index: number) {
       categories.value[index] || "常用收藏",
     );
   }
+}
+async function reorderUserCategory(fromIndex: number, toIndex: number) {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= userCategories.value.length ||
+    toIndex >= userCategories.value.length
+  ) {
+    return;
+  }
+  const activeCategoryName = categories.value[selected.value];
+  const next = [...userCategories.value];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  userCategories.value = next;
+  const updatedSelected = categories.value.indexOf(activeCategoryName);
+  if (updatedSelected >= 0) selected.value = updatedSelected;
+  await saveUserCategories();
+  toast(`已调整分类「${moved}」的顺序`);
+}
+function hitTestReorderCategoryIndex(
+  mode: "sidebar" | "settings",
+  clientX: number,
+  clientY: number,
+): number | null {
+  const selector =
+    mode === "sidebar"
+      ? ".sidebar button.category[data-category-index]"
+      : ".setting-row[data-settings-category-index]";
+  const attr = mode === "sidebar" ? "categoryIndex" : "settingsCategoryIndex";
+  const elements = Array.from(document.querySelectorAll<HTMLElement>(selector));
+  if (!elements.length) return null;
+  for (const el of elements) {
+    const rect = el.getBoundingClientRect();
+    if (
+      clientX >= rect.left - 24 &&
+      clientX <= rect.right + 24 &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
+    ) {
+      const idx = Number(el.dataset[attr]);
+      if (Number.isInteger(idx) && idx >= 0 && idx < userCategories.value.length) {
+        return idx;
+      }
+    }
+  }
+  const firstRect = elements[0].getBoundingClientRect();
+  const lastRect = elements[elements.length - 1].getBoundingClientRect();
+  if (clientX >= firstRect.left - 40 && clientX <= firstRect.right + 40) {
+    if (clientY < firstRect.top) return 0;
+    if (clientY > lastRect.bottom) return userCategories.value.length - 1;
+  }
+  return null;
+}
+function cleanupCategoryReorderListeners() {
+  window.clearTimeout(categoryLongPressTimer);
+  window.removeEventListener("pointermove", onCategoryReorderPointerMove);
+  window.removeEventListener("pointerup", onCategoryReorderPointerUp);
+  window.removeEventListener("pointercancel", onCategoryReorderCancel);
+}
+function onSidebarCategoryPointerDown(index: number, event: PointerEvent) {
+  if (event.button !== 0 || index >= userCategories.value.length) return;
+  const name = userCategories.value[index];
+  if (!name) return;
+  cleanupCategoryReorderListeners();
+  categoryDragCandidate = {
+    mode: "sidebar",
+    fromIndex: index,
+    name,
+    startX: event.clientX,
+    startY: event.clientY,
+  };
+  categoryLongPressTimer = window.setTimeout(() => {
+    if (!categoryDragCandidate || categoryDragCandidate.mode !== "sidebar") return;
+    reorderingCategory.value = {
+      mode: "sidebar",
+      fromIndex: categoryDragCandidate.fromIndex,
+      name: categoryDragCandidate.name,
+    };
+    reorderingCategoryTargetIndex.value = categoryDragCandidate.fromIndex;
+    reorderingCategoryPos.value = {
+      x: categoryDragCandidate.startX,
+      y: categoryDragCandidate.startY,
+    };
+  }, 260);
+  window.addEventListener("pointermove", onCategoryReorderPointerMove);
+  window.addEventListener("pointerup", onCategoryReorderPointerUp);
+  window.addEventListener("pointercancel", onCategoryReorderCancel);
+}
+function onSettingsCategoryPointerDown(index: number, event: PointerEvent) {
+  if (event.button !== 0 || index >= userCategories.value.length) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("button, input")) return;
+  const name = userCategories.value[index];
+  if (!name || renamingCategory.value === name) return;
+  cleanupCategoryReorderListeners();
+  categoryDragCandidate = {
+    mode: "settings",
+    fromIndex: index,
+    name,
+    startX: event.clientX,
+    startY: event.clientY,
+  };
+  window.addEventListener("pointermove", onCategoryReorderPointerMove);
+  window.addEventListener("pointerup", onCategoryReorderPointerUp);
+  window.addEventListener("pointercancel", onCategoryReorderCancel);
+}
+function onCategoryReorderPointerMove(event: PointerEvent) {
+  if (!categoryDragCandidate) return;
+  if (!reorderingCategory.value) {
+    const dist = Math.hypot(
+      event.clientX - categoryDragCandidate.startX,
+      event.clientY - categoryDragCandidate.startY,
+    );
+    if (categoryDragCandidate.mode === "sidebar") {
+      if (dist > 8) {
+        cleanupCategoryReorderListeners();
+        categoryDragCandidate = null;
+      }
+      return;
+    }
+    if (dist < 5) return;
+    reorderingCategory.value = {
+      mode: "settings",
+      fromIndex: categoryDragCandidate.fromIndex,
+      name: categoryDragCandidate.name,
+    };
+  }
+  reorderingCategoryPos.value = { x: event.clientX, y: event.clientY };
+  reorderingCategoryTargetIndex.value = hitTestReorderCategoryIndex(
+    reorderingCategory.value.mode,
+    event.clientX,
+    event.clientY,
+  );
+}
+function onCategoryReorderPointerUp(event: PointerEvent) {
+  cleanupCategoryReorderListeners();
+  const active = reorderingCategory.value;
+  const targetIdx = active
+    ? hitTestReorderCategoryIndex(active.mode, event.clientX, event.clientY)
+    : null;
+  categoryDragCandidate = null;
+  reorderingCategory.value = null;
+  reorderingCategoryTargetIndex.value = null;
+  if (active) {
+    suppressNextCategoryClick = true;
+    window.clearTimeout(suppressCategoryClickTimer);
+    suppressCategoryClickTimer = window.setTimeout(() => {
+      suppressNextCategoryClick = false;
+    }, 100);
+    if (targetIdx !== null && targetIdx !== active.fromIndex) {
+      void reorderUserCategory(active.fromIndex, targetIdx);
+    }
+  }
+}
+function onCategoryReorderCancel() {
+  cleanupCategoryReorderListeners();
+  categoryDragCandidate = null;
+  reorderingCategory.value = null;
+  reorderingCategoryTargetIndex.value = null;
 }
 async function toggleAutostart() {
   try {
@@ -533,16 +917,18 @@ async function confirmRenameCategory(oldName: string) {
 }
 async function deleteCategory(name: string) {
   if (name === "常用收藏") return toast("内置分类「常用收藏」不可删除");
-  if (
-    !window.confirm(
-      `删除分类「${name}」？\n该分类下的项目记录会自动移回「常用收藏」，不会丢失。`,
-    )
-  ) {
-    return;
-  }
+  deletingCategory.value = name;
+}
+function cancelDeleteCategory() {
+  deletingCategory.value = null;
+}
+async function confirmDeleteCategory() {
+  const name = deletingCategory.value;
+  if (!name) return;
   try {
     await api.reassignCategory(name, "常用收藏");
     userCategories.value = userCategories.value.filter((c) => c !== name);
+    deletingCategory.value = null;
     if (selected.value >= categories.value.length) selected.value = 0;
     await saveUserCategories();
     await reload();
@@ -745,10 +1131,126 @@ function setQuickType(kind: "全部" | "文件" | "文件夹") {
     kind === "全部" ? `/all ${q}` : kind === "文件夹" ? `/fo ${q}` : `/f ${q}`;
   quickIndex.value = 0;
 }
+let everythingTimer = 0;
+let everythingReqSeq = 0;
+async function queryEverythingNow(raw: string) {
+  const seq = ++everythingReqSeq;
+  const stripped = raw.replace(/^\/(all|fo|f)(?:\s+|$)/i, "").trim();
+  if (stripped) everythingLoading.value = true;
+  try {
+    const res = await api.searchEverything(raw, 100);
+    if (seq !== everythingReqSeq) return;
+    everythingAvailable.value = res.available;
+    everythingTotal.value = res.total;
+    everythingItems.value = res.items;
+    everythingMessage.value = res.message;
+  } catch (e) {
+    if (seq !== everythingReqSeq) return;
+    everythingAvailable.value = false;
+    everythingTotal.value = 0;
+    everythingItems.value = [];
+    everythingMessage.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    if (seq === everythingReqSeq) everythingLoading.value = false;
+  }
+}
+watch([quickSource, panelSearch], ([src, raw]) => {
+  quickIndex.value = 0;
+  if (desktop) {
+    void invoke("set_quick_search_source", { source: src }).catch(() => {});
+  }
+  window.clearTimeout(everythingTimer);
+  if (src !== 2) return;
+  const stripped = raw.replace(/^\/(all|fo|f)(?:\s+|$)/i, "").trim();
+  if (!stripped) {
+    everythingLoading.value = false;
+    everythingItems.value = [];
+    everythingTotal.value = 0;
+    void queryEverythingNow("");
+    return;
+  }
+  everythingLoading.value = true;
+  everythingTimer = window.setTimeout(() => {
+    void queryEverythingNow(raw);
+  }, 120);
+});
+function everythingIconKind(item: EverythingItem) {
+  if (item.is_folder) return "文件夹";
+  const ext = item.name.split(".").pop()?.toLowerCase() || "";
+  if (["exe", "lnk", "msi", "bat", "cmd", "ps1"].includes(ext)) return "应用";
+  if (["png", "jpg", "jpeg", "gif", "svg", "webp", "ico"].includes(ext))
+    return "图片";
+  return "文件";
+}
+async function openEverythingItem(item: EverythingItem) {
+  try {
+    await api.openLocalPath(item.full_path);
+    hideQuick();
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function revealEverythingItem(item: EverythingItem) {
+  try {
+    await api.revealInExplorer(item.full_path);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+const terminalCandidates = computed(() => {
+  const trimmed = panelSearch.value.trim();
+  const list: { command: string; isCurrent: boolean }[] = [];
+  if (trimmed) {
+    list.push({ command: trimmed, isCurrent: true });
+  }
+  for (const cmd of terminalHistory.value) {
+    if (trimmed && cmd.toLowerCase() === trimmed.toLowerCase()) continue;
+    if (trimmed && !cmd.toLowerCase().includes(trimmed.toLowerCase())) continue;
+    list.push({ command: cmd, isCurrent: false });
+    if (list.length >= 6) break;
+  }
+  return list;
+});
+async function executeTerminalCommand(commandText?: string) {
+  const cmd = (commandText ?? panelSearch.value).trim();
+  if (!cmd) return toast("请输入要执行的命令");
+  try {
+    await api.runTerminalCommand(
+      cmd,
+      terminalShell.value,
+      terminalKeepOpen.value,
+    );
+    terminalHistory.value = [
+      cmd,
+      ...terminalHistory.value.filter((x) => x !== cmd),
+    ].slice(0, 8);
+    void api.settingsSet(
+      "terminal_history",
+      JSON.stringify(terminalHistory.value),
+    );
+    toast(
+      `已在 ${terminalShell.value === "powershell" ? "PowerShell" : "CMD"} 终端窗口执行`,
+    );
+    hideQuick();
+  } catch (e) {
+    notifyError(e);
+  }
+}
 function selectedQuick() {
   if (quickSource.value === 1) {
     const candidate = webSearchCandidates.value[quickIndex.value];
     if (candidate) void runWebSearch(candidate);
+    return;
+  }
+  if (quickSource.value === 2) {
+    const item = everythingItems.value[quickIndex.value];
+    if (item) void openEverythingItem(item);
+    return;
+  }
+  if (quickSource.value === 3) {
+    const candidate = terminalCandidates.value[quickIndex.value];
+    if (candidate) void executeTerminalCommand(candidate.command);
+    else void executeTerminalCommand();
     return;
   }
   const x = quickResults.value[quickIndex.value];
@@ -893,8 +1395,10 @@ function setOpenMode(mode: "dblclick" | "click") {
 }
 function onCategoryHover(index: number) {
   if (sidebarSwitchMode.value !== "hover") return;
+  if (draggingItem.value || dragOverActive.value || reorderingCategory.value) return;
   window.clearTimeout(hoverCategoryTimer);
   hoverCategoryTimer = window.setTimeout(() => {
+    if (draggingItem.value || dragOverActive.value || reorderingCategory.value) return;
     selectCategory(index);
   }, 50);
 }
@@ -947,7 +1451,8 @@ let unlistenTheme: (() => void) | undefined,
   unlistenQuickSearchShortcut: (() => void) | undefined,
   unlistenQuickSearchShortcutError: (() => void) | undefined,
   unlistenQuickSearchFocus: UnlistenFn | undefined,
-  unlistenTrayOpenMain: (() => void) | undefined;
+  unlistenTrayOpenMain: (() => void) | undefined,
+  unlistenTrayOpenSettings: (() => void) | undefined;
 function moveWindow(e: PointerEvent) {
   if (e.button === 0 && api.desktop)
     void currentWindow
@@ -1226,7 +1731,8 @@ function handleGlobalShortcut(shortcut: string) {
   } else if (shortcut === "open-selected") {
     if (
       screen.value === "quick" &&
-      (quickSource.value === 0 || quickSource.value === 1)
+      quickSource.value >= 0 &&
+      quickSource.value <= 3
     ) {
       selectedQuick();
     }
@@ -1235,8 +1741,10 @@ function handleGlobalShortcut(shortcut: string) {
       quickSource.value === 1
         ? webSearchCandidates.value.length
         : quickSource.value === 0
-          ? quickResults.value.length
-          : 0;
+          ? Math.min(quickResults.value.length, 8)
+          : quickSource.value === 2
+            ? Math.min(everythingItems.value.length, quickExpanded.value ? 100 : 6)
+            : terminalCandidates.value.length;
     if (screen.value === "quick" && candidateCount) {
       const direction = shortcut === "move-selection-down" ? 1 : -1;
       quickIndex.value =
@@ -1246,6 +1754,32 @@ function handleGlobalShortcut(shortcut: string) {
 }
 function keydown(e: KeyboardEvent) {
   if (recordShortcut(e)) return;
+  if (e.key === "Escape" && draggingItem.value) {
+    onItemPointerCancel();
+    return;
+  }
+  if (e.key === "Escape" && reorderingCategory.value) {
+    onCategoryReorderCancel();
+    return;
+  }
+  if (e.key === "Escape" && removingItem.value) {
+    cancelRemoveItem();
+    return;
+  }
+  if (e.key === "Enter" && removingItem.value) {
+    e.preventDefault();
+    void confirmRemoveItem();
+    return;
+  }
+  if (e.key === "Escape" && deletingCategory.value) {
+    cancelDeleteCategory();
+    return;
+  }
+  if (e.key === "Enter" && deletingCategory.value) {
+    e.preventDefault();
+    void confirmDeleteCategory();
+    return;
+  }
   if (e.key === "Escape" && contextMenu.value) {
     closeContextMenu();
     return;
@@ -1277,16 +1811,6 @@ function keydown(e: KeyboardEvent) {
   if (!desktop && isShortcut(e, shortcuts.value.mainWindow)) {
     e.preventDefault();
     showQuick();
-    return;
-  }
-  if (desktop && screen.value !== "quick" && isShortcut(e, shortcuts.value.mainWindow)) {
-    e.preventDefault();
-    void currentWindow.hide().catch(() => {});
-    return;
-  }
-  if (desktop && screen.value === "quick" && isShortcut(e, shortcuts.value.mainWindow)) {
-    e.preventDefault();
-    showMainWindow();
     return;
   }
   if (screen.value === "quick") {
@@ -1420,6 +1944,18 @@ async function syncSettings() {
   if (Number.isFinite(iconSz) && iconSz >= 28 && iconSz <= 76) {
     gridIconSize.value = iconSz;
   }
+  try {
+    const savedHist = conf.terminal_history
+      ? (JSON.parse(conf.terminal_history) as string[])
+      : [];
+    if (Array.isArray(savedHist)) {
+      terminalHistory.value = savedHist
+        .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        .slice(0, 8);
+    }
+  } catch {
+    terminalHistory.value = [];
+  }
   applyTheme();
 }
 onMounted(async () => {
@@ -1481,8 +2017,12 @@ onMounted(async () => {
             quickVisible.value = false;
             void invoke("set_quick_search_active", { active: false });
             clearQuickSearchFocus();
+          } else if (
+            event.payload !== "quick-search" &&
+            !/^source-[0-3]$/.test(event.payload)
+          ) {
+            handleGlobalShortcut(event.payload);
           }
-          else if (event.payload !== "quick-search") handleGlobalShortcut(event.payload);
           return;
         }
         if (event.payload === "quick-search") {
@@ -1498,11 +2038,6 @@ onMounted(async () => {
         } else if (event.payload === "main-window") {
           void invoke("set_quick_search_active", { active: false });
           void emitTo("quick_search", "quick-search-dismiss");
-        } else if (/^source-[0-3]$/.test(event.payload)) {
-          const index = Number(event.payload.slice("source-".length));
-          void emitTo("quick_search", "quick-search-source", index);
-          void invoke("set_quick_search_active", { active: true });
-          showQuickWindow();
         } else if (event.payload === "source-next" || event.payload === "source-previous") {
           void emitTo("quick_search", "quick-search-cycle", event.payload);
           void invoke("set_quick_search_active", { active: true });
@@ -1516,6 +2051,14 @@ onMounted(async () => {
     );
     unlistenTrayOpenMain = await listen("tray-open-main", () => {
       if (!isQuickWindow) showMainWindow();
+    });
+    unlistenTrayOpenSettings = await listen("tray-open-settings", () => {
+      if (!isQuickWindow) {
+        quickVisible.value = false;
+        floatingSearch.value = false;
+        settingsTab.value = 0;
+        screen.value = "settings";
+      }
     });
     if (!isQuickWindow) {
       await listen("open-quick-search-settings", () => {
@@ -1582,18 +2125,24 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener("keydown", keydown);
   window.removeEventListener("pointerdown", closeContextMenu);
+  cleanupItemDragListeners();
+  cleanupCategoryReorderListeners();
   window.removeEventListener("quick-search-shown", focusQuickInput);
   window.removeEventListener("quick-search-hidden", clearQuickSearchFocus);
   unlistenQuickSearchShortcut?.();
   unlistenQuickSearchShortcutError?.();
   unlistenQuickSearchFocus?.();
   unlistenTrayOpenMain?.();
+  unlistenTrayOpenSettings?.();
   unlistenTheme?.();
   unlistenDrag?.();
   window.clearTimeout(toastTimer);
   window.clearTimeout(iconSizeSaveTimer);
   window.clearTimeout(launchAnimTimer);
   window.clearTimeout(hoverCategoryTimer);
+  window.clearTimeout(everythingTimer);
+  window.clearTimeout(suppressClickTimer);
+  window.clearTimeout(suppressCategoryClickTimer);
 });
 </script>
 <template>
@@ -1689,9 +2238,31 @@ onUnmounted(() => {
             :data-category-index="i < userCategories.length ? i : undefined"
             :class="{
               selected: selected === i,
-              'drop-target': dragOverActive && dragTargetCategoryIndex === i,
+              'drop-target':
+                (dragOverActive && dragTargetCategoryIndex === i) ||
+                (Boolean(draggingItem) && draggingItemTargetIndex === i),
+              'reordering-source':
+                reorderingCategory?.mode === 'sidebar' &&
+                reorderingCategory.fromIndex === i,
+              'reorder-before':
+                reorderingCategory?.mode === 'sidebar' &&
+                reorderingCategoryTargetIndex === i &&
+                reorderingCategory.fromIndex > i,
+              'reorder-after':
+                reorderingCategory?.mode === 'sidebar' &&
+                reorderingCategoryTargetIndex === i &&
+                reorderingCategory.fromIndex < i,
             }"
-            :title="collapsed ? name : ''"
+            :title="
+              i < userCategories.length
+                ? collapsed
+                  ? `${name}（长按可拖动排序）`
+                  : '长按可拖动调整分类顺序'
+                : collapsed
+                  ? name
+                  : ''
+            "
+            @pointerdown="onSidebarCategoryPointerDown(i, $event)"
             @click="selectCategory(i)"
             @pointerenter="onCategoryHover(i)"
             @pointerleave="cancelCategoryHover"
@@ -1764,7 +2335,7 @@ onUnmounted(() => {
                   :class="{ active: sort === 'manual' }"
                   @click="sort = 'manual'"
                 >
-                  最近添加</button
+                  自定义顺序</button
                 ><button
                   :class="{ active: sort === 'name' }"
                   @click="sort = 'name'"
@@ -1785,13 +2356,27 @@ onUnmounted(() => {
               :class="{ list: layout === 'list', cover: layout === 'cover' }"
             >
               <button
-                v-for="x in sortedItems"
+                v-for="(x, itemIdx) in sortedItems"
                 :key="x.id"
                 class="item-tile"
+                :data-item-id="x.id"
                 :class="{
                   selected: selectedItemId === x.id,
                   launching: launchingItemId === x.id,
+                  'dragging-source': draggingItem?.id === x.id,
+                  'item-reorder-before':
+                    Boolean(draggingItem) &&
+                    draggingItem?.id !== x.id &&
+                    draggingItemOverId === x.id &&
+                    draggingItemSourceIndex > itemIdx,
+                  'item-reorder-after':
+                    Boolean(draggingItem) &&
+                    draggingItem?.id !== x.id &&
+                    draggingItemOverId === x.id &&
+                    draggingItemSourceIndex >= 0 &&
+                    draggingItemSourceIndex < itemIdx,
                 }"
+                @pointerdown="onItemPointerDown(x, $event)"
                 @click="onItemClick(x)"
                 @dblclick="onItemDoubleClick(x)"
                 @keydown.enter.prevent="triggerLaunch(x)"
@@ -2088,7 +2673,26 @@ onUnmounted(() => {
                   <Plus />新建分类
                 </button>
               </div>
-              <div v-for="cat in userCategories" :key="cat" class="setting-row">
+              <div
+                v-for="(cat, idx) in userCategories"
+                :key="cat"
+                class="setting-row category-manage-row"
+                :data-settings-category-index="idx"
+                :class="{
+                  'reordering-source':
+                    reorderingCategory?.mode === 'settings' &&
+                    reorderingCategory.fromIndex === idx,
+                  'reorder-before':
+                    reorderingCategory?.mode === 'settings' &&
+                    reorderingCategoryTargetIndex === idx &&
+                    reorderingCategory.fromIndex > idx,
+                  'reorder-after':
+                    reorderingCategory?.mode === 'settings' &&
+                    reorderingCategoryTargetIndex === idx &&
+                    reorderingCategory.fromIndex < idx,
+                }"
+                @pointerdown="onSettingsCategoryPointerDown(idx, $event)"
+              >
                 <template v-if="renamingCategory === cat">
                   <input
                     v-model="renameCategoryInput"
@@ -2113,7 +2717,10 @@ onUnmounted(() => {
                   </div>
                 </template>
                 <template v-else>
-                  <span>{{ cat }}</span>
+                  <span class="category-manage-label"
+                    ><span class="drag-handle" title="拖动调整顺序">⋮⋮</span
+                    >{{ cat }}</span
+                  >
                   <div class="row-actions">
                     <button
                       class="text-button"
@@ -2131,7 +2738,10 @@ onUnmounted(() => {
                   </div>
                 </template>
               </div>
-            </div></template
+            </div>
+            <p class="note">
+              在上方列表中直接按住分类行拖动即可调整顺序；在主窗口左侧分类栏中长按分类也可拖动排序。
+            </p></template
           >
           <template v-else-if="settingsTab === 3"
             ><h2>项目布局</h2>
@@ -2294,8 +2904,7 @@ onUnmounted(() => {
               </div>
             </div>
             <p class="note">
-              Everything
-              本地索引和命令行执行尚未接入；网络搜索源可在「网络搜索」设置页管理，未接入的功能不会显示模拟的系统结果。
+              Everything 通过本机 IPC 即时查询运行中的 Everything 索引；命令行在独立终端窗口（CMD / PowerShell）中执行；网络搜索源可在「网络搜索」设置页管理。
             </p></template
           >
           <template v-else-if="settingsTab === 5"
@@ -2619,10 +3228,18 @@ onUnmounted(() => {
             @contextmenu.prevent="beginShortcutRecording(i)"
           >
             {{ shortcutRecording === i ? "按快捷键" : n }}</button><span class="quick-count push"
-            >{{
-              quickSource === 0 || quickSource === 2 ? quickResults.length : "—"
-            }}
-            项</span
+            ><template v-if="quickSource === 0">{{ quickResults.length }} 项</template
+            ><template v-else-if="quickSource === 2">{{
+              everythingTotal > everythingItems.length
+                ? `${everythingItems.length} / ${everythingTotal} 项`
+                : `${everythingItems.length} 项`
+            }}</template
+            ><template v-else-if="quickSource === 1">{{
+              webSearchCandidates.length
+            }} 源</template
+            ><template v-else>{{
+              terminalShell === "powershell" ? "PowerShell" : "CMD"
+            }}</template></span
           >
         </div>
         <template v-if="quickSource === 0"
@@ -2659,12 +3276,14 @@ onUnmounted(() => {
             }}
           </p></template
         ><template v-else-if="quickSource === 2"
-          ><p class="empty-tip">
-            Everything 本地文件搜索尚未接入；`/all`、`/f`、`/fo`
-            会保留输入，但当前不会查询系统目录。
-          </p>
-          <div v-if="quickResults.length" class="quick-kind">
-            <span>{{ quickResults[0]?.kind || "全部" }}</span><button
+          ><div class="quick-kind">
+            <span>{{
+              everythingLoading
+                ? "正在查询 Everything…"
+                : everythingAvailable
+                  ? "Everything 本机索引"
+                  : "Everything 未连接"
+            }}</span><button
               :class="{ active: panelSearch.startsWith('/all') }"
               @click="setQuickType('全部')"
             >
@@ -2682,43 +3301,35 @@ onUnmounted(() => {
             </button>
           </div>
           <button
-            v-for="(x, i) in quickResults.slice(0, quickExpanded ? 100 : 6)"
-            :key="x.id"
+            v-for="(x, i) in everythingItems.slice(0, quickExpanded ? 100 : 6)"
+            :key="x.full_path"
             class="quick-result"
             :class="{ active: quickIndex === i }"
-            @click="open(x)"
+            @click="openEverythingItem(x)"
             @pointerenter="quickIndex = i"
-            @contextmenu.prevent="remove(x)"
+            @focus="quickIndex = i"
+            @contextmenu.prevent="revealEverythingItem(x)"
           >
-            <span
-              class="quick-icon-box"
-              :class="{ 'has-native-icon': Boolean(x.icon) }"
-              ><img
-                v-if="x.icon"
-                :src="x.icon"
-                :alt="x.name"
-                class="quick-icon"
-                draggable="false"
-              /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
-                v-else-if="makeIcon(x) === '文件夹'" /><AppWindow
-                v-else-if="makeIcon(x) === '应用'" /><NotebookPen
-                v-else-if="makeIcon(x) === '图片'" /><Files v-else /></span
-            ><strong>{{
-              x.name
-            }}</strong
-            ><small>{{ x.target }}</small></button
+            <span class="quick-icon-box"
+              ><Folder v-if="everythingIconKind(x) === '文件夹'" /><AppWindow
+                v-else-if="everythingIconKind(x) === '应用'" /><NotebookPen
+                v-else-if="everythingIconKind(x) === '图片'" /><Files v-else /></span
+            ><strong>{{ x.name }}</strong
+            ><small>{{ x.path || x.full_path }}</small></button
           ><button
-            v-if="quickResults.length > 6"
+            v-if="everythingItems.length > 6"
             class="ghost-button"
             @click="quickExpanded = !quickExpanded"
           >
             {{ quickExpanded ? "收起" : "展开全部结果" }} <kbd>F3</kbd>
           </button>
-          <p v-if="!quickResults.length" class="empty-tip">
+          <p v-if="!everythingItems.length && !everythingLoading" class="empty-tip">
             {{
-              panelSearch
-                ? "没有匹配项目"
-                : "Everything 服务待接入；当前仅搜索闪启项目"
+              everythingMessage
+                ? everythingMessage
+                : panelSearch.replace(/^\/(all|fo|f)\s*/i, "").trim()
+                  ? "未在 Everything 索引中找到匹配项"
+                  : "Everything 已就绪；输入关键词即时检索本机文件与文件夹（右键结果可定位目录）。"
             }}
           </p></template
         >
@@ -2745,9 +3356,47 @@ onUnmounted(() => {
             输入关键词后按 Enter 在浏览器打开搜索，支持前缀如 bd / g / gh + 空格。
           </p>
         </template>
-        <div v-else class="quick-notice">
-          命令执行尚未开放，避免未经确认运行命令。
-        </div>
+        <template v-else>
+          <div class="quick-kind">
+            <span>终端执行（独立可见窗口）</span
+            ><button
+              :class="{ active: terminalShell === 'cmd' }"
+              @click="terminalShell = 'cmd'"
+            >
+              CMD</button
+            ><button
+              :class="{ active: terminalShell === 'powershell' }"
+              @click="terminalShell = 'powershell'"
+            >
+              PowerShell</button
+            ><button
+              :class="{ active: terminalKeepOpen }"
+              @click="terminalKeepOpen = !terminalKeepOpen"
+            >
+              {{ terminalKeepOpen ? "执行后保留窗口" : "执行后自动关闭" }}
+            </button>
+          </div>
+          <button
+            v-for="(cand, i) in terminalCandidates"
+            :key="`${cand.isCurrent ? 'cur' : 'hist'}-${cand.command}`"
+            class="quick-result"
+            :class="{ active: quickIndex === i }"
+            @click="executeTerminalCommand(cand.command)"
+            @pointerenter="quickIndex = i"
+            @focus="quickIndex = i"
+          >
+            <span class="quick-icon-box"><Command /></span
+            ><strong>{{ cand.command }}</strong
+            ><small>{{
+              cand.isCurrent
+                ? `${terminalShell === "powershell" ? "PowerShell" : "CMD"} · 按 Enter 运行`
+                : "最近命令 · 按 Enter 再次运行"
+            }}</small>
+          </button>
+          <p v-if="!terminalCandidates.length" class="empty-tip">
+            输入命令后按 Enter 在独立终端窗口中执行（例如 ipconfig、whoami、dir）。
+          </p>
+        </template>
       </section>
       <footer>
         <kbd>{{ shortcutLabel(shortcuts.moveSelectionUp) }} / {{ shortcutLabel(shortcuts.moveSelectionDown) }} 选择</kbd><kbd>{{ shortcutLabel(shortcuts.openSelected) }} 打开</kbd><kbd>{{ shortcutLabel(shortcuts.sourceNext) }} 切来源</kbd
@@ -2869,8 +3518,138 @@ onUnmounted(() => {
           remove(targetItem);
         "
       >
-        <Trash2 />移除启动记录
+        <Trash2 />移除启动项
       </button>
+    </div>
+    <div
+      v-if="removingItem"
+      class="modal-backdrop"
+      @click.self="cancelRemoveItem"
+    >
+      <section
+        class="sheet confirm-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="remove-title"
+      >
+        <header class="sheet-head">
+          <strong id="remove-title">移除启动项</strong
+          ><button
+            class="icon-button"
+            type="button"
+            @click="cancelRemoveItem"
+          >
+            <X />
+          </button>
+        </header>
+        <p class="confirm-copy">
+          确定将「{{ removingItem.name }}」从闪启中移除吗？仅移除启动入口，不会删除本机原文件。
+        </p>
+        <div class="actions">
+          <button type="button" @click="cancelRemoveItem">取消</button
+          ><button
+            class="danger-button"
+            type="button"
+            @click="confirmRemoveItem"
+          >
+            确认移除
+          </button>
+        </div>
+      </section>
+    </div>
+    <div
+      v-if="deletingCategory"
+      class="modal-backdrop"
+      @click.self="cancelDeleteCategory"
+    >
+      <section
+        class="sheet confirm-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-cat-title"
+      >
+        <header class="sheet-head">
+          <strong id="delete-cat-title">删除分类</strong
+          ><button
+            class="icon-button"
+            type="button"
+            @click="cancelDeleteCategory"
+          >
+            <X />
+          </button>
+        </header>
+        <p class="confirm-copy">
+          确定删除分类「{{ deletingCategory }}」吗？该分类下的启动项会自动移回「常用收藏」，不会丢失。
+        </p>
+        <div class="actions">
+          <button type="button" @click="cancelDeleteCategory">取消</button
+          ><button
+            class="danger-button"
+            type="button"
+            @click="confirmDeleteCategory"
+          >
+            确认删除
+          </button>
+        </div>
+      </section>
+    </div>
+    <div
+      v-if="draggingItem"
+      class="drag-ghost"
+      :style="{
+        left: draggingItemPos.x + 14 + 'px',
+        top: draggingItemPos.y + 14 + 'px',
+      }"
+    >
+      <strong>{{ draggingItem.name }}</strong>
+      <span
+        v-if="
+          draggingItemTargetIndex !== null &&
+          userCategories[draggingItemTargetIndex] &&
+          userCategories[draggingItemTargetIndex] !== draggingItem.category
+        "
+      >
+        移动到「{{ userCategories[draggingItemTargetIndex] }}」
+      </span>
+      <span
+        v-else-if="
+          draggingItemOverId !== null &&
+          draggingItemOverId !== draggingItem.id &&
+          draggingItemOverName
+        "
+      >
+        移至「{{ draggingItemOverName }}」{{
+          draggingItemOverIndex !== null &&
+          draggingItemSourceIndex > draggingItemOverIndex
+            ? "之前"
+            : "之后"
+        }}
+      </span>
+      <span v-else>拖动可调整顺序，或拖到左侧分类移动</span>
+    </div>
+    <div
+      v-if="reorderingCategory"
+      class="drag-ghost"
+      :style="{
+        left: reorderingCategoryPos.x + 14 + 'px',
+        top: reorderingCategoryPos.y + 14 + 'px',
+      }"
+    >
+      <strong>{{ reorderingCategory.name }}</strong>
+      <span
+        v-if="
+          reorderingCategoryTargetIndex !== null &&
+          reorderingCategoryTargetIndex !== reorderingCategory.fromIndex &&
+          userCategories[reorderingCategoryTargetIndex]
+        "
+      >
+        移至「{{ userCategories[reorderingCategoryTargetIndex] }}」{{
+          reorderingCategory.fromIndex > reorderingCategoryTargetIndex
+            ? "之前"
+            : "之后"
+        }}
+      </span>
+      <span v-else>上下拖动以调整分类顺序</span>
     </div>
     <Transition
       ><div v-if="message" class="toast" role="status">

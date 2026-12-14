@@ -156,6 +156,31 @@ mod tests {
         assert_eq!(dst.list().unwrap().len(), 2);
         assert_eq!(dst.settings().unwrap()["skin"], "鸢尾紫");
     }
+    #[test]
+    fn reorders_items_and_persists_across_reopen() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("order.db");
+        let s = Store::at(p.clone()).unwrap();
+        let a = s
+            .add("A", "https://a.example.com", "网址", "常用收藏")
+            .unwrap();
+        let b = s
+            .add("B", "https://b.example.com", "网址", "常用收藏")
+            .unwrap();
+        let c = s
+            .add("C", "https://c.example.com", "网址", "常用收藏")
+            .unwrap();
+        s.reorder_items(&[b.id, c.id, a.id]).unwrap();
+        drop(s);
+        let reopened = Store::at(p).unwrap();
+        let names: Vec<String> = reopened
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|x| x.name)
+            .collect();
+        assert_eq!(names, vec!["B", "C", "A"]);
+    }
 }
 impl Store {
     pub fn data_dir() -> Result<PathBuf, String> {
@@ -198,6 +223,13 @@ impl Store {
             conn.execute("ALTER TABLE item ADD COLUMN last_launched INTEGER", [])
                 .map_err(|e| format!("升级本地数据失败：{e}"))?;
         }
+        if !has_column("sort_order")? {
+            conn.execute(
+                "ALTER TABLE item ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| format!("升级本地数据失败：{e}"))?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -221,13 +253,28 @@ impl Store {
     }
     pub fn list(&self) -> Result<Vec<Item>, String> {
         let c = self.lock()?;
-        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched FROM item ORDER BY created_at DESC,id DESC").map_err(|e|e.to_string())?;
+        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
         let result = q
             .query_map([], Self::decode)
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string());
         result
+    }
+    pub fn reorder_items(&self, ids: &[i64]) -> Result<(), String> {
+        let mut c = self.lock()?;
+        let tx = c
+            .transaction()
+            .map_err(|e| format!("开始排序事务失败：{e}"))?;
+        for (idx, id) in ids.iter().enumerate() {
+            tx.execute(
+                "UPDATE item SET sort_order=?1 WHERE id=?2",
+                params![(idx as i64) + 1, id],
+            )
+            .map_err(|e| format!("保存项目排序失败：{e}"))?;
+        }
+        tx.commit().map_err(|e| format!("提交排序事务失败：{e}"))?;
+        Ok(())
     }
     pub fn add(
         &self,

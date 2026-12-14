@@ -3,8 +3,10 @@ import type {
   BackupRestoreSummary,
   DetectedBrowser,
   DropImportResult,
+  EverythingSearchResponse,
   LauncherItem,
   LauncherKind,
+  TerminalShell,
 } from "./types";
 const isTauri = () => "__TAURI_INTERNALS__" in window;
 const demoKey = "shineky.preview.v1";
@@ -113,6 +115,24 @@ export const api = {
       });
     return this.renameCategory(fromCategory, toCategory);
   },
+  async reorderItems(ids: number[]): Promise<void> {
+    if (isTauri()) return invoke<void>("reorder_items", { ids });
+    const items = loadDemo();
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const ordered: LauncherItem[] = [];
+    const seen = new Set<number>();
+    for (const id of ids) {
+      const found = byId.get(id);
+      if (found) {
+        ordered.push(found);
+        seen.add(id);
+      }
+    }
+    for (const item of items) {
+      if (!seen.has(item.id)) ordered.push(item);
+    }
+    localStorage.setItem(demoKey, JSON.stringify(ordered));
+  },
   async checkInvalidItems(): Promise<LauncherItem[]> {
     if (!isTauri()) return [];
     return invoke<LauncherItem[]>("check_invalid_items");
@@ -132,6 +152,43 @@ export const api = {
   async openWebUrl(url: string) {
     if (isTauri()) return invoke<void>("open_web_url", { url });
     window.open(url, "_blank", "noopener");
+  },
+  async searchEverything(
+    query: string,
+    maxResults = 100,
+  ): Promise<EverythingSearchResponse> {
+    if (!isTauri()) {
+      return {
+        available: false,
+        total: 0,
+        items: [],
+        message: "Everything 本地搜索需要在 ShineKy 桌面客户端中使用。",
+      };
+    }
+    return invoke<EverythingSearchResponse>("search_everything", {
+      query,
+      maxResults,
+    });
+  },
+  async openLocalPath(path: string) {
+    if (!isTauri()) {
+      throw new Error("网页预览不能打开本机文件；请在 ShineKy 桌面客户端中使用");
+    }
+    return invoke<void>("open_local_path", { path });
+  },
+  async runTerminalCommand(
+    command: string,
+    shell: TerminalShell = "cmd",
+    keepOpen = true,
+  ) {
+    if (!isTauri()) {
+      throw new Error("网页预览不能执行系统命令；请在 ShineKy 桌面客户端中使用");
+    }
+    return invoke<void>("run_terminal_command", {
+      command,
+      shell,
+      keepOpen,
+    });
   },
   async testProxyConnection(
     mode: string,
