@@ -11,6 +11,7 @@
 <p>Press <code>Alt+Space</code> to search apps, files, folders, URLs, Everything index, web engines, and terminal commands, or manage categorized visual boards from a single portable Windows executable.</p>
 
 <p>
+  <a href="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml"><img src="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows CI" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white" alt="Rust" />

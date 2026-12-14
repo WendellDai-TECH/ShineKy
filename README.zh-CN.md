@@ -11,6 +11,7 @@
 <p>按下 <code>Alt+Space</code> 随时检索启动项、Everything 本地文件、网络搜索与终端命令，或通过左侧分类面板高效管理常用软件、文件夹与网址，单文件免安装运行。</p>
 
 <p>
+  <a href="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml"><img src="https://github.com/WendellDai-TECH/ShineKy/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows CI" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows" alt="Windows 10 | 11" />
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white" alt="Rust" />

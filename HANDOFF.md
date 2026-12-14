@@ -389,7 +389,7 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
   - 用户确认 `.preview-deps/` 与 `.workbuddy/memory/` 纳入提交范围。
   - 提交 `4e44af1`（`feat: ShineKy Windows 快速启动器首次提交`），35 个文件、15,753 行插入，工作区干净。
   - 已排除：`.workbuddy/db-backups/`（含用户路径的本机库备份）、`docs/_rea_work/`（Ghidra/REA 中间产物）、`node_modules/`、`dist/`、`src-tauri/target/`。密钥类文件扫描无命中。
-  - 远程仓库已创建于 `https://github.com/WendellDai-TECH/ShineKy`（公开仓库，已配置简介与 10 个主题标签，本地已补齐双语 `README.md` / `README.zh-CN.md`、`LICENSE`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md` 并关联 `origin`，`origin` URL 不保存令牌；因当前 Fine-grained PAT 缺少 `Contents: Read and write` 权限，待补权后执行 `git push -u origin main`）。
+  - 远程仓库已创建并推送至 `https://github.com/WendellDai-TECH/ShineKy`（公开仓库，已配置简介、10 个主题标签、Windows CI 工作流 `.github/workflows/ci.yml` 及双语 `README.md` / `README.zh-CN.md`、`LICENSE`、`CHANGELOG.md`、`CONTRIBUTING.md`、`SECURITY.md`，`origin` URL 不保存令牌）。
 
 ## 2026-12-14 第二轮功能增强与 Rolan 数据转换
 
