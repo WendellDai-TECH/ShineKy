@@ -3231,6 +3231,29 @@ function coverHue(id: number): number {
   h ^= h >>> 13;
   return h % 360;
 }
+// Precompute the two gradient stops for the classic cover. WebView2 drops
+// color-mix() on pseudo-elements, so the mixing happens here instead.
+function coverClassicStops(base: string): { light: string; dark: string } {
+  const parse = (hex: string): [number, number, number] => {
+    const m = hex.replace('#', '');
+    const full = m.length === 3 ? m.split('').map((c) => c + c).join('') : m;
+    const n = Number.parseInt(full, 16);
+    if (!Number.isFinite(n) || full.length !== 6) return [67, 101, 237];
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const mix = (a: [number, number, number], b: [number, number, number], t: number) =>
+    a.map((v, i) => Math.round(v + (b[i] - v) * t)) as [number, number, number];
+  const rgb = (c: [number, number, number]) =>
+    `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+  const src = parse(base);
+  return {
+    light: rgb(mix(src, [255, 255, 255], 0.32)),
+    dark: rgb(mix(src, [34, 34, 34], 0.47)),
+  };
+}
+const coverClassicStopsForCurrent = computed(() =>
+  coverClassicStops(currentPrefs.value.coverClassicColor),
+);
 function saveGridIconSize(value: number, immediate = false) {
   const persist = () => {
     if (perCategoryLayout.value) {
@@ -4837,7 +4860,11 @@ onUnmounted(() => {
                         '--cover-h': String(coverHue(x.id)),
                         '--cover-h2': String((coverHue(x.id) + 42) % 360),
                         '--cover-h3': String((coverHue(x.id) + 180) % 360),
-                        '--cover-classic': coverClassicColor,
+                        '--cover-classic': currentPrefs.coverClassicColor,
+                        '--cover-classic-light':
+                          coverClassicStopsForCurrent.light,
+                        '--cover-classic-dark':
+                          coverClassicStopsForCurrent.dark,
                       }
                     : undefined
                 "

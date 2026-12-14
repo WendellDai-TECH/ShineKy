@@ -1746,8 +1746,8 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
     radial-gradient(circle at 85% 8%, #fff4, transparent 43%),
     linear-gradient(
       150deg,
-      color-mix(in srgb, var(--cover-classic, #4365ed) 68%, #fff),
-      color-mix(in srgb, var(--cover-classic, #4365ed) 53%, #222)
+      var(--cover-classic-light, rgb(133, 163, 246)),
+      var(--cover-classic-dark, rgb(55, 73, 158))
     );
   filter: none;
   transform: scale(1.02);
