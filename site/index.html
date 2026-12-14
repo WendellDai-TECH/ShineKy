@@ -214,6 +214,43 @@
         flex-wrap: wrap;
         gap: 12px;
       }
+      .source-switch {
+        margin-top: 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 6px 4px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--bg-card);
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .source-switch-btns {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .source-pill {
+        height: 26px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .source-pill:hover {
+        color: var(--text);
+      }
+      .source-pill.active {
+        color: #ffffff;
+        background: linear-gradient(135deg, var(--accent), var(--accent-2));
+        box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent);
+      }
       .btn-primary {
         display: inline-flex;
         align-items: center;
@@ -689,6 +726,13 @@
             rel="noopener"
             >GitHub</a
           >
+          <a
+            class="pill-btn"
+            href="https://gitee.com/SmartVision/ShineKy"
+            target="_blank"
+            rel="noopener"
+            >Gitee</a
+          >
         </div>
       </div>
     </header>
@@ -706,25 +750,37 @@
           <a
             id="primaryDownload"
             class="btn-primary"
-            href="https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip"
+            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip"
             data-i18n="cta_zip"
             >下载免安装压缩包 v0.1.0</a
           >
           <a
             id="exeDownload"
             class="btn-secondary"
-            href="https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe"
+            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe"
             data-i18n="cta_exe"
             >单文件直下 (.exe)</a
           >
           <a
+            id="sourceRepoLink"
             class="btn-secondary"
-            href="https://github.com/WendellDai-TECH/ShineKy"
+            href="https://gitee.com/SmartVision/ShineKy"
             target="_blank"
             rel="noopener"
             data-i18n="cta_source"
-            >查看 GitHub 源码</a
+            >查看源码仓库</a
           >
+        </div>
+        <div class="source-switch" role="group" aria-label="Download source">
+          <span data-i18n="source_label">下载通道</span>
+          <div class="source-switch-btns">
+            <button id="srcGiteeBtn" class="source-pill active" type="button" data-dl-source="gitee">
+              Gitee
+            </button>
+            <button id="srcGithubBtn" class="source-pill" type="button" data-dl-source="github">
+              GitHub
+            </button>
+          </div>
         </div>
         <div class="hero-meta" id="releaseMeta" data-i18n="hero_meta">
           最新版本 v0.1.0 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0
@@ -982,11 +1038,19 @@
             <div class="cta-row" style="justify-content: flex-start">
               <a
                 class="btn-primary"
+                href="https://gitee.com/SmartVision/ShineKy/releases"
+                target="_blank"
+                rel="noopener"
+                data-i18n="dl_btn_gitee"
+                >前往 Gitee Releases</a
+              >
+              <a
+                class="btn-secondary"
                 href="https://github.com/WendellDai-TECH/ShineKy/releases/latest"
                 target="_blank"
                 rel="noopener"
-                data-i18n="dl_btn"
-                >前往 GitHub Releases 下载</a
+                data-i18n="dl_btn_github"
+                >前往 GitHub Releases</a
               >
               <a
                 class="btn-secondary"
@@ -1043,7 +1107,8 @@
             "基于 Tauri 2、Rust 与 Vue 3 构建的轻量 Windows 快速启动器。既提供左侧分类可视化启动板，也能毫秒唤起快速搜索，串联 Everything 全盘检索、网络搜索、可见终端与 41,160+ 离线图标。",
           cta_zip: "下载免安装压缩包 v0.1.0",
           cta_exe: "单文件直下 (.exe)",
-          cta_source: "查看 GitHub 源码",
+          cta_source: "查看源码仓库",
+          source_label: "下载通道",
           hero_meta:
             "最新版本 v0.1.0 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0",
           demo_main: "完整分类主窗口",
@@ -1107,7 +1172,8 @@
           dl_title: "立即使用 ShineKy 免安装版",
           dl_desc:
             "无需安装器与额外运行时，直接复用 Windows 10 / 11 原生 WebView2。下载后建议对照 Release 页内的 SHA256SUMS.txt 核验文件完整性。",
-          dl_btn: "前往 GitHub Releases 下载",
+          dl_btn_gitee: "前往 Gitee Releases",
+          dl_btn_github: "前往 GitHub Releases",
           s1: "<strong>下载解压</strong> 获取免安装压缩包或单文件可执行程序，放入任意目录运行。",
           s2: "<strong>拖入项目</strong> 直接拖入常用程序、桌面快捷方式、文件夹或网址快捷方式。",
           s3: "<strong>全局呼出</strong> 按下 Alt+Space 即可搜索启动，或通过系统托盘随时打开主面板与设置。",
@@ -1122,7 +1188,8 @@
             "A lightweight, local-first Windows quick launcher built with Tauri 2, Rust, and Vue 3. Combine a categorized visual board with instant Quick Search, Everything IPC file indexing, web engines, visible terminal, and 41,160+ offline icons.",
           cta_zip: "Download Portable ZIP v0.1.0",
           cta_exe: "Direct Single EXE",
-          cta_source: "View GitHub Source",
+          cta_source: "View Source Code",
+          source_label: "Download Channel",
           hero_meta:
             "Latest v0.1.0 · Windows 10 / 11 (x64) · Native WebView2 · GNU GPL-3.0",
           demo_main: "Full Category Board",
@@ -1187,8 +1254,9 @@
           k_ctx: "Context menu single-key actions",
           dl_title: "Get ShineKy Portable",
           dl_desc:
-            "No installer or extra runtime required on Windows 10 / 11 with WebView2. Verify SHA256SUMS.txt from the GitHub Releases page before running.",
-          dl_btn: "Open GitHub Releases",
+            "No installer or extra runtime required on Windows 10 / 11 with WebView2. Verify SHA256SUMS.txt from the Releases page before running.",
+          dl_btn_gitee: "Open Gitee Releases",
+          dl_btn_github: "Open GitHub Releases",
           s1: "<strong>Download</strong> Grab the portable ZIP or standalone EXE and place it in any folder.",
           s2: "<strong>Drop items</strong> Drag apps, shortcuts, folders, or URLs onto the board to organize them.",
           s3: "<strong>Launch anywhere</strong> Press Alt+Space to search instantly or double-click the system tray icon.",
@@ -1241,6 +1309,52 @@
       let lang = "zh";
       let activeCategory = "常用收藏";
       let activeQTab = "launcher";
+      let activeDlSource = "gitee";
+      const downloadChannels = {
+        gitee: {
+          tag: "v0.1.0",
+          repo: "https://gitee.com/SmartVision/ShineKy",
+          zip: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip",
+          exe: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe",
+        },
+        github: {
+          tag: "v0.1.0",
+          repo: "https://github.com/WendellDai-TECH/ShineKy",
+          zip: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64-portable.zip",
+          exe: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe",
+        },
+      };
+      function applyDownloadChannel() {
+        const ch = downloadChannels[activeDlSource] || downloadChannels.gitee;
+        const zipEl = document.getElementById("primaryDownload");
+        const exeEl = document.getElementById("exeDownload");
+        const repoEl = document.getElementById("sourceRepoLink");
+        const metaEl = document.getElementById("releaseMeta");
+        if (zipEl) {
+          zipEl.href = ch.zip;
+          zipEl.textContent =
+            lang === "zh"
+              ? `下载免安装压缩包 ${ch.tag}`
+              : `Download Portable ZIP ${ch.tag}`;
+        }
+        if (exeEl) exeEl.href = ch.exe;
+        if (repoEl) {
+          repoEl.href = ch.repo;
+          repoEl.textContent =
+            lang === "zh"
+              ? `查看 ${activeDlSource === "gitee" ? "Gitee" : "GitHub"} 源码`
+              : `View ${activeDlSource === "gitee" ? "Gitee" : "GitHub"} Source`;
+        }
+        if (metaEl) {
+          metaEl.textContent =
+            lang === "zh"
+              ? `最新版本 ${ch.tag} · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0`
+              : `Latest ${ch.tag} · Windows 10 / 11 (x64) · Native WebView2 · GNU GPL-3.0`;
+        }
+        document.querySelectorAll("[data-dl-source]").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.dlSource === activeDlSource);
+        });
+      }
       function renderMainDemo() {
         const side = document.getElementById("demoCategories");
         const grid = document.getElementById("demoGrid");
@@ -1301,7 +1415,14 @@
             }
           }
         });
+        applyDownloadChannel();
       }
+      document.querySelectorAll("[data-dl-source]").forEach((btn) => {
+        btn.onclick = () => {
+          activeDlSource = btn.dataset.dlSource;
+          applyDownloadChannel();
+        };
+      });
       document.getElementById("langBtn").onclick = () => {
         lang = lang === "zh" ? "en" : "zh";
         applyLang();
@@ -1343,11 +1464,33 @@
       renderMainDemo();
       renderQuickDemo();
       applyLang();
+      function pickReleaseAssets(assets) {
+        const list = Array.isArray(assets) ? assets : [];
+        const zip =
+          list.find((a) => {
+            const n = (a.name || "").toLowerCase();
+            return n.endsWith(".zip") && (n.includes("portable") || n.includes("windows"));
+          }) || list.find((a) => (a.name || "").toLowerCase().endsWith(".zip"));
+        const exe = list.find((a) => (a.name || "").toLowerCase().endsWith(".exe"));
+        return { zip, exe };
+      }
+      fetch("https://gitee.com/api/v5/repos/SmartVision/ShineKy/releases?per_page=8&direction=desc")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((releases) => {
+          if (!Array.isArray(releases) || !releases.length) return;
+          const latest = releases.find((r) => !r.prerelease) || releases[0];
+          const { zip, exe } = pickReleaseAssets(latest.assets);
+          if (latest.tag_name) downloadChannels.gitee.tag = latest.tag_name;
+          if (zip && zip.browser_download_url) downloadChannels.gitee.zip = zip.browser_download_url;
+          if (exe && exe.browser_download_url) downloadChannels.gitee.exe = exe.browser_download_url;
+          applyDownloadChannel();
+        })
+        .catch(() => {});
       fetch("https://api.github.com/repos/WendellDai-TECH/ShineKy/releases")
         .then((r) => (r.ok ? r.json() : null))
         .then((releases) => {
           if (!Array.isArray(releases) || !releases.length) return;
-          const latest = releases[0];
+          const latest = releases.find((r) => !r.draft && !r.prerelease) || releases[0];
           let totalDownloads = 0;
           releases.forEach((rel) => {
             (rel.assets || []).forEach((a) => {
@@ -1356,10 +1499,11 @@
               }
             });
           });
-          const zipAsset = (latest.assets || []).find((a) => a.name.endsWith(".zip"));
-          const exeAsset = (latest.assets || []).find((a) => a.name.endsWith(".exe"));
-          if (zipAsset) document.getElementById("primaryDownload").href = zipAsset.browser_download_url;
-          if (exeAsset) document.getElementById("exeDownload").href = exeAsset.browser_download_url;
+          const { zip, exe } = pickReleaseAssets(latest.assets);
+          if (latest.tag_name) downloadChannels.github.tag = latest.tag_name;
+          if (zip && zip.browser_download_url) downloadChannels.github.zip = zip.browser_download_url;
+          if (exe && exe.browser_download_url) downloadChannels.github.exe = exe.browser_download_url;
+          applyDownloadChannel();
           if (totalDownloads > 0) {
             document.getElementById("downloadCountStat").textContent = totalDownloads.toLocaleString();
             document.getElementById("downloadCountLabel").textContent =
