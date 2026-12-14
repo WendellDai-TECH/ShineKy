@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// ShineKy (闪启) - Windows Quick Launcher
+// Copyright (C) 2026 Wendell Dai
+// SPDX-License-Identifier: GPL-3.0-only
+
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
@@ -244,6 +248,7 @@ async function copyDiagnosticInfo() {
   const lines = [
     "应用：ShineKy 闪启 v0.1.0（免安装版）",
     "版权：© 2026 Wendell Dai",
+    "开源协议：GNU GPL-3.0（https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE）",
     `运行环境：${desktop ? "Windows Tauri 2 + WebView2" : "浏览器预览"}`,
     `主题与皮肤：${initialTheme.value} / ${skin.value}（磨砂=${frostedGlass.value ? "开" : "关"}，透明度=${windowOpacity.value}%）`,
     `数据统计：${items.value.length} 个启动项，${userCategories.value.length} 个分类`,
@@ -5111,7 +5116,7 @@ onUnmounted(() => {
               轻量、现代、本地优先的 Windows 快速启动器。
             </p>
             <span class="about-copy"
-              >© 2026 Wendell Dai. 保留所有权利。</span
+              >© 2026 Wendell Dai · GNU GPL-3.0 开源协议</span
             >
           </div>
           <button
@@ -5160,8 +5165,8 @@ onUnmounted(() => {
             <div class="about-card-row">
               <Shield class="about-card-icon" />
               <div class="about-card-body">
-                <strong>软件声明与版权协议</strong>
-                <span>ShineKy 闪启版权归 Wendell Dai 所有，按“现状”提供，不包含任何明示或暗示担保。</span>
+                <strong>GNU GPL-3.0 开源协议与免责声明</strong>
+                <span>ShineKy 闪启依据 GNU General Public License v3.0 开源发布，版权归 Wendell Dai 所有。</span>
               </div>
               <button
                 type="button"
@@ -5172,8 +5177,25 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="aboutLicenseExpanded" class="about-detail-box">
-              <p>版权所有 © 2026 Wendell Dai。未经版权人书面许可，不得以商业目的重新打包、篡改版权标识或冒名分发。</p>
+              <p>版权所有 © 2026 Wendell Dai。本程序为自由软件，你可在自由软件基金会发布的 GNU 通用公共许可证第三版（GNU GPL v3.0）条款下自由使用、研究、修改并重新分发，但衍生作品须保留原始版权声明并继续以 GPL-3.0 协议开源。</p>
+              <p>本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保（包括适销性或特定用途适用性担保）。完整许可证与源代码见 GitHub 仓库。</p>
               <p>本软件仅作为本地快速启动与检索入口使用，用户通过本软件启动的第三方应用程序、打开的本地文件、访问的外部网址及在命令行终端中执行的指令，其风险与责任由使用者自行承担。</p>
+              <div class="about-license-links">
+                <button
+                  type="button"
+                  class="about-action-btn"
+                  @click="api.openWebUrl('https://github.com/WendellDai-TECH/ShineKy/blob/main/LICENSE')"
+                >
+                  <ExternalLink />查看 GPL-3.0 原文
+                </button>
+                <button
+                  type="button"
+                  class="about-action-btn"
+                  @click="api.openWebUrl('https://github.com/WendellDai-TECH/ShineKy')"
+                >
+                  <ExternalLink />GitHub 源码仓库
+                </button>
+              </div>
             </div>
           </div>
           <div class="about-card">

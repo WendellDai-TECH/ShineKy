@@ -1,3 +1,9 @@
+/*
+ * ShineKy (闪启) - Windows Quick Launcher
+ * Copyright (C) 2026 Wendell Dai
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
 html:root {
   background: transparent;
   overflow: hidden;
@@ -1701,6 +1707,12 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   font-size: 11px;
   color: var(--muted);
   line-height: 1.65;
+}
+.about-license-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
 }
 .shortcuts-head {
   display: flex;

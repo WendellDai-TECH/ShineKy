@@ -4,6 +4,8 @@
   "identifier": "com.shineky.launcher",
   "bundle": {
     "active": false,
+    "copyright": "Copyright (C) 2026 Wendell Dai (GNU GPL-3.0)",
+    "license": "GPL-3.0-only",
     "icon": ["icons/icon.ico", "icons/icon.png"]
   },
   "build": {

@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white" alt="Rust" />
   <img src="https://img.shields.io/badge/Vue-3%20%2B%20TypeScript-42B883?logo=vuedotjs&logoColor=white" alt="Vue 3 + TypeScript" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22A861" alt="License: MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" /></a>
 </p>
 
 <p>
@@ -117,7 +117,9 @@ npm run desktop
 
 ## 开源协议与致谢
 
-ShineKy 基于 [MIT License](LICENSE) 开源，版权归属 **© 2026 Wendell Dai**。
+ShineKy 基于 [GNU General Public License v3.0（GPL-3.0）](LICENSE) 开源，版权归属 **© 2026 Wendell Dai**。
+
+你可在 GNU GPL v3.0 条款下自由使用、学习、修改与再分发本软件；衍生版本须保留版权声明并沿用 GPL-3.0 协议开源。本软件按“现状”提供，不附带任何担保。第三方开源组件各自保留其兼容的原始开源协议。
 
 本项目使用并感谢以下开源组件
 

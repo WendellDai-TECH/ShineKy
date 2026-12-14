@@ -1,3 +1,7 @@
+// ShineKy (闪启) - Windows Quick Launcher
+// Copyright (C) 2026 Wendell Dai
+// SPDX-License-Identifier: GPL-3.0-only
+
 use base64::Engine;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -2016,7 +2020,13 @@ mod tests {
             "expected multiple embedded icons from shell32.dll, got {}",
             shell_icons.len()
         );
-        let folder_icons = list_icon_candidates("文件夹", r"C:\Windows\System32");
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::copy(
+            r"C:\Windows\System32\notepad.exe",
+            tmp.path().join("notepad.exe"),
+        )
+        .unwrap();
+        let folder_icons = list_icon_candidates("文件夹", tmp.path().to_str().unwrap());
         assert!(
             folder_icons.iter().any(|c| c.group == "系统自带图标"),
             "expected system folder icon candidates"

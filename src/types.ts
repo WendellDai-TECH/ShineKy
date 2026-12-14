@@ -1,3 +1,7 @@
+// ShineKy (闪启) - Windows Quick Launcher
+// Copyright (C) 2026 Wendell Dai
+// SPDX-License-Identifier: GPL-3.0-only
+
 export type LauncherKind = "文件" | "文件夹" | "网址" | "文本" | "多项目";
 export interface LauncherItem {
   id: number;

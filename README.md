@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Tauri-2.x-24C8DB?logo=tauri&logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?logo=rust&logoColor=white" alt="Rust" />
   <img src="https://img.shields.io/badge/Vue-3%20%2B%20TypeScript-42B883?logo=vuedotjs&logoColor=white" alt="Vue 3 + TypeScript" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22A861" alt="License: MIT" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" /></a>
 </p>
 
 <p>
@@ -139,7 +139,9 @@ ShineKy/
 
 ## License and Credits
 
-ShineKy is open-source software licensed under the [MIT License](LICENSE), Copyright © 2026 **Wendell Dai**.
+ShineKy is free and open-source software licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE), Copyright © 2026 **Wendell Dai**.
+
+You may use, study, modify, and redistribute this software under the terms of the GNU GPL v3.0. This program is distributed in the hope that it will be useful, WITHOUT ANY WARRANTY. Third-party open-source dependencies retain their respective GPL-3.0-compatible licenses listed below.
 
 Built with and grateful to these open-source projects
 

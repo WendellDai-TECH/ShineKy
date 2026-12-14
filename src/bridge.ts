@@ -1,3 +1,7 @@
+// ShineKy (闪启) - Windows Quick Launcher
+// Copyright (C) 2026 Wendell Dai
+// SPDX-License-Identifier: GPL-3.0-only
+
 import { invoke } from "@tauri-apps/api/core";
 import type {
   BackupRestoreSummary,

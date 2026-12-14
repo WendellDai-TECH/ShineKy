@@ -2,6 +2,10 @@
 name="shineky"
 version="0.1.0"
 edition="2021"
+authors= ["Wendell Dai"]
+description="ShineKy (闪启) - A lightweight, local-first Windows quick launcher"
+license="GPL-3.0-only"
+repository="https://github.com/WendellDai-TECH/ShineKy"
 build="build.rs"
 [build-dependencies]
 tauri-build= { version = "2", features = [] }
