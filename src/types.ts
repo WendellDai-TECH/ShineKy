@@ -65,3 +65,10 @@ export interface EverythingSearchResponse {
   message: string | null;
 }
 export type TerminalShell = "cmd" | "powershell";
+export interface LobeIconEntry {
+  id: string;
+  name: string;
+  color: boolean;
+  svg: string;
+  q?: string;
+}

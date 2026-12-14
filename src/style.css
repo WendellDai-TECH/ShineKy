@@ -1848,6 +1848,61 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   border-color: var(--accent);
   padding: 6px 16px;
 }
+.lobe-picker-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.lobe-picker-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lobe-search-input {
+  width: 100%;
+  height: 30px !important;
+  padding: 0 9px !important;
+  font-size: 12px !important;
+}
+.lobe-style-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sheet .lobe-style-tabs button {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--muted);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.sheet .lobe-style-tabs button.active {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.lobe-grid {
+  max-height: 176px;
+}
+.lobe-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+}
+.sheet .lobe-picker-foot .text-button {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+}
 .shortcut-button,
 .switch-button {
   min-width: 96px;

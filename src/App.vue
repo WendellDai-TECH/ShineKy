@@ -56,6 +56,7 @@ import type {
   EverythingItem,
   IconCandidate,
   LauncherItem,
+  LobeIconEntry,
   NetworkProxyConfig,
   TerminalShell,
   UiTheme,
@@ -399,7 +400,13 @@ const addDialogOpen = ref(false),
   fetchingSiteMeta = ref(false),
   badgeText = ref(""),
   badgeColor = ref("#3b82f6"),
-  badgeTextManual = ref(false);
+  badgeTextManual = ref(false),
+  lobePickerOpen = ref(false),
+  lobeIconsLoading = ref(false),
+  lobeIconsCatalog = ref<LobeIconEntry[]>([]),
+  lobeSearch = ref(""),
+  lobeStyle = ref<"auto" | "dark" | "transparent">("auto"),
+  lobeShowAll = ref(false);
 const badgeColorPresets = [
   "#3b82f6",
   "#6366f1",
@@ -493,6 +500,89 @@ const addPreviewIcon = computed(() => {
   }
   return null;
 });
+function encodeSvgDataUrl(svg: string) {
+  const bytes = new TextEncoder().encode(svg);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return `data:image/svg+xml;base64,${btoa(bin)}`;
+}
+function buildLobeIconDataUrl(
+  entry: LobeIconEntry,
+  style: "auto" | "dark" | "transparent" = lobeStyle.value,
+) {
+  const startIdx = entry.svg.indexOf(">");
+  const endIdx = entry.svg.lastIndexOf("</svg>");
+  const inner =
+    startIdx >= 0 && endIdx > startIdx
+      ? entry.svg.slice(startIdx + 1, endIdx)
+      : "";
+  const fillRule = entry.svg.includes('fill-rule="evenodd"')
+    ? ' fill-rule="evenodd"'
+    : "";
+  if (style === "dark") {
+    const innerNormalized = entry.color
+      ? inner
+      : inner.replace(/currentColor/g, "#ffffff");
+    const fillAttr = entry.color ? "" : ' fill="#ffffff"';
+    return encodeSvgDataUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect x="2" y="2" width="92" height="92" rx="22" fill="#182032"/><g transform="translate(18,18) scale(2.5)"${fillAttr}${fillRule}>${innerNormalized}</g></svg>`,
+    );
+  }
+  if (style === "auto" && !entry.color) {
+    const innerNormalized = inner.replace(/currentColor/g, "#182032");
+    return encodeSvgDataUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect x="2" y="2" width="92" height="92" rx="22" fill="#f3f6fb"/><g transform="translate(18,18) scale(2.5)" fill="#182032"${fillRule}>${innerNormalized}</g></svg>`,
+    );
+  }
+  const monoFill =
+    document.body.dataset.theme === "dark" ? "#f8fafc" : "#182032";
+  const rawSvg = entry.color
+    ? entry.svg
+    : entry.svg.replace(/currentColor/g, monoFill);
+  return encodeSvgDataUrl(rawSvg);
+}
+async function toggleLobePicker() {
+  lobePickerOpen.value = !lobePickerOpen.value;
+  if (!lobePickerOpen.value) return;
+  if (!lobeIconsCatalog.value.length && !lobeIconsLoading.value) {
+    lobeIconsLoading.value = true;
+    try {
+      const mod = await import("./assets/lobe-icons.json");
+      lobeIconsCatalog.value = (mod.default || mod) as LobeIconEntry[];
+    } catch (e) {
+      notifyError(e);
+    } finally {
+      lobeIconsLoading.value = false;
+    }
+  }
+}
+const filteredLobeIcons = computed(() => {
+  const q = lobeSearch.value.trim().toLowerCase();
+  const list = q
+    ? lobeIconsCatalog.value.filter(
+        (e) =>
+          e.id.includes(q) ||
+          e.name.toLowerCase().includes(q) ||
+          (e.q ? e.q.toLowerCase().includes(q) : false),
+      )
+    : lobeIconsCatalog.value;
+  if (q || lobeShowAll.value) return list;
+  return list.slice(0, 48);
+});
+const totalLobeMatches = computed(() => {
+  const q = lobeSearch.value.trim().toLowerCase();
+  if (!q) return lobeIconsCatalog.value.length;
+  return lobeIconsCatalog.value.filter(
+    (e) =>
+      e.id.includes(q) ||
+      e.name.toLowerCase().includes(q) ||
+      (e.q ? e.q.toLowerCase().includes(q) : false),
+  ).length;
+});
+function selectLobeIcon(entry: LobeIconEntry) {
+  addCustomIcon.value = buildLobeIconDataUrl(entry, lobeStyle.value);
+  toast(`已选用 Lobe 图标：${entry.name}`);
+}
 function resetIconPickerState(existingCustomIcon: string | null = null, existingAutoIcon: string | null = null) {
   addCustomIcon.value = existingCustomIcon;
   addOriginalIcon.value = existingAutoIcon;
@@ -503,6 +593,9 @@ function resetIconPickerState(existingCustomIcon: string | null = null, existing
   fetchingSiteMeta.value = false;
   badgeTextManual.value = false;
   badgeText.value = suggestBadgeText(addName.value, addTarget.value);
+  lobePickerOpen.value = false;
+  lobeSearch.value = "";
+  lobeShowAll.value = false;
 }
 async function loadIconCandidatesNow() {
   if (!addDialogOpen.value || !desktop) return;
@@ -4029,6 +4122,13 @@ onUnmounted(() => {
                   默认图标
                 </button>
                 <button
+                  type="button"
+                  class="text-button"
+                  @click="toggleLobePicker"
+                >
+                  {{ lobePickerOpen ? "收起图标库" : "Lobe 图标库" }}
+                </button>
+                <button
                   v-if="desktop"
                   type="button"
                   class="text-button"
@@ -4037,6 +4137,80 @@ onUnmounted(() => {
                   自选图标/图片…
                 </button>
               </div>
+            </div>
+            <div v-if="lobePickerOpen" class="lobe-picker-panel">
+              <div class="lobe-picker-bar">
+                <input
+                  v-model="lobeSearch"
+                  placeholder="搜索 360 个 Lobe 图标（如 openai、deepseek、cursor、通义）…"
+                  class="lobe-search-input"
+                  @keydown.enter.prevent
+                />
+                <div class="lobe-style-tabs">
+                  <button
+                    type="button"
+                    :class="{ active: lobeStyle === 'auto' }"
+                    @click="lobeStyle = 'auto'"
+                  >
+                    自动卡片
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ active: lobeStyle === 'dark' }"
+                    @click="lobeStyle = 'dark'"
+                  >
+                    深底白标
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ active: lobeStyle === 'transparent' }"
+                    @click="lobeStyle = 'transparent'"
+                  >
+                    透明纯标
+                  </button>
+                </div>
+              </div>
+              <div v-if="lobeIconsLoading" class="icon-picker-tip">
+                正在加载离线 Lobe 图标库…
+              </div>
+              <template v-else>
+                <div class="icon-grid-picker lobe-grid">
+                  <button
+                    v-for="entry in filteredLobeIcons"
+                    :key="`${entry.id}-${lobeStyle}`"
+                    type="button"
+                    class="icon-swatch"
+                    :class="{
+                      active:
+                        addCustomIcon ===
+                        buildLobeIconDataUrl(entry, lobeStyle),
+                    }"
+                    :title="`${entry.name} (${entry.id})`"
+                    @click="selectLobeIcon(entry)"
+                  >
+                    <img
+                      :src="buildLobeIconDataUrl(entry, lobeStyle)"
+                      :alt="entry.name"
+                      loading="lazy"
+                      draggable="false"
+                    />
+                    <small>{{ entry.name }}</small>
+                  </button>
+                </div>
+                <div class="lobe-picker-foot">
+                  <span>
+                    共 {{ totalLobeMatches }} 个匹配（内置离线 Lobe Icons）
+                  </span>
+                  <button
+                    v-if="!lobeSearch.trim() && !lobeShowAll && totalLobeMatches > 48"
+                    type="button"
+                    class="text-button"
+                    @click="lobeShowAll = true"
+                  >
+                    展开全部 {{ totalLobeMatches }} 个
+                  </button>
+                </div>
+              </template>
             </div>
             <div
               v-if="iconCandidateGroups.length > 1"
@@ -4321,7 +4495,7 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="aboutThirdPartyExpanded" class="about-detail-box">
-              <p>Tauri 2 (MIT / Apache-2.0) · Vue 3 (MIT) · Vite (MIT) · Lucide Icons (ISC)</p>
+              <p>Tauri 2 (MIT / Apache-2.0) · Vue 3 (MIT) · Vite (MIT) · Lucide Icons (ISC) · @lobehub/icons-static-svg (MIT)</p>
               <p>rusqlite / SQLite (MIT / Public Domain) · windows-sys (MIT / Apache-2.0) · serde / serde_json (MIT / Apache-2.0) · rfd (MIT) · png (MIT / Apache-2.0)</p>
             </div>
           </div>
