@@ -174,13 +174,13 @@ export interface UpdateProgressEvent {
 export interface DialogControlInfo {
   kind: string;
   text: string;
-  class_name: string;
+  className: string;
 }
 export interface DialogInfo {
   found: boolean;
   strategy: string;
-  window_title: string;
-  class_name: string;
+  windowTitle: string;
+  className: string;
   elevated: boolean;
   controls: DialogControlInfo[];
 }
@@ -188,7 +188,7 @@ export interface DialogJumpResult {
   ok: boolean;
   message: string;
   strategy: string;
-  window_title: string;
-  applied_path: string;
-  requires_confirmation: boolean;
+  windowTitle: string;
+  appliedPath: string;
+  requiresConfirmation: boolean;
 }

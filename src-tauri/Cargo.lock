@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "shineky"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "brotli-decompressor",
@@ -2989,6 +2989,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "url",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

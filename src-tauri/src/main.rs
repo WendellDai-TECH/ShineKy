@@ -170,7 +170,39 @@ static ALT_TAP_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static DIALOG_TARGET_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 #[cfg(windows)]
+static DIALOG_PANEL_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
 static DIALOG_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static DIALOG_PANEL_PREVIEW: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static DIALOG_PANEL_MANUAL_FOR: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static DIALOG_PANEL_DISMISSED_FOR: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static DIALOG_WATCHER_CONFIG: OnceLock<std::sync::RwLock<dialog_jump::DialogWatcherConfig>> =
+    OnceLock::new();
+#[cfg(windows)]
+static DIALOG_WATCHER_THREAD_ID: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static DIALOG_DRAGGING_HWND: std::sync::atomic::AtomicIsize =
+    std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static DIALOG_PANEL_SCALE_MILLI: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(1000);
+#[cfg(windows)]
+static DIALOG_PANEL_LAST_W: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(windows)]
+static DIALOG_PANEL_LAST_H: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(windows)]
+const WM_DIALOG_WATCHER_CHECK: u32 = 0x8001;
+#[cfg(windows)]
+const WM_DIALOG_DRAG_START: u32 = 0x8002;
+#[cfg(windows)]
+const WM_DIALOG_DRAG_END: u32 = 0x8003;
 #[cfg(windows)]
 static LAST_CTRL_TAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(windows)]
@@ -351,19 +383,22 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
             .iter()
             .any(|key| key_down(*key));
         if is_key_down {
-            // Dialog panel: Esc closes it and returns focus to the target
-            // dialog. Handled in the global hook because the WebView may not
-            // receive keyboard events when focus is contested.
+            // Only intercept Esc when the folder panel itself holds focus;
+            // pressing Esc inside Notepad's Save As dialog must dismiss the
+            // dialog naturally.
             #[cfg(windows)]
-            if key.vkCode == 0x1B && DIALOG_PANEL_ACTIVE.load(Ordering::Acquire) {
+            if key.vkCode == 0x1B
+                && DIALOG_PANEL_ACTIVE.load(Ordering::Acquire)
+                && foreground_is_dialog_panel()
+            {
                 if let Some(app) = SHORTCUT_APP.get() {
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
-                        if let Some(w) = handle.get_webview_window("dialog_panel") {
-                            let _ = w.hide();
+                        let auto_show = dialog_watcher_config().auto_show;
+                        let is_preview = DIALOG_PANEL_PREVIEW.swap(false, Ordering::AcqRel);
+                        if is_preview || !auto_show {
+                            hide_dialog_panel(&handle);
                         }
-                        DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
-                        let _ = handle.emit("dialog-panel-dismiss", ());
                         let hwnd = DIALOG_TARGET_HWND.load(Ordering::Acquire);
                         if hwnd != 0 {
                             dialog_jump::refocus(hwnd as windows_sys::Win32::Foundation::HWND);
@@ -444,83 +479,547 @@ fn monitor_work_area(x: i32, y: i32) -> (i32, i32, i32, i32) {
 }
 
 #[cfg(windows)]
+fn dialog_watcher_config() -> dialog_jump::DialogWatcherConfig {
+    DIALOG_WATCHER_CONFIG
+        .get()
+        .and_then(|lock| lock.read().ok().map(|g| g.clone()))
+        .unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn update_dialog_watcher_config(raw: &str) {
+    let cfg = dialog_jump::DialogWatcherConfig::from_settings_json(raw);
+    if let Some(lock) = DIALOG_WATCHER_CONFIG.get() {
+        if let Ok(mut guard) = lock.write() {
+            *guard = cfg;
+        }
+    } else {
+        let _ = DIALOG_WATCHER_CONFIG.set(std::sync::RwLock::new(cfg));
+    }
+}
+
+#[cfg(windows)]
+fn foreground_is_dialog_panel() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let panel = DIALOG_PANEL_HWND.load(Ordering::Acquire);
+    if panel == 0 {
+        return false;
+    }
+    let fg = unsafe { GetForegroundWindow() } as isize;
+    fg != 0 && fg == panel
+}
+
+#[cfg(windows)]
+fn hide_dialog_panel(app: &tauri::AppHandle) {
+    DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
+    DIALOG_PANEL_PREVIEW.store(false, Ordering::Release);
+    DIALOG_PANEL_MANUAL_FOR.store(0, Ordering::Release);
+    let panel_raw = DIALOG_PANEL_HWND.load(Ordering::Acquire);
+    if panel_raw != 0 {
+        dialog_jump::hide_panel_immediate(panel_raw as windows_sys::Win32::Foundation::HWND);
+    }
+    if let Some(window) = app.get_webview_window("dialog_panel") {
+        let _ = window.hide();
+        let _ = window.emit("dialog-panel-dismiss", ());
+    }
+}
+
+#[cfg(windows)]
+fn compute_panel_rect_for_dialog(
+    target_hwnd: windows_sys::Win32::Foundation::HWND,
+    scale: f64,
+) -> Option<(i32, i32, i32, i32)> {
+    let cfg = dialog_watcher_config();
+    let logical_height = (128 + cfg.panel_rows.clamp(3, 10) * 32) as f64;
+    let panel_height = (logical_height * scale).round() as i32;
+    let min_width = (420.0 * scale).round() as i32;
+    let width_pref = match cfg.panel_width {
+        dialog_jump::PanelWidthPref::Auto => dialog_jump::PanelWidthPref::Auto,
+        dialog_jump::PanelWidthPref::Fixed(px) => {
+            dialog_jump::PanelWidthPref::Fixed(((px as f64) * scale).round() as i32)
+        }
+    };
+    let (l, t, r, b) = dialog_jump::dialog_rect(target_hwnd)?;
+    let work = monitor_work_area((l + r) / 2, (t + b) / 2);
+    Some(dialog_jump::compute_panel_placement(
+        (l, t, r, b),
+        work,
+        &width_pref,
+        panel_height,
+        min_width,
+    ))
+}
+
+#[cfg(windows)]
+fn dock_dialog_panel_for(
+    app: &tauri::AppHandle,
+    target_hwnd: windows_sys::Win32::Foundation::HWND,
+    activate: bool,
+    jump_mode: bool,
+    notify_frontend: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    };
+
+    let Some(window) = app.get_webview_window("dialog_panel") else {
+        return Ok(());
+    };
+    let Ok(raw_hwnd) = window.hwnd() else {
+        return Ok(());
+    };
+    let panel_hwnd = raw_hwnd.0 as HWND;
+    DIALOG_PANEL_HWND.store(panel_hwnd as isize, Ordering::Release);
+
+    // Guard against stale main-thread tasks: if auto-docking (!activate) and
+    // the user has already switched away from the dialog, do NOT show the panel.
+    if !activate {
+        let current_fg = dialog_jump::capture_foreground();
+        if current_fg != target_hwnd && current_fg != panel_hwnd {
+            dialog_jump::hide_panel_immediate(panel_hwnd);
+            DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
+            return Ok(());
+        }
+    }
+    DIALOG_TARGET_HWND.store(target_hwnd as isize, Ordering::Release);
+
+    // Capture target dialog info BEFORE focusing/activating our panel window.
+    let info = if notify_frontend {
+        Some(dialog_jump::info_for(target_hwnd))
+    } else {
+        None
+    };
+
+    let scale = window.scale_factor().unwrap_or(1.0);
+    DIALOG_PANEL_SCALE_MILLI.store((scale * 1000.0).round() as u32, Ordering::Release);
+
+    if let Some((x, y, w, h)) = compute_panel_rect_for_dialog(target_hwnd, scale) {
+        DIALOG_PANEL_LAST_W.store(w, Ordering::Release);
+        DIALOG_PANEL_LAST_H.store(h, Ordering::Release);
+        dialog_jump::dock_panel_no_activate(panel_hwnd, x, y, w, h);
+    } else {
+        dialog_jump::configure_panel_window(panel_hwnd);
+        let _ = window.show();
+    }
+
+    if activate {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if !fg.is_null() && fg != panel_hwnd {
+                let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
+                let cur_thread = GetCurrentThreadId();
+                if fg_thread != 0 && fg_thread != cur_thread {
+                    let _ = GetAsyncKeyState(0x10);
+                    if AttachThreadInput(cur_thread, fg_thread, 1) != 0 {
+                        let _ = SetForegroundWindow(panel_hwnd);
+                        let _ = AttachThreadInput(cur_thread, fg_thread, 0);
+                    }
+                }
+            } else {
+                let _ = SetForegroundWindow(panel_hwnd);
+            }
+        }
+        let _ = window.set_focus();
+    }
+
+    DIALOG_PANEL_ACTIVE.store(true, Ordering::Release);
+    if let Some(info) = info {
+        let payload = serde_json::json!({
+            "jumpMode": jump_mode,
+            "autoShown": !activate,
+            "info": info,
+        });
+        let _ = window.emit("dialog-panel-open", payload);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn open_dialog_panel(
     app: &tauri::AppHandle,
     jump_mode: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    // Capture the foreground dialog BEFORE showing our own window, otherwise
-    // the panel itself becomes the foreground window.
-    let target = dialog_jump::capture_foreground();
+    use windows_sys::Win32::Foundation::HWND;
+    let cfg = dialog_watcher_config();
+    if !cfg.enabled {
+        return Ok(());
+    }
+    DIALOG_PANEL_PREVIEW.store(false, Ordering::Release);
+    let panel_hwnd = DIALOG_PANEL_HWND.load(Ordering::Acquire);
+    let fg = dialog_jump::capture_foreground();
+
+    // Pressing the hotkey again while the panel itself already has focus closes
+    // or unfocuses it back to the target dialog.
+    if panel_hwnd != 0 && fg as isize == panel_hwnd {
+        let auto_show = dialog_watcher_config().auto_show;
+        if !auto_show {
+            hide_dialog_panel(app);
+        }
+        let target = DIALOG_TARGET_HWND.load(Ordering::Acquire);
+        if target != 0 {
+            dialog_jump::refocus(target as HWND);
+        }
+        return Ok(());
+    }
+
+    let target = if !fg.is_null() && !dialog_jump::is_own_window(fg) {
+        fg
+    } else {
+        DIALOG_TARGET_HWND.load(Ordering::Acquire) as HWND
+    };
     if target.is_null() {
         let _ = app.emit("dialog-jump-status", "未检测到前台窗口");
         return Ok(());
     }
-    DIALOG_TARGET_HWND.store(target as isize, Ordering::Release);
-    if let Some(window) = app.get_webview_window("dialog_panel") {
-        let visible = window.is_visible()?;
-        if visible {
-            window.hide()?;
-            DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
-            let _ = window.emit("dialog-panel-dismiss", ());
-            return Ok(());
-        }
-        // Dock the panel just below the target dialog, clamped to that monitor.
-        #[cfg(windows)]
-        {
-            use tauri::PhysicalPosition;
-            let target_hwnd = target as windows_sys::Win32::Foundation::HWND;
-            if let Some((l, t, _r, b)) = dialog_jump::dialog_rect(target_hwnd) {
-                let width = window.outer_size().map(|s| s.width as i32).unwrap_or(560);
-                let height = window.outer_size().map(|s| s.height as i32).unwrap_or(300);
-                // Derive the monitor from the dialog position so multi-monitor
-                // setups with negative coordinates are handled correctly.
-                let (mx, my, mw, mh) = monitor_work_area(l, t);
-                let x = (l as i32).clamp(mx, (mx + mw - width).max(mx));
-                let below = b as i32;
-                let y = if below + height <= my + mh {
-                    below
-                } else {
-                    (t as i32 - height).max(my)
-                };
-                let _ = window.set_position(PhysicalPosition::new(x, y));
+    // Ctrl+G (jump_mode): jump immediately to the frontmost open Explorer
+    // folder (or configured defaultDir) just like ALTRun's QuickSwitch.
+    if jump_mode && dialog_jump::is_recognized_file_dialog_window(target, &cfg) {
+        let quick_target = dialog_jump::frontmost_explorer_folder().or_else(|| {
+            if !cfg.default_dir.is_empty() && std::path::Path::new(&cfg.default_dir).is_dir() {
+                Some(cfg.default_dir.clone())
+            } else {
+                None
+            }
+        });
+        if let Some(folder) = quick_target {
+            let res = dialog_jump::jump_to(target, &folder, cfg.elevated_helper);
+            let _ = app.emit_to("dialog_panel", "dialog-jump-status", res.message);
+            if res.ok {
+                return Ok(());
             }
         }
-        window.show()?;
-        // Windows blocks SetForegroundWindow from a background process. Attach
-        // to the foreground thread's input queue so the panel can legitimately
-        // take focus, then detach immediately.
-        #[cfg(windows)]
+    }
+    DIALOG_PANEL_DISMISSED_FOR.store(0, Ordering::Release);
+    DIALOG_PANEL_MANUAL_FOR.store(target as isize, Ordering::Release);
+    dock_dialog_panel_for(app, target, true, jump_mode, true)
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn dialog_win_event_proc(
+    _hook: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK,
+    event: u32,
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    id_object: i32,
+    id_child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+    if id_object != 0 || id_child != 0 {
+        return;
+    }
+    // Live drag/resize tracking (EVENT_OBJECT_LOCATIONCHANGE = 0x800B):
+    // move the panel directly with zero timer/main-thread latency!
+    if event == 0x800B {
+        let target = DIALOG_TARGET_HWND.load(Ordering::Acquire);
+        let panel_raw = DIALOG_PANEL_HWND.load(Ordering::Acquire);
+        if target != 0
+            && panel_raw != 0
+            && hwnd as isize == target
+            && DIALOG_PANEL_ACTIVE.load(Ordering::Acquire)
         {
-            use windows_sys::Win32::Foundation::HWND;
-            use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-            use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-            use windows_sys::Win32::UI::WindowsAndMessaging::{
-                GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
-            };
+            let scale = (DIALOG_PANEL_SCALE_MILLI.load(Ordering::Acquire) as f64 / 1000.0).max(0.5);
+            if let Some((x, y, w, h)) = compute_panel_rect_for_dialog(hwnd, scale) {
+                let prev_w = DIALOG_PANEL_LAST_W.swap(w, Ordering::AcqRel);
+                let prev_h = DIALOG_PANEL_LAST_H.swap(h, Ordering::AcqRel);
+                dialog_jump::move_panel_fast(
+                    panel_raw as HWND,
+                    x,
+                    y,
+                    w,
+                    h,
+                    w != prev_w || h != prev_h,
+                );
+            }
+        }
+        return;
+    }
+    let tid = DIALOG_WATCHER_THREAD_ID.load(Ordering::Acquire);
+    if tid == 0 {
+        return;
+    }
+    if event == 0x000A {
+        if hwnd as isize == DIALOG_TARGET_HWND.load(Ordering::Acquire) && !hwnd.is_null() {
+            let _ = PostThreadMessageW(tid, WM_DIALOG_DRAG_START, hwnd as usize, 0);
+        }
+        return;
+    }
+    if event == 0x000B {
+        if hwnd as isize == DIALOG_DRAGGING_HWND.load(Ordering::Acquire) {
+            let _ = PostThreadMessageW(tid, WM_DIALOG_DRAG_END, hwnd as usize, 0);
+        }
+        return;
+    }
+    let _ = PostThreadMessageW(tid, WM_DIALOG_WATCHER_CHECK, 0, 0);
+}
+
+#[cfg(windows)]
+fn start_dialog_watcher(app: tauri::AppHandle) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetForegroundWindow, GetMessageW, KillTimer, SetTimer, TranslateMessage,
+        MSG,
+    };
+
+    if let Some(panel) = app.get_webview_window("dialog_panel") {
+        if let Ok(h) = panel.hwnd() {
+            DIALOG_PANEL_HWND.store(h.0 as isize, Ordering::Release);
+            dialog_jump::configure_panel_window(h.0 as HWND);
+        }
+    }
+
+    std::thread::spawn(move || {
+        let tid = unsafe { GetCurrentThreadId() };
+        DIALOG_WATCHER_THREAD_ID.store(tid, Ordering::Release);
+
+        // Watch foreground changes and move/size events (ALTRun QuickSwitch model),
+        // paired with a lightweight 200ms timer so dialogs that open or move
+        // without firing an event (e.g. Win+Arrows snap) are always tracked.
+        let fg_hook = unsafe {
+            SetWinEventHook(
+                0x0003,
+                0x0003,
+                std::ptr::null_mut(),
+                Some(dialog_win_event_proc),
+                0,
+                0,
+                0,
+            )
+        };
+        let move_hook = unsafe {
+            SetWinEventHook(
+                0x000A,
+                0x000B,
+                std::ptr::null_mut(),
+                Some(dialog_win_event_proc),
+                0,
+                0,
+                0,
+            )
+        };
+        let timer_id = unsafe { SetTimer(std::ptr::null_mut(), 0, 200, None) };
+        let mut drag_hook: windows_sys::Win32::UI::Accessibility::HWINEVENTHOOK =
+            std::ptr::null_mut();
+
+        let mut docked_hwnd: isize = 0;
+        let mut docked_rect: Option<(i32, i32, i32, i32)> = None;
+        let mut prev_fg: isize = 0;
+        let mut prev_fg_at = std::time::Instant::now();
+        let mut from_explorer_hwnd: isize = 0;
+        let mut seen_dialogs: std::collections::HashSet<isize> = std::collections::HashSet::new();
+
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
             unsafe {
-                let fg = GetForegroundWindow();
-                if !fg.is_null() {
-                    let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
-                    let cur_thread = GetCurrentThreadId();
-                    if fg_thread != 0 && fg_thread != cur_thread {
-                        let _ = GetAsyncKeyState(0x10);
-                        if AttachThreadInput(cur_thread, fg_thread, 1) != 0 {
-                            let panel_hwnd = window.hwnd()?.0 as HWND;
-                            let _ = SetForegroundWindow(panel_hwnd);
-                            let _ = AttachThreadInput(cur_thread, fg_thread, 0);
-                        }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            if msg.message == WM_DIALOG_DRAG_START {
+                let target = msg.wParam as isize;
+                if !drag_hook.is_null() {
+                    unsafe { UnhookWinEvent(drag_hook) };
+                    drag_hook = std::ptr::null_mut();
+                }
+                DIALOG_DRAGGING_HWND.store(target, Ordering::Release);
+                if let Some((pid, dlg_tid)) = dialog_jump::window_thread_process(target as HWND) {
+                    drag_hook = unsafe {
+                        SetWinEventHook(
+                            0x800B,
+                            0x800B,
+                            std::ptr::null_mut(),
+                            Some(dialog_win_event_proc),
+                            pid,
+                            dlg_tid,
+                            0,
+                        )
+                    };
+                }
+                continue;
+            }
+            if msg.message == WM_DIALOG_DRAG_END {
+                if !drag_hook.is_null() {
+                    unsafe { UnhookWinEvent(drag_hook) };
+                    drag_hook = std::ptr::null_mut();
+                }
+                DIALOG_DRAGGING_HWND.store(0, Ordering::Release);
+                // Fall through to do one final exact placement check.
+            } else if msg.message != WM_DIALOG_WATCHER_CHECK && msg.message != 0x0113 {
+                continue;
+            }
+            let cfg = dialog_watcher_config();
+            let fg = unsafe { GetForegroundWindow() };
+            let panel_hwnd = DIALOG_PANEL_HWND.load(Ordering::Acquire);
+
+            if DIALOG_PANEL_PREVIEW.load(Ordering::Acquire) {
+                if !DIALOG_PANEL_ACTIVE.load(Ordering::Acquire) {
+                    DIALOG_PANEL_PREVIEW.store(false, Ordering::Release);
+                }
+                continue;
+            }
+
+            if panel_hwnd != 0 && fg as isize == panel_hwnd {
+                let target = DIALOG_TARGET_HWND.load(Ordering::Acquire) as HWND;
+                if !target.is_null() && !dialog_jump::is_valid_visible_window(target) {
+                    docked_hwnd = 0;
+                    docked_rect = None;
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || hide_dialog_panel(&handle));
+                }
+                continue;
+            }
+
+            // Track foreground transitions (with ALTRun's 500ms owner pass-through
+            // so clicking Notepad's taskbar icon while Save As is open still
+            // remembers that the user came from File Explorer).
+            if !fg.is_null()
+                && !dialog_jump::is_passing_window(fg)
+                && !dialog_jump::is_own_window(fg)
+                && fg as isize != prev_fg
+            {
+                let owner = dialog_jump::window_owner(fg) as isize;
+                let owner_pass = owner != 0
+                    && owner == prev_fg
+                    && prev_fg_at.elapsed() < std::time::Duration::from_millis(500);
+                if !owner_pass {
+                    from_explorer_hwnd =
+                        if prev_fg != 0 && dialog_jump::is_explorer_window(prev_fg as HWND) {
+                            prev_fg
+                        } else {
+                            0
+                        };
+                }
+                prev_fg = fg as isize;
+                prev_fg_at = std::time::Instant::now();
+            }
+
+            let is_recognized_dialog =
+                cfg.enabled && dialog_jump::is_recognized_file_dialog_window(fg, &cfg);
+
+            if is_recognized_dialog {
+                let auto_jump_folder = if cfg.auto_jump_to_current && from_explorer_hwnd != 0 {
+                    let src = from_explorer_hwnd;
+                    from_explorer_hwnd = 0;
+                    dialog_jump::explorer_folder_for_window(src as HWND)
+                        .or_else(dialog_jump::frontmost_explorer_folder)
+                } else if cfg.auto_jump_on_open && seen_dialogs.insert(fg as isize) {
+                    if seen_dialogs.len() > 32 {
+                        seen_dialogs.retain(|&h| dialog_jump::is_valid_visible_window(h as HWND));
                     }
+                    dialog_jump::frontmost_explorer_folder().or_else(|| {
+                        if !cfg.default_dir.is_empty()
+                            && std::path::Path::new(&cfg.default_dir).is_dir()
+                        {
+                            Some(cfg.default_dir.clone())
+                        } else {
+                            None
+                        }
+                    })
+                } else {
+                    None
+                };
+
+                if let Some(folder) = auto_jump_folder {
+                    let res = dialog_jump::jump_to(fg, &folder, cfg.elevated_helper);
+                    let _ = app.emit_to("dialog_panel", "dialog-jump-status", res.message);
                 }
             }
+
+            let manual_for = DIALOG_PANEL_MANUAL_FOR.load(Ordering::Acquire);
+            let dismissed_for = DIALOG_PANEL_DISMISSED_FOR.load(Ordering::Acquire);
+            if dismissed_for != 0 && fg as isize != dismissed_for {
+                DIALOG_PANEL_DISMISSED_FOR.store(0, Ordering::Release);
+            }
+            let is_manual_dialog = !fg.is_null()
+                && manual_for != 0
+                && fg as isize == manual_for
+                && dialog_jump::is_valid_visible_window(fg);
+            let is_auto_dialog =
+                is_recognized_dialog && cfg.auto_show && fg as isize != dismissed_for;
+
+            if is_auto_dialog || is_manual_dialog {
+                let rect = dialog_jump::dialog_rect(fg);
+                let is_new_dialog = docked_hwnd != fg as isize
+                    || !DIALOG_PANEL_ACTIVE.load(Ordering::Acquire)
+                    || (panel_hwnd != 0 && !dialog_jump::is_window_visible(panel_hwnd as HWND));
+                if is_new_dialog || docked_rect != rect {
+                    docked_hwnd = fg as isize;
+                    docked_rect = rect;
+                    if !is_new_dialog && panel_hwnd != 0 {
+                        let scale = (DIALOG_PANEL_SCALE_MILLI.load(Ordering::Acquire) as f64
+                            / 1000.0)
+                            .max(0.5);
+                        if let Some((x, y, w, h)) = compute_panel_rect_for_dialog(fg, scale) {
+                            let prev_w = DIALOG_PANEL_LAST_W.swap(w, Ordering::AcqRel);
+                            let prev_h = DIALOG_PANEL_LAST_H.swap(h, Ordering::AcqRel);
+                            dialog_jump::move_panel_fast(
+                                panel_hwnd as HWND,
+                                x,
+                                y,
+                                w,
+                                h,
+                                w != prev_w || h != prev_h,
+                            );
+                        }
+                    } else {
+                        let handle = app.clone();
+                        let target_raw = fg as isize;
+                        let _ = app.run_on_main_thread(move || {
+                            let _ = dock_dialog_panel_for(
+                                &handle,
+                                target_raw as HWND,
+                                false,
+                                false,
+                                true,
+                            );
+                        });
+                    }
+                }
+            } else if DIALOG_PANEL_ACTIVE.load(Ordering::Acquire)
+                || (panel_hwnd != 0 && dialog_jump::is_window_visible(panel_hwnd as HWND))
+            {
+                if !drag_hook.is_null() {
+                    unsafe { UnhookWinEvent(drag_hook) };
+                    drag_hook = std::ptr::null_mut();
+                }
+                DIALOG_DRAGGING_HWND.store(0, Ordering::Release);
+                docked_hwnd = 0;
+                docked_rect = None;
+                // Hide immediately at the Win32 level so the topmost panel
+                // disappears the instant the user switches to another window.
+                if panel_hwnd != 0 {
+                    dialog_jump::hide_panel_immediate(panel_hwnd as HWND);
+                }
+                DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
+                DIALOG_PANEL_MANUAL_FOR.store(0, Ordering::Release);
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || hide_dialog_panel(&handle));
+            } else {
+                docked_hwnd = 0;
+                docked_rect = None;
+            }
         }
-        let _ = window.set_focus();
-        DIALOG_PANEL_ACTIVE.store(true, Ordering::Release);
-        let _ = window.emit(
-            "dialog-panel-open",
-            serde_json::json!({ "jumpMode": jump_mode, "info": dialog_jump::info() }),
-        );
-    }
-    Ok(())
+
+        unsafe {
+            if !drag_hook.is_null() {
+                UnhookWinEvent(drag_hook);
+            }
+            if timer_id != 0 {
+                KillTimer(std::ptr::null_mut(), timer_id);
+            }
+            if !fg_hook.is_null() {
+                UnhookWinEvent(fg_hook);
+            }
+            if !move_hook.is_null() {
+                UnhookWinEvent(move_hook);
+            }
+        }
+    });
 }
 
 #[cfg(windows)]
@@ -1892,6 +2391,7 @@ fn apply_window_appearance(
     for window in [
         app.get_webview_window("main"),
         app.get_webview_window("quick_search"),
+        app.get_webview_window("dialog_panel"),
     ]
     .into_iter()
     .flatten()
@@ -1973,18 +2473,67 @@ fn open_dialog_panel_preview(app: tauri::AppHandle) {
     {
         if let Some(window) = app.get_webview_window("dialog_panel") {
             DIALOG_TARGET_HWND.store(0, Ordering::Release);
+            let _ = window.center();
             let _ = window.show();
             let _ = window.set_focus();
             DIALOG_PANEL_ACTIVE.store(true, Ordering::Release);
+            DIALOG_PANEL_PREVIEW.store(true, Ordering::Release);
+            let info = dialog_jump::info();
             let _ = window.emit(
                 "dialog-panel-open",
-                serde_json::json!({ "jumpMode": false, "info": dialog_jump::info() }),
+                serde_json::json!({ "jumpMode": false, "autoShown": false, "info": info }),
             );
         }
     }
 }
 #[tauri::command]
+fn list_dialog_quick_folders(state: tauri::State<'_, store::Store>) -> Vec<String> {
+    let mut result: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut push_dir = |candidate: String| {
+        let trimmed = candidate.trim().trim_end_matches(['\\', '/']).to_string();
+        if trimmed.is_empty() {
+            return;
+        }
+        let key = trimmed.to_lowercase();
+        if seen.contains(&key) {
+            return;
+        }
+        if std::path::Path::new(&trimmed).is_dir() {
+            seen.insert(key);
+            result.push(trimmed);
+        }
+    };
+
+    #[cfg(windows)]
+    for dir in dialog_jump::list_open_explorer_folders() {
+        push_dir(dir);
+    }
+    if let Ok(items) = state.list() {
+        for item in items {
+            if item.kind == "文件夹" {
+                push_dir(item.target);
+            }
+        }
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        for sub in ["Desktop", "Documents", "Downloads"] {
+            push_dir(format!("{profile}\\{sub}"));
+        }
+    }
+    result
+}
+#[tauri::command]
 fn get_dialog_info() -> serde_json::Value {
+    #[cfg(windows)]
+    {
+        let target =
+            DIALOG_TARGET_HWND.load(Ordering::Acquire) as windows_sys::Win32::Foundation::HWND;
+        if !target.is_null() && dialog_jump::is_valid_visible_window(target) {
+            return serde_json::to_value(dialog_jump::info_for(target))
+                .unwrap_or(serde_json::Value::Null);
+        }
+    }
     serde_json::to_value(dialog_jump::info()).unwrap_or(serde_json::Value::Null)
 }
 #[tauri::command]
@@ -2004,6 +2553,21 @@ fn jump_dialog_to_folder(path: String, elevated_allowed: bool) -> serde_json::Va
             "requiresConfirmation": false
         });
     }
+    #[cfg(windows)]
+    let result = {
+        let target =
+            DIALOG_TARGET_HWND.load(Ordering::Acquire) as windows_sys::Win32::Foundation::HWND;
+        let res = if !target.is_null() {
+            dialog_jump::jump_to(target, &path, elevated_allowed)
+        } else {
+            dialog_jump::jump(&path, elevated_allowed)
+        };
+        if res.ok && !target.is_null() {
+            dialog_jump::refocus(target);
+        }
+        res
+    };
+    #[cfg(not(windows))]
     let result = dialog_jump::jump(&path, elevated_allowed);
     serde_json::to_value(result).unwrap_or(serde_json::Value::Null)
 }
@@ -2021,12 +2585,22 @@ fn refocus_dialog_window() {
 fn close_dialog_panel(app: tauri::AppHandle) {
     #[cfg(windows)]
     {
-        DIALOG_PANEL_ACTIVE.store(false, Ordering::Release);
-        if let Some(window) = app.get_webview_window("dialog_panel") {
-            let _ = window.hide();
+        let target = DIALOG_TARGET_HWND.load(Ordering::Acquire);
+        if target != 0 {
+            DIALOG_PANEL_DISMISSED_FOR.store(target, Ordering::Release);
         }
+        hide_dialog_panel(&app);
         refocus_dialog_window();
     }
+}
+#[tauri::command]
+fn open_dialog_panel_settings(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    hide_dialog_panel(&app);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.emit("open-settings-tab", 11usize);
+    }
+    restore(&app);
 }
 #[tauri::command]
 fn settings_get(
@@ -2047,11 +2621,26 @@ fn settings_set(
         "shortcuts" => update_shortcut_bindings(value)?,
         "double_ctrl" => DOUBLE_CTRL_ENABLED.store(value == "true", Ordering::Release),
         "double_alt" => DOUBLE_ALT_ENABLED.store(value == "true", Ordering::Release),
+        "dialog_jump" => update_dialog_watcher_config(&value),
         _ => {}
     }
     #[cfg(windows)]
     if key == "ui_language" {
         rebuild_tray_menu(&app);
+    }
+    if matches!(
+        key.as_str(),
+        "dialog_jump"
+            | "dialog_favorites"
+            | "dialog_recent"
+            | "theme"
+            | "skin"
+            | "ui_language"
+            | "frost"
+            | "corner"
+            | "opacity"
+    ) {
+        let _ = app.emit_to("dialog_panel", "dialog-panel-settings-updated", ());
     }
     Ok(())
 }
@@ -2133,6 +2722,12 @@ fn main() {
                 .unwrap_or(false),
             Ordering::Release,
         );
+        update_dialog_watcher_config(
+            saved_settings
+                .get("dialog_jump")
+                .map(String::as_str)
+                .unwrap_or(""),
+        );
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -2208,6 +2803,7 @@ fn main() {
                 for window in [
                     app.get_webview_window("main"),
                     app.get_webview_window("quick_search"),
+                    app.get_webview_window("dialog_panel"),
                 ]
                 .into_iter()
                 .flatten()
@@ -2234,6 +2830,8 @@ fn main() {
                     app.handle().emit("quick-search-shortcut-error", error)?;
                 }
             }
+            #[cfg(windows)]
+            start_dialog_watcher(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2279,11 +2877,13 @@ fn main() {
             choose_folder,
             settings_get,
             settings_set,
+            list_dialog_quick_folders,
             get_dialog_info,
             jump_dialog_to_folder,
             open_dialog_panel_preview,
             refocus_dialog_window,
             close_dialog_panel,
+            open_dialog_panel_settings,
             set_shortcut_recording,
             set_quick_search_active,
             set_quick_search_source,

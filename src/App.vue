@@ -2440,7 +2440,7 @@ const defaultDialogJumpSettings: DialogJumpSettings = {
   panelWidth: "auto",
   recentFolders: 10,
   includeSubfolders: true,
-  autoJumpToCurrent: false,
+  autoJumpToCurrent: true,
   autoJumpOnOpen: false,
   defaultDir: "",
   elevatedHelper: false,
@@ -2553,11 +2553,21 @@ const dialogPanelPath = ref("");
 const dialogPanelMessage = ref("");
 const dialogPanelBusy = ref(false);
 const dialogPanelSelectedIndex = ref(0);
+const dialogQuickFolders = ref<string[]>([]);
 const dialogPanelCandidates = computed(() => {
   const q = dialogPanelPath.value.trim().toLowerCase();
-  const favs = dialogFavorites.value;
-  const recent = dialogRecent.value.filter((r) => !favs.includes(r));
-  const base = [...favs, ...recent];
+  const seen = new Set<string>();
+  const base: string[] = [];
+  for (const list of [dialogFavorites.value, dialogRecent.value, dialogQuickFolders.value]) {
+    for (const raw of list) {
+      const norm = raw.trim().replace(/[\\/]+$/, "");
+      if (!norm) continue;
+      const key = norm.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      base.push(norm);
+    }
+  }
   if (!q) return base.slice(0, Math.max(3, dialogJumpSettings.value.panelRows));
   return base
     .filter((p) => p.toLowerCase().includes(q))
@@ -2570,6 +2580,13 @@ function openDialogPanelPreview() {
 async function refreshDialogPanelInfo() {
   dialogPanelInfo.value = await api.getDialogInfo();
 }
+async function refreshDialogQuickFolders() {
+  try {
+    dialogQuickFolders.value = await api.listDialogQuickFolders();
+  } catch {
+    // Keep existing candidates if query fails.
+  }
+}
 async function performDialogJump(path: string) {
   if (!path.trim() || dialogPanelBusy.value) return;
   dialogPanelBusy.value = true;
@@ -2577,11 +2594,12 @@ async function performDialogJump(path: string) {
   try {
     const res = await api.jumpDialogToFolder(path, dialogJumpSettings.value.elevatedHelper);
     if (res.ok) {
-      dialogPanelMessage.value = formatMessage(t.value.dp_applied, { path: res.applied_path || path });
-      dialogRecent.value = [res.applied_path || path, ...dialogRecent.value.filter((x) => x !== (res.applied_path || path))]
+      const applied = res.appliedPath || path;
+      dialogPanelMessage.value = formatMessage(t.value.dp_applied, { path: applied });
+      dialogRecent.value = [applied, ...dialogRecent.value.filter((x) => x.toLowerCase() !== applied.toLowerCase())]
         .slice(0, dialogJumpSettings.value.recentFolders);
       void api.settingsSet("dialog_recent", JSON.stringify(dialogRecent.value));
-      if (res.requires_confirmation) {
+      if (res.requiresConfirmation) {
         setTimeout(() => { dialogPanelMessage.value = t.value.dp_confirm_needed; }, 1500);
       }
     } else {
@@ -3409,7 +3427,58 @@ async function syncSettings() {
   }
   applyTheme();
 }
+async function setupDialogPanelListeners() {
+  await listen<{ jumpMode: boolean; autoShown?: boolean; info: DialogInfo }>(
+    "dialog-panel-open",
+    ({ payload }) => {
+      applyDialogPanelPayload(payload);
+      void syncSettings();
+      void refreshDialogQuickFolders();
+    },
+  );
+  await listen("dialog-panel-dismiss", () => {
+    dialogPanelOpen.value = false;
+    dialogPanelMessage.value = "";
+  });
+  await listen("dialog-panel-settings-updated", () => {
+    void syncSettings();
+    void refreshDialogQuickFolders();
+  });
+  await listen("dialog-jump-status", (event) => {
+    dialogPanelMessage.value = String(event.payload);
+  });
+  await refreshDialogQuickFolders();
+  void refreshDialogPanelInfo();
+}
+
+function applyDialogPanelPayload(payload: {
+  jumpMode: boolean;
+  autoShown?: boolean;
+  info: DialogInfo;
+}) {
+  dialogPanelJumpMode.value = payload.jumpMode;
+  dialogPanelInfo.value = payload.info;
+  dialogPanelPath.value = "";
+  dialogPanelMessage.value = payload.info?.found
+    ? ""
+    : formatMessage(t.value.dp_no_dialog, { key: shortcutLabel(shortcuts.value.dialogPanel) });
+  dialogPanelSelectedIndex.value = 0;
+  dialogPanelOpen.value = true;
+  if (!payload.autoShown) {
+    setTimeout(() => document.getElementById("dialog-panel-input")?.focus(), 60);
+  }
+}
+
 onMounted(async () => {
+  if (isDialogPanelWindow) {
+    try {
+      await syncSettings();
+    } catch {
+      // Settings are optional for the panel; keep going.
+    }
+    await setupDialogPanelListeners();
+    return;
+  }
   await reload();
   await syncSettings();
   if (!isQuickWindow) {
@@ -3512,6 +3581,14 @@ onMounted(async () => {
         screen.value = "settings";
       }
     });
+    if (!isQuickWindow && !isDialogPanelWindow) {
+      void listen<number>("open-settings-tab", ({ payload }) => {
+        quickVisible.value = false;
+        floatingSearch.value = false;
+        settingsTab.value = typeof payload === "number" ? payload : 11;
+        screen.value = "settings";
+      });
+    }
     if (!isQuickWindow) {
       unlistenUpdateProgress = await listen<UpdateProgressEvent>(
         "update-progress",
@@ -3559,23 +3636,7 @@ onMounted(async () => {
       });
     }
     if (isDialogPanelWindow) {
-      await listen<{ jumpMode: boolean; info: DialogInfo }>("dialog-panel-open", ({ payload }) => {
-        dialogPanelJumpMode.value = payload.jumpMode;
-        dialogPanelInfo.value = payload.info;
-        dialogPanelPath.value = "";
-        dialogPanelMessage.value = payload.info.found ? "" : formatMessage(t.value.dp_no_dialog, { key: shortcutLabel(shortcuts.value.dialogPanel) });
-        dialogPanelSelectedIndex.value = 0;
-        dialogPanelOpen.value = true;
-        void refreshDialogPanelInfo();
-        setTimeout(() => document.getElementById("dialog-panel-input")?.focus(), 80);
-      });
-      await listen("dialog-panel-dismiss", () => {
-        dialogPanelOpen.value = false;
-      });
-      await listen("dialog-jump-status", (event) => {
-        dialogPanelMessage.value = String(event.payload);
-      });
-      void refreshDialogPanelInfo();
+      await setupDialogPanelListeners();
     }
     if (isQuickWindow) {
       await listen("quick-search-dismiss", () => {
@@ -6637,7 +6698,7 @@ onUnmounted(() => {
       </section>
     </div>
     <div
-      v-if="isDialogPanelWindow && dialogPanelOpen"
+      v-if="isDialogPanelWindow"
       class="dialog-panel-shell"
       @keydown.esc="closeDialogPanelWindow"
     >
@@ -6693,7 +6754,7 @@ onUnmounted(() => {
         <span><kbd>Enter</kbd> {{ t.footer_open }}</span>
         <span><kbd>Esc</kbd> {{ t.dp_close }}</span>
         <span class="push" />
-        <button class="text-button" @click="screen = 'settings'; settingsTab = 11">
+        <button class="text-button" @click="desktop ? invoke('open_dialog_panel_settings') : (screen = 'settings', settingsTab = 11)">
           {{ t.dp_settings }}
         </button>
       </footer>

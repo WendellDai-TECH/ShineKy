@@ -1,7 +1,7 @@
 {
   "identifier": "launcher",
   "description": "闪启主窗口本地能力白名单",
-  "windows": ["main", "quick_search"],
+  "windows": ["main", "quick_search", "dialog_panel"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

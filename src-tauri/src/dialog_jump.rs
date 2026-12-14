@@ -19,7 +19,7 @@
 //!   medium-integrity process. We report this explicitly instead of silently
 //!   bypassing it or elevating the launcher.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,15 +72,199 @@ impl Strategy {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelWidthPref {
+    Auto,
+    Fixed(i32),
+}
+
+#[derive(Debug, Clone)]
+pub struct DialogWatcherConfig {
+    pub enabled: bool,
+    pub auto_show: bool,
+    pub panel_rows: usize,
+    pub panel_width: PanelWidthPref,
+    pub auto_jump_to_current: bool,
+    pub auto_jump_on_open: bool,
+    pub default_dir: String,
+    pub elevated_helper: bool,
+    pub standard_dialogs: bool,
+    pub modern_dialogs: bool,
+    pub classic_dialogs: bool,
+    pub custom_dialogs: bool,
+    pub archive_dialogs: bool,
+}
+
+impl Default for DialogWatcherConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            auto_show: true,
+            panel_rows: 8,
+            panel_width: PanelWidthPref::Auto,
+            auto_jump_to_current: true,
+            auto_jump_on_open: false,
+            default_dir: String::new(),
+            elevated_helper: false,
+            standard_dialogs: true,
+            modern_dialogs: true,
+            classic_dialogs: true,
+            custom_dialogs: true,
+            archive_dialogs: true,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawDialogTypes {
+    standard: Option<bool>,
+    modern: Option<bool>,
+    classic: Option<bool>,
+    custom: Option<bool>,
+    archive: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawDialogJumpSettings {
+    enabled: Option<bool>,
+    auto_show: Option<bool>,
+    panel_rows: Option<usize>,
+    panel_width: Option<serde_json::Value>,
+    auto_jump_to_current: Option<bool>,
+    auto_jump_on_open: Option<bool>,
+    default_dir: Option<String>,
+    elevated_helper: Option<bool>,
+    dialog_types: Option<RawDialogTypes>,
+}
+
+impl DialogWatcherConfig {
+    pub fn from_settings_json(raw: &str) -> Self {
+        let mut cfg = Self::default();
+        let Ok(parsed) = serde_json::from_str::<RawDialogJumpSettings>(raw) else {
+            return cfg;
+        };
+        if let Some(v) = parsed.enabled {
+            cfg.enabled = v;
+        }
+        if let Some(v) = parsed.auto_show {
+            cfg.auto_show = v;
+        }
+        if let Some(v) = parsed.panel_rows {
+            cfg.panel_rows = v.clamp(3, 20);
+        }
+        if let Some(v) = parsed.panel_width {
+            if let Some(n) = v.as_i64() {
+                cfg.panel_width = PanelWidthPref::Fixed((n as i32).clamp(380, 1200));
+            } else if v.as_str() == Some("auto") {
+                cfg.panel_width = PanelWidthPref::Auto;
+            }
+        }
+        if let Some(v) = parsed.auto_jump_to_current {
+            cfg.auto_jump_to_current = v;
+        }
+        if let Some(v) = parsed.auto_jump_on_open {
+            cfg.auto_jump_on_open = v;
+        }
+        if let Some(v) = parsed.default_dir {
+            cfg.default_dir = v.trim().to_string();
+        }
+        if let Some(v) = parsed.elevated_helper {
+            cfg.elevated_helper = v;
+        }
+        if let Some(dt) = parsed.dialog_types {
+            if let Some(v) = dt.standard {
+                cfg.standard_dialogs = v;
+            }
+            if let Some(v) = dt.modern {
+                cfg.modern_dialogs = v;
+            }
+            if let Some(v) = dt.classic {
+                cfg.classic_dialogs = v;
+            }
+            if let Some(v) = dt.custom {
+                cfg.custom_dialogs = v;
+            }
+            if let Some(v) = dt.archive {
+                cfg.archive_dialogs = v;
+            }
+        }
+        cfg
+    }
+}
+
+pub fn normalize_folder_path(path: &str) -> String {
+    let trimmed = path.trim().replace('/', "\\");
+    if trimmed.is_empty() {
+        return trimmed;
+    }
+    if trimmed.ends_with('\\') {
+        trimmed
+    } else {
+        format!("{trimmed}\\")
+    }
+}
+
+pub fn should_restore_filename(saved: &str) -> bool {
+    let trimmed = saved.trim();
+    !trimmed.is_empty()
+        && !trimmed
+            .chars()
+            .any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?'))
+}
+
+pub fn compute_panel_placement(
+    dialog_rect: (i32, i32, i32, i32),
+    work_area: (i32, i32, i32, i32),
+    width_pref: &PanelWidthPref,
+    panel_height: i32,
+    min_width: i32,
+) -> (i32, i32, i32, i32) {
+    let (dl, dt, dr, db) = dialog_rect;
+    let (wx, wy, ww, wh) = work_area;
+    let work_right = wx + ww;
+    let work_bottom = wy + wh;
+    let dialog_w = (dr - dl).max(min_width);
+    let width = match width_pref {
+        PanelWidthPref::Auto => dialog_w.clamp(min_width, ww.max(min_width)),
+        PanelWidthPref::Fixed(px) => (*px).clamp(min_width, ww.max(min_width)),
+    };
+    let height = panel_height.clamp(180, wh.max(180));
+    let max_x = (work_right - width).max(wx);
+    let x = dl.clamp(wx, max_x);
+    let y = if db + height <= work_bottom {
+        db
+    } else if dt - height >= wy {
+        dt - height
+    } else {
+        let below_room = work_bottom - db;
+        let above_room = dt - wy;
+        if below_room >= above_room {
+            (work_bottom - height).max(wy)
+        } else {
+            wy
+        }
+    };
+    (x, y, width, height)
+}
+
 #[cfg(windows)]
 mod win {
-    use super::{DialogControlInfo, ForegroundDialogInfo, Strategy};
+    use super::{
+        normalize_folder_path, should_restore_filename, DialogControlInfo, DialogWatcherConfig,
+        ForegroundDialogInfo, Strategy,
+    };
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
 
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, GetAncestor, GetClassNameW, GetForegroundWindow,
-        GetWindowThreadProcessId, IsWindowVisible, SendMessageTimeoutW, SetForegroundWindow,
-        GA_ROOTOWNER, SMTO_ABORTIFHUNG, WM_GETTEXT, WM_GETTEXTLENGTH, WM_SETTEXT,
+        EnumChildWindows, EnumWindows, GetAncestor, GetClassNameW, GetDlgCtrlID, GetDlgItem,
+        GetForegroundWindow, GetParent, GetWindow, GetWindowLongPtrW, GetWindowRect,
+        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SendMessageTimeoutW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, GA_ROOTOWNER,
+        GWL_EXSTYLE, GW_OWNER, HWND_TOPMOST, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+        SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WM_COMMAND, WM_GETTEXT, WM_GETTEXTLENGTH, WM_SETTEXT,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     };
 
     pub struct RawControl {
@@ -91,29 +275,34 @@ mod win {
 
     pub fn text_of(hwnd: HWND, max: usize) -> String {
         unsafe {
-            let len = SendMessageTimeoutW(
+            let mut len: usize = 0;
+            let ok = SendMessageTimeoutW(
                 hwnd,
                 WM_GETTEXTLENGTH,
                 0,
                 0,
                 SMTO_ABORTIFHUNG,
                 80,
-                std::ptr::null_mut(),
-            ) as usize;
-            if len == 0 {
+                &mut len as *mut usize as *mut _,
+            );
+            if ok == 0 || len == 0 {
                 return String::new();
             }
             let cap = len.min(max) + 1;
             let mut buf = vec![0u16; cap];
-            let copied = SendMessageTimeoutW(
+            let mut copied: usize = 0;
+            let ok = SendMessageTimeoutW(
                 hwnd,
                 WM_GETTEXT,
                 cap,
                 buf.as_mut_ptr() as isize,
                 SMTO_ABORTIFHUNG,
                 80,
-                std::ptr::null_mut(),
-            ) as usize;
+                &mut copied as *mut usize as *mut _,
+            );
+            if ok == 0 {
+                return String::new();
+            }
             String::from_utf16_lossy(&buf[..copied.min(cap - 1)])
                 .trim()
                 .to_string()
@@ -123,15 +312,17 @@ mod win {
     pub fn set_text(hwnd: HWND, value: &str) -> bool {
         let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
-            SendMessageTimeoutW(
+            let mut result: usize = 0;
+            let ok = SendMessageTimeoutW(
                 hwnd,
                 WM_SETTEXT,
                 0,
                 wide.as_ptr() as isize,
                 SMTO_ABORTIFHUNG,
                 120,
-                std::ptr::null_mut(),
-            ) != 0
+                &mut result as *mut usize as *mut _,
+            );
+            ok != 0 && result != 0
         }
     }
 
@@ -172,6 +363,9 @@ mod win {
                 | "AddressBandRoot"
                 | "Breadcrumb Parent"
                 | "Toolbar"
+                | "DirectUIHWND"
+                | "SHELLDLL_DefView"
+                | "SHBrowseForFolder ShellNameSpace Control"
         );
         if !interesting {
             return 1;
@@ -195,7 +389,8 @@ mod win {
         if pid == 0 {
             return false;
         }
-        let probe = unsafe {
+        let mut probe_result: usize = 0;
+        let probe_ok = unsafe {
             SendMessageTimeoutW(
                 hwnd,
                 WM_GETTEXTLENGTH,
@@ -203,20 +398,273 @@ mod win {
                 0,
                 SMTO_ABORTIFHUNG,
                 150,
-                std::ptr::null_mut(),
+                &mut probe_result as *mut usize as *mut _,
             )
         };
-        probe == 0
+        probe_ok == 0
     }
 
     /// Identify the strategy from the real window class and control tree.
     /// Takes the class name as a parameter so the decision is a pure function
     /// of observable facts and can be unit-tested without a live window.
+    pub fn is_own_window(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+        pid != 0 && pid == std::process::id()
+    }
+
+    pub fn is_valid_visible_window(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        unsafe { IsWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+    }
+
+    pub fn is_window_visible(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        unsafe { IsWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 }
+    }
+
+    pub fn window_thread_process(hwnd: HWND) -> Option<(u32, u32)> {
+        if hwnd.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        let tid = unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if tid == 0 || pid == 0 {
+            return None;
+        }
+        Some((pid, tid))
+    }
+
+    pub fn is_explorer_window(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        let cls = class_name(hwnd);
+        cls == "CabinetWClass" || cls == "ExploreWClass"
+    }
+
+    pub fn is_transient_class(cls: &str) -> bool {
+        matches!(
+            cls,
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "MultitaskingViewFrame"
+                | "XamlExplorerHostIslandWindow"
+                | "TaskSwitcherWnd"
+                | "ForegroundStaging"
+        )
+    }
+
+    pub fn is_passing_window(hwnd: HWND) -> bool {
+        if hwnd.is_null() || unsafe { IsWindowVisible(hwnd) } == 0 {
+            return true;
+        }
+        is_transient_class(&class_name(hwnd))
+    }
+
+    pub fn window_owner(hwnd: HWND) -> HWND {
+        if hwnd.is_null() {
+            return std::ptr::null_mut();
+        }
+        unsafe { GetWindow(hwnd, GW_OWNER) }
+    }
+
+    struct ComApartmentGuard(bool);
+    impl Drop for ComApartmentGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { windows::Win32::System::Com::CoUninitialize() };
+            }
+        }
+    }
+
+    fn init_com_sta() -> ComApartmentGuard {
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        // Only uninitialize when this call actually initialized COM (S_OK / S_FALSE).
+        ComApartmentGuard(hr.is_ok())
+    }
+
+    fn path_from_shell_browser(
+        browser: &windows::Win32::UI::Shell::IShellBrowser,
+    ) -> Option<String> {
+        use windows::core::Interface;
+        use windows::Win32::System::Com::CoTaskMemFree;
+        use windows::Win32::UI::Shell::{IFolderView, IPersistFolder2, SHGetPathFromIDListW};
+
+        let view = unsafe { browser.QueryActiveShellView() }.ok()?;
+        let folder_view: IFolderView = view.cast().ok()?;
+        let persist: IPersistFolder2 = unsafe { folder_view.GetFolder() }.ok()?;
+        let pidl = unsafe { persist.GetCurFolder() }.ok()?;
+        if pidl.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 260];
+        let ok = unsafe { SHGetPathFromIDListW(pidl, &mut buf) }.as_bool();
+        unsafe { CoTaskMemFree(Some(pidl as *const _)) };
+        if !ok {
+            return None;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let path = String::from_utf16_lossy(&buf[..len]).trim().to_string();
+        if path.is_empty() || !std::path::Path::new(&path).is_dir() {
+            return None;
+        }
+        Some(path)
+    }
+
+    fn collect_explorer_paths(target_hwnds: &[isize]) -> Vec<(isize, String)> {
+        use windows::core::{w, Interface};
+        use windows::Win32::Foundation::HWND as WinHWND;
+        use windows::Win32::System::Com::{
+            CoCreateInstance, IServiceProvider, CLSCTX_LOCAL_SERVER,
+        };
+        use windows::Win32::System::Variant::VARIANT;
+        use windows::Win32::UI::Shell::{
+            IShellBrowser, IShellWindows, IWebBrowserApp, SID_STopLevelBrowser, ShellWindows,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+
+        if target_hwnds.is_empty() {
+            return Vec::new();
+        }
+        let _com = init_com_sta();
+        let Ok(shell_windows): Result<IShellWindows, _> =
+            (unsafe { CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER) })
+        else {
+            return Vec::new();
+        };
+        let Ok(count) = (unsafe { shell_windows.Count() }) else {
+            return Vec::new();
+        };
+
+        // Active tab view handle for each target Explorer window (Win11 22H2+
+        // keeps all tabs' ShellTabWindowClass children visible and places the
+        // active tab first in child Z-order, just like ALTRun ExplorerTabs).
+        let active_tabs: std::collections::HashMap<isize, isize> = target_hwnds
+            .iter()
+            .map(|&h| {
+                let tab = unsafe {
+                    FindWindowExW(
+                        Some(WinHWND(h as *mut _)),
+                        None,
+                        w!("ShellTabWindowClass"),
+                        None,
+                    )
+                }
+                .map(|w| w.0 as isize)
+                .unwrap_or(0);
+                (h, tab)
+            })
+            .collect();
+
+        let mut exact: std::collections::HashMap<isize, String> = std::collections::HashMap::new();
+        let mut fallback: std::collections::HashMap<isize, String> =
+            std::collections::HashMap::new();
+
+        for idx in 0..count {
+            let variant = VARIANT::from(idx);
+            let Ok(disp) = (unsafe { shell_windows.Item(&variant) }) else {
+                continue;
+            };
+            let Ok(web) = disp.cast::<IWebBrowserApp>() else {
+                continue;
+            };
+            let Ok(hwnd_val) = (unsafe { web.HWND() }) else {
+                continue;
+            };
+            let win_h = hwnd_val.0 as isize;
+            let Some(&wanted_tab) = active_tabs.get(&win_h) else {
+                continue;
+            };
+            let Ok(sp) = disp.cast::<IServiceProvider>() else {
+                continue;
+            };
+            let Ok(browser) = (unsafe { sp.QueryService::<IShellBrowser>(&SID_STopLevelBrowser) })
+            else {
+                continue;
+            };
+            let Some(path) = path_from_shell_browser(&browser) else {
+                continue;
+            };
+            let tab_h = unsafe { browser.GetWindow() }
+                .map(|w| w.0 as isize)
+                .unwrap_or(0);
+            if wanted_tab != 0 && tab_h == wanted_tab {
+                exact.insert(win_h, path);
+            } else {
+                fallback.entry(win_h).or_insert(path);
+            }
+        }
+
+        target_hwnds
+            .iter()
+            .filter_map(|&h| {
+                exact
+                    .remove(&h)
+                    .or_else(|| fallback.remove(&h))
+                    .map(|p| (h, p))
+            })
+            .collect()
+    }
+
+    /// Read the active tab's folder path for a specific File Explorer window.
+    pub fn explorer_folder_for_window(hwnd: HWND) -> Option<String> {
+        if hwnd.is_null() || !is_explorer_window(hwnd) {
+            return None;
+        }
+        collect_explorer_paths(&[hwnd as isize])
+            .into_iter()
+            .next()
+            .map(|(_, path)| path)
+    }
+
+    /// Return open File Explorer folders ordered by window Z-order (most
+    /// recently used Explorer window first), reading each window's active tab.
+    pub fn list_open_explorer_folders() -> Vec<String> {
+        unsafe extern "system" fn enum_explorers(hwnd: HWND, lparam: LPARAM) -> i32 {
+            let out = &mut *(lparam as *mut Vec<isize>);
+            if IsWindowVisible(hwnd) != 0 && is_explorer_window(hwnd) {
+                out.push(hwnd as isize);
+            }
+            1
+        }
+        let mut hwnds: Vec<isize> = Vec::new();
+        unsafe {
+            EnumWindows(Some(enum_explorers), &mut hwnds as *mut _ as isize);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut result = Vec::new();
+        for (_, path) in collect_explorer_paths(&hwnds) {
+            let key = path.to_lowercase();
+            if seen.insert(key) {
+                result.push(path);
+            }
+        }
+        result
+    }
+
+    pub fn frontmost_explorer_folder() -> Option<String> {
+        list_open_explorer_folders().into_iter().next()
+    }
+
     pub fn detect_strategy(root_class: &str, children: &[RawControl]) -> Strategy {
         let has_tree = children.iter().any(|c| c.class_name == "SysTreeView32");
         let has_combo = children
             .iter()
             .any(|c| c.class_name == "ComboBoxEx32" || c.class_name == "ComboBox");
+        let has_file_view = children
+            .iter()
+            .any(|c| c.class_name == "DirectUIHWND" || c.class_name == "SHELLDLL_DefView");
         let has_edit = children.iter().any(|c| c.class_name == "Edit");
         let button_texts: Vec<String> = children
             .iter()
@@ -235,13 +683,70 @@ mod win {
         if root_class == "#32770" && has_tree && !has_edit {
             return Strategy::Classic;
         }
-        if has_combo && has_edit {
+        if (has_combo || has_file_view) && has_edit {
             return Strategy::Standard;
         }
         if has_edit {
             return Strategy::Custom;
         }
         Strategy::Unknown
+    }
+
+    /// Strict dialog classifier used by the background watcher so the folder
+    /// panel only auto-appears below genuine file / folder / extract dialogs,
+    /// matching ALTRun's FileDialogs.LooksLikeFileDialog rules.
+    pub fn is_recognized_file_dialog(
+        root_class: &str,
+        children: &[RawControl],
+        cfg: &DialogWatcherConfig,
+    ) -> bool {
+        if !cfg.enabled || root_class != "#32770" {
+            return false;
+        }
+        let has_edit = children.iter().any(|c| c.class_name == "Edit");
+        let has_file_view = children
+            .iter()
+            .any(|c| c.class_name == "DirectUIHWND" || c.class_name == "SHELLDLL_DefView");
+        let has_buttons = children.iter().any(|c| {
+            matches!(
+                c.class_name.as_str(),
+                "Button" | "ToolbarWindow32" | "ComboBoxEx32" | "ComboBox"
+            )
+        });
+        let has_tree = children.iter().any(|c| {
+            c.class_name == "SysTreeView32"
+                || c.class_name == "SHBrowseForFolder ShellNameSpace Control"
+        });
+        let has_extract = children
+            .iter()
+            .filter(|c| c.class_name == "Button")
+            .any(|c| {
+                let low = c.text.to_lowercase();
+                low.contains("extract") || low.contains("解压") || low.contains("解壓")
+            });
+
+        if has_extract && has_edit {
+            return cfg.archive_dialogs;
+        }
+        if has_edit && has_file_view && has_buttons {
+            return cfg.standard_dialogs || cfg.modern_dialogs;
+        }
+        if has_tree && !has_edit && !has_file_view {
+            return cfg.classic_dialogs;
+        }
+        false
+    }
+
+    pub fn is_recognized_file_dialog_window(hwnd: HWND, cfg: &DialogWatcherConfig) -> bool {
+        if !is_valid_visible_window(hwnd) || is_own_window(hwnd) {
+            return false;
+        }
+        let root_class = class_name(hwnd);
+        if root_class != "#32770" {
+            return false;
+        }
+        let children = visible_children(hwnd);
+        is_recognized_file_dialog(&root_class, &children, cfg)
     }
 
     pub fn foreground_dialog() -> Option<HWND> {
@@ -271,16 +776,100 @@ mod win {
         unsafe { GetForegroundWindow() }
     }
 
-    /// Screen rect of the target dialog so the panel can dock below it.
+    /// Configure the floating panel as a topmost tool window without a taskbar
+    /// button. Avoid cross-process GWLP_HWNDPARENT ownership, which implicitly
+    /// attaches input queues and can stall modal dialogs or WebView2.
+    pub fn configure_panel_window(panel: HWND) {
+        if panel.is_null() {
+            return;
+        }
+        unsafe {
+            let style = GetWindowLongPtrW(panel, GWL_EXSTYLE);
+            let cleaned = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
+            if cleaned != style {
+                SetWindowLongPtrW(panel, GWL_EXSTYLE, cleaned);
+            }
+        }
+    }
+
+    /// Position and show the panel flush against the dialog without stealing
+    /// focus from the dialog's file-name edit box (like ALTRun's Show("NA")).
+    pub fn dock_panel_no_activate(panel: HWND, x: i32, y: i32, width: i32, height: i32) {
+        if panel.is_null() {
+            return;
+        }
+        configure_panel_window(panel);
+        unsafe {
+            SetWindowPos(
+                panel,
+                HWND_TOPMOST,
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+
+    /// Low-latency reposition used during live drag/resize (SWP_ASYNCWINDOWPOS
+    /// avoids cross-thread blocking, and SWP_NOSIZE skips WebView2 reflow when
+    /// only the dialog's position changed).
+    pub fn move_panel_fast(
+        panel: HWND,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        size_changed: bool,
+    ) {
+        if panel.is_null() || !is_window_visible(panel) {
+            return;
+        }
+        let mut flags = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        if !size_changed {
+            flags |= SWP_NOSIZE;
+        }
+        unsafe {
+            SetWindowPos(panel, HWND_TOPMOST, x, y, width, height, flags);
+        }
+    }
+
+    /// Hide the panel immediately at the Win32 level so switching away from a
+    /// file dialog never leaves the topmost panel lingering above other apps.
+    pub fn hide_panel_immediate(panel: HWND) {
+        if panel.is_null() {
+            return;
+        }
+        unsafe {
+            let _ = ShowWindow(panel, SW_HIDE);
+        }
+    }
+
+    /// Visible screen rect of the target dialog (excluding the invisible
+    /// Win10/11 DWM resize border when available) so the panel aligns flush.
     pub fn dialog_rect(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
         use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        use windows_sys::Win32::Graphics::Dwm::{
+            DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS,
+        };
         let mut r = RECT {
             left: 0,
             top: 0,
             right: 0,
             bottom: 0,
         };
+        let dwm_hr = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                &mut r as *mut RECT as *mut _,
+                std::mem::size_of::<RECT>() as u32,
+            )
+        };
+        if dwm_hr == 0 && r.right > r.left && r.bottom > r.top {
+            return Some((r.left, r.top, r.right, r.bottom));
+        }
         let ok = unsafe { GetWindowRect(hwnd, &mut r) };
         if ok == 0 || r.right <= r.left || r.bottom <= r.top {
             return None;
@@ -288,8 +877,8 @@ mod win {
         Some((r.left, r.top, r.right, r.bottom))
     }
 
-    pub fn info() -> ForegroundDialogInfo {
-        let Some(hwnd) = foreground_dialog() else {
+    pub fn info_for(hwnd: HWND) -> ForegroundDialogInfo {
+        if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 {
             return ForegroundDialogInfo {
                 found: false,
                 strategy: "unknown".into(),
@@ -298,12 +887,12 @@ mod win {
                 elevated: false,
                 controls: Vec::new(),
             };
-        };
+        }
         let children = visible_children(hwnd);
         let root_class = class_name(hwnd);
         let strategy = detect_strategy(&root_class, &children);
         ForegroundDialogInfo {
-            found: true,
+            found: strategy != Strategy::Unknown,
             strategy: strategy.as_str().to_string(),
             window_title: text_of(hwnd, 160),
             class_name: root_class,
@@ -320,6 +909,13 @@ mod win {
         }
     }
 
+    pub fn info() -> ForegroundDialogInfo {
+        let Some(hwnd) = foreground_dialog() else {
+            return info_for(std::ptr::null_mut());
+        };
+        info_for(hwnd)
+    }
+
     /// Perform the jump. Every branch mirrors the prototype's safety contract.
     pub fn jump(path: &str, elevated_allowed: bool) -> super::DialogResult {
         let Some(hwnd) = foreground_dialog() else {
@@ -332,6 +928,20 @@ mod win {
                 requires_confirmation: false,
             };
         };
+        jump_to(hwnd, path, elevated_allowed)
+    }
+
+    pub fn jump_to(hwnd: HWND, path: &str, elevated_allowed: bool) -> super::DialogResult {
+        if hwnd.is_null() || unsafe { IsWindow(hwnd) } == 0 {
+            return super::DialogResult {
+                ok: false,
+                message: "目标对话框已关闭或未检测到前台对话框".into(),
+                strategy: "unknown".into(),
+                window_title: String::new(),
+                applied_path: String::new(),
+                requires_confirmation: false,
+            };
+        }
         let children = visible_children(hwnd);
         let strategy = detect_strategy(&class_name(hwnd), &children);
         let title = text_of(hwnd, 160);
@@ -360,9 +970,8 @@ mod win {
             };
         }
 
-        let _ = hwnd;
         match strategy {
-            Strategy::Standard => jump_standard(&children, path, title),
+            Strategy::Standard => jump_standard(hwnd, &children, path, title),
             Strategy::Classic => jump_classic(hwnd, &children, path, title),
             Strategy::Archive => jump_archive(hwnd, &children, path, title),
             Strategy::Custom => jump_custom(hwnd, &children, path, title),
@@ -377,10 +986,67 @@ mod win {
         }
     }
 
+    fn send_command(window: HWND, control: HWND, code: u16, id_override: Option<u16>) -> bool {
+        if window.is_null() {
+            return false;
+        }
+        let id = id_override.unwrap_or_else(|| unsafe { GetDlgCtrlID(control) as u16 });
+        let wparam = ((code as usize) << 16) | (id as usize);
+        unsafe {
+            let mut result: usize = 0;
+            let ok = SendMessageTimeoutW(
+                window,
+                WM_COMMAND,
+                wparam,
+                control as isize,
+                SMTO_ABORTIFHUNG,
+                2000,
+                &mut result as *mut usize as *mut _,
+            );
+            ok != 0
+        }
+    }
+
+    fn set_box_text_and_notify(edit: HWND, value: &str) -> bool {
+        if !set_text(edit, value) {
+            return false;
+        }
+        if !text_of(edit, 1024).eq_ignore_ascii_case(value) {
+            return false;
+        }
+        let parent = unsafe { GetParent(edit) };
+        if parent.is_null() {
+            return true;
+        }
+        if class_name(parent) == "ComboBox" {
+            let grand = unsafe { GetParent(parent) };
+            if !grand.is_null() {
+                // Send CBN_EDITCHANGE to ComboBox's immediate parent
+                // (ComboBoxEx32), which forwards it to the dialog under the
+                // ComboBoxEx32 control ID (matching ALTRun _SetBoxText).
+                return send_command(grand, parent, 5, None);
+            }
+        }
+        send_command(parent, edit, 0x0300, None) // EN_CHANGE
+    }
+
     /// Locate the file-name edit of a standard common dialog. Prefer the edit
     /// that sits inside the ComboBoxEx32 (the canonical "File name:" box) and
     /// fall back to the first visible Edit.
     fn file_name_edit(children: &[RawControl]) -> Option<HWND> {
+        if let Some(combo_edit) = children.iter().find(|c| {
+            if c.class_name != "Edit" {
+                return false;
+            }
+            let parent = unsafe { GetParent(c.hwnd) };
+            if parent.is_null() || class_name(parent) != "ComboBox" {
+                return false;
+            }
+            let grand = unsafe { GetParent(parent) };
+            !grand.is_null() && class_name(grand) == "ComboBoxEx32"
+        }) {
+            return Some(combo_edit.hwnd);
+        }
         children
             .iter()
             .find(|c| c.class_name == "Edit" && !c.text.is_empty())
@@ -395,7 +1061,24 @@ mod win {
             .map(|c| c.hwnd)
     }
 
-    fn jump_standard(children: &[RawControl], path: &str, title: String) -> super::DialogResult {
+    fn jump_standard(
+        dialog_hwnd: HWND,
+        children: &[RawControl],
+        path: &str,
+        title: String,
+    ) -> super::DialogResult {
+        let normalized = normalize_folder_path(path);
+        let is_existing_dir = std::path::Path::new(&normalized).is_dir();
+        if !is_existing_dir {
+            return super::DialogResult {
+                ok: false,
+                message: format!("目标文件夹不存在或不可访问：{path}"),
+                strategy: "standard".into(),
+                window_title: title,
+                applied_path: String::new(),
+                requires_confirmation: false,
+            };
+        }
         let Some(edit) = file_name_edit(children) else {
             return super::DialogResult {
                 ok: false,
@@ -407,7 +1090,22 @@ mod win {
             };
         };
         let original = text_of(edit, 1024);
-        if !set_text(edit, path) {
+        if !set_box_text_and_notify(edit, &normalized) {
+            let _ = set_text(edit, &original);
+            if let Some(addr) = address_bar_edit(children) {
+                if set_text(addr, &normalized)
+                    && text_of(addr, 1024).eq_ignore_ascii_case(&normalized)
+                {
+                    return super::DialogResult {
+                        ok: true,
+                        message: "已回退到地址栏并填入路径，请按 Enter 导航。".into(),
+                        strategy: "standard".into(),
+                        window_title: title,
+                        applied_path: normalized,
+                        requires_confirmation: true,
+                    };
+                }
+            }
             return super::DialogResult {
                 ok: false,
                 message: "文件名输入框拒绝了写入，已回退到地址栏策略。".into(),
@@ -417,36 +1115,41 @@ mod win {
                 requires_confirmation: false,
             };
         }
-        let readback = text_of(edit, 1024);
-        if !readback.eq_ignore_ascii_case(path) {
-            let _ = set_text(edit, &original);
-            if let Some(addr) = address_bar_edit(children) {
-                if set_text(addr, path) && text_of(addr, 1024).eq_ignore_ascii_case(path) {
-                    return super::DialogResult {
-                        ok: true,
-                        message: "已回退到地址栏并填入路径，请按 Enter 导航。".into(),
-                        strategy: "standard".into(),
-                        window_title: title,
-                        applied_path: path.into(),
-                        requires_confirmation: true,
-                    };
+        // Like ALTRun's FileDialogs._JumpByMessage: send WM_COMMAND(IDOK)
+        // directly to the #32770 dialog after verifying an existing folder path
+        // is in the box. Windows navigates into the folder without saving or
+        // opening a file, and then we restore the user's suggested file name.
+        let idok = unsafe { GetDlgItem(dialog_hwnd, 1) };
+        if !idok.is_null() && send_command(dialog_hwnd, idok, 0, Some(1)) {
+            if should_restore_filename(&original) {
+                let mut restored_by_dialog = false;
+                for _ in 0..6 {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    let cur = text_of(edit, 1024);
+                    if !cur.is_empty() && !cur.eq_ignore_ascii_case(&normalized) {
+                        restored_by_dialog = true;
+                        break;
+                    }
+                }
+                if !restored_by_dialog {
+                    let _ = set_box_text_and_notify(edit, &original);
                 }
             }
             return super::DialogResult {
-                ok: false,
-                message: "写入后回读不一致，已恢复原文件名并停止。".into(),
+                ok: true,
+                message: format!("已跳转到目录：{normalized}"),
                 strategy: "standard".into(),
                 window_title: title,
-                applied_path: String::new(),
+                applied_path: normalized,
                 requires_confirmation: false,
             };
         }
         super::DialogResult {
             ok: true,
-            message: "已填入文件名框并回读验证成功。按 Enter 或「打开」完成导航；原文件名已保留在剪贴板外，不会自动提交。".into(),
+            message: "已填入文件名框并回读验证成功，请按 Enter 完成导航。".into(),
             strategy: "standard".into(),
             window_title: title,
-            applied_path: path.into(),
+            applied_path: normalized,
             requires_confirmation: true,
         }
     }
@@ -577,7 +1280,13 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{capture_foreground, dialog_rect, info, jump, refocus};
+pub use win::{
+    capture_foreground, configure_panel_window, dialog_rect, dock_panel_no_activate,
+    explorer_folder_for_window, frontmost_explorer_folder, hide_panel_immediate, info, info_for,
+    is_explorer_window, is_own_window, is_passing_window, is_recognized_file_dialog_window,
+    is_valid_visible_window, is_window_visible, jump, jump_to, list_open_explorer_folders,
+    move_panel_fast, refocus, window_owner, window_thread_process,
+};
 
 #[cfg(not(windows))]
 pub fn info() -> ForegroundDialogInfo {
@@ -661,5 +1370,65 @@ mod tests {
         assert!(!valid("relative\\path"));
         assert!(!valid(""));
         assert!(!valid("D:"));
+    }
+
+    #[test]
+    fn auto_show_classifier_matches_real_file_dialogs_only() {
+        let mk = |class: &str, text: &str| RawControl {
+            hwnd: std::ptr::null_mut(),
+            class_name: class.into(),
+            text: text.into(),
+        };
+        let cfg = super::DialogWatcherConfig::default();
+        let notepad_save_as = vec![
+            mk("DirectUIHWND", ""),
+            mk("ComboBoxEx32", ""),
+            mk("Edit", "*.txt"),
+            mk("Button", "保存(&S)"),
+        ];
+        assert!(is_recognized_file_dialog("#32770", &notepad_save_as, &cfg));
+
+        // Plain #32770 alert/Run dialog without DirectUIHWND or SHELLDLL_DefView
+        // should not trigger the floating folder panel automatically.
+        let run_dialog = vec![mk("ComboBox", ""), mk("Edit", ""), mk("Button", "OK")];
+        assert!(!is_recognized_file_dialog("#32770", &run_dialog, &cfg));
+
+        let browse = vec![mk("SysTreeView32", ""), mk("Button", "OK")];
+        assert!(is_recognized_file_dialog("#32770", &browse, &cfg));
+    }
+
+    #[test]
+    fn computes_panel_placement_including_negative_monitors() {
+        let (x, y, w, h) = super::compute_panel_placement(
+            (-1600, 200, -900, 700),
+            (-1920, 0, 1920, 1160),
+            &super::PanelWidthPref::Auto,
+            280,
+            420,
+        );
+        assert_eq!((x, y, w, h), (-1600, 700, 700, 280));
+
+        // When bottom overflows monitor work area, dock above the dialog.
+        let (x2, y2, w2, h2) = super::compute_panel_placement(
+            (100, 600, 700, 1000),
+            (0, 0, 1920, 1040),
+            &super::PanelWidthPref::Fixed(520),
+            260,
+            420,
+        );
+        assert_eq!((x2, y2, w2, h2), (100, 340, 520, 260));
+    }
+
+    #[test]
+    fn preserves_plain_filenames_and_normalizes_folders() {
+        assert!(super::should_restore_filename("notes.txt"));
+        assert!(super::should_restore_filename("无标题.txt"));
+        assert!(!super::should_restore_filename("*.txt"));
+        assert!(!super::should_restore_filename("C:\\Users\\a.txt"));
+        assert!(!super::should_restore_filename(""));
+        assert_eq!(
+            super::normalize_folder_path("D:/Workspace/ShineKy"),
+            "D:\\Workspace\\ShineKy\\"
+        );
     }
 }

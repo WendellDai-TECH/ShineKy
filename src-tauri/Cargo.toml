@@ -1,6 +1,6 @@
 [package]
 name="shineky"
-version="0.1.1"
+version="0.1.2"
 edition="2021"
 authors= ["Wendell Dai"]
 description="ShineKy (闪启) - A lightweight, local-first Windows quick launcher"
@@ -23,5 +23,6 @@ png="0.18"
 brotli-decompressor="6"
 [target.'cfg(windows)'.dependencies]
 windows-sys= {version="0.61",features= ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows= {version="0.62",features= ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 [dev-dependencies]
 tempfile="3"

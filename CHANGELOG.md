@@ -2,6 +2,20 @@
 
 All notable changes to ShineKy are documented in this file.
 
+## [0.1.2] - 2026-12-14
+
+### Added
+
+- **File Dialog Jump (`Ctrl+G`) & Floating Folder Panel (`Ctrl+Shift+G`) / 对话框快速跳转与文件夹面板** Automatically detects active Windows Open/Save file dialogs (`#32770` with Explorer file view, Classic Browse for Folder, and 7-Zip/WinRAR extract dialogs) via a background `SetWinEventHook` watcher and docks a themed folder panel flush below (or above) the dialog without stealing focus from the filename input. / 通过后台 `SetWinEventHook` 监听自动识别 Windows 打开/保存、经典目录浏览与压缩解压对话框，在不抢占文件名输入框焦点的前提下，将与当前主题一致的文件夹面板紧贴停靠在对话框下方（或上方）。
+- **Auto-Switch from File Explorer / 从资源管理器切回自动跳转** Reads the active tab path of open Windows 10/11 File Explorer windows via native COM (`IShellWindows` + `IShellBrowser` + `ShellTabWindowClass`), places open Explorer folders at the top of the panel candidates, and automatically jumps the file dialog when returning from File Explorer (including 500ms owner-window pass-through when clicking the host app on the taskbar) while preserving the suggested filename. Pressing `Ctrl+G` jumps immediately to the frontmost open Explorer folder or configured default directory. / 通过原生 Windows COM（`IShellWindows` + `IShellBrowser` + `ShellTabWindowClass`）读取 Windows 10/11 资源管理器活动标签页路径，将已打开目录置顶到面板候选，并在从资源管理器切回“打开/保存”对话框时自动跳转且保留原文件名（含 500ms 宿主窗口透传防丢失）；按 `Ctrl+G` 可直接跳往当前资源管理器目录或默认目录。
+- **Zero-Lag Drag Tracking & Instant Focus Hiding / 拖动实时跟手与切窗即时隐藏** Dynamically attaches a thread-scoped `EVENT_OBJECT_LOCATIONCHANGE` hook only while the target dialog is being dragged/resized (moving the panel via `SWP_ASYNCWINDOWPOS | SWP_NOSIZE`) and unhooks immediately on release; switching focus away from the dialog and panel hides the floating panel synchronously via Win32 `ShowWindow(SW_HIDE)`. / 拖动对话框时仅对目标对话框 UI 线程动态挂载 `EVENT_OBJECT_LOCATIONCHANGE` 实时跟手移动，松手立即卸载钩子；切换到其他窗口时通过 `ShowWindow(SW_HIDE)` 同步隐藏浮窗。
+- **Dialog Jump & Dialog Panel Settings / 对话框跳转与面板设置页** Added Settings pages 11 and 12 (localized in all 7 languages) covering hotkeys, 5 dialog-type toggles, auto-show, auto-jump on switch/open, panel width/rows, favorite folders, default directory, and elevated-window safety boundaries. / 新增第 11、12 个设置分区（覆盖全部 7 种语言），支持自定义热键、5 类对话框开关、自动显示与自动跳转开关、面板宽高行数、收藏夹与默认目录管理以及管理员窗口安全边界说明。
+- **Project Website Updates / 项目官网同步升级** Expanded key metrics from 6 to 10 cards (including 35 automated Rust tests), added interactive Dialog Jump (`Ctrl+G`) and Folder Panel (`Ctrl+Shift+G`) demo views, and updated all 7 language dictionaries. / 官网指标卡由 6 项补齐至 10 项（含 35 项 Rust 自动化单测），演示区新增「对话框跳转」与「文件夹面板」两个交互视图，7 语言文案同步补全。
+
+### Fixed
+
+- **Dialog Panel Capability & Win32 Readback / 面板权限白名单与 Win32 回读修复** Added `"dialog_panel"` to `src-tauri/capabilities/default.json`, fixed `SendMessageTimeoutW` output parameter handling (`lpdwResult`) in `text_of` / `set_text` / `send_command` / `is_elevated_window`, aligned `CBN_EDITCHANGE` notification routing through `ComboBoxEx32`, targeted `DIALOG_TARGET_HWND` explicitly, and wired the panel footer's "Open Settings" button to open Settings tab 12 in the main window. / 补齐 `dialog_panel` 能力白名单，修复 `SendMessageTimeoutW` 返回值读取与 `CBN_EDITCHANGE` 转发目标，确保跳转严格作用于已捕获目标对话框 HWND，并修复面板底部「打开设置」按钮跳回主窗口对应设置页。
+
 ## [0.1.1] - 2026-12-14
 
 ### Added

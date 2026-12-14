@@ -416,6 +416,10 @@ export const api = {
     if (!isTauri()) return null;
     return invoke<DialogInfo>("get_dialog_info");
   },
+  async listDialogQuickFolders(): Promise<string[]> {
+    if (!isTauri()) return [];
+    return invoke<string[]>("list_dialog_quick_folders");
+  },
   async jumpDialogToFolder(
     path: string,
     elevatedAllowed = false,
@@ -425,9 +429,9 @@ export const api = {
         ok: false,
         message: "对话框跳转仅支持 Windows 桌面端",
         strategy: "unknown",
-        window_title: "",
-        applied_path: "",
-        requires_confirmation: false,
+        windowTitle: "",
+        appliedPath: "",
+        requiresConfirmation: false,
       };
     return invoke<DialogJumpResult>("jump_dialog_to_folder", {
       path,
