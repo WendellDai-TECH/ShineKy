@@ -370,9 +370,9 @@ async function setUpdateSource(next: UpdateSource, recheck = false) {
   await api.settingsSet("update_source", next);
   const label =
     next === "gitee"
-      ? "Gitee 国内镜像"
+      ? "Gitee"
       : next === "github"
-        ? "GitHub 官方"
+        ? "GitHub"
         : "自动择优（Gitee / GitHub）";
   toast(`更新来源已切换为：${label}`);
   if (recheck && desktop) {
@@ -3769,12 +3769,12 @@ onUnmounted(() => {
                     :class="{ active: updateSource === 'gitee' }"
                     @click="setUpdateSource('gitee')"
                   >
-                    Gitee 镜像</button
+                    Gitee</button
                   ><button
                     :class="{ active: updateSource === 'github' }"
                     @click="setUpdateSource('github')"
                   >
-                    GitHub 官方
+                    GitHub
                   </button>
                 </div>
               </div>
@@ -5462,7 +5462,7 @@ onUnmounted(() => {
                     ? `检测到新版本 v${updateInfo.latest_version}，支持 SHA-256 校验后自动替换免安装程序。`
                     : updateInfo
                       ? `当前已是最新版本 v${updateInfo.current_version}，可随时查看各版本更新说明。`
-                      : "从 GitHub Releases 检查新版本并阅读完整更新说明。"
+                      : "从 Gitee / GitHub 检查新版本并阅读完整更新说明。"
                 }}</span>
               </div>
               <div class="about-card-actions">
@@ -5548,14 +5548,14 @@ onUnmounted(() => {
                   class="about-action-btn"
                   @click="api.openWebUrl('https://github.com/WendellDai-TECH/ShineKy')"
                 >
-                  <ExternalLink />GitHub 源码仓库
+                  <ExternalLink />GitHub
                 </button>
                 <button
                   type="button"
                   class="about-action-btn"
                   @click="api.openWebUrl('https://gitee.com/SmartVision/ShineKy')"
                 >
-                  <ExternalLink />Gitee 国内镜像
+                  <ExternalLink />Gitee
                 </button>
               </div>
             </div>
@@ -6020,7 +6020,7 @@ onUnmounted(() => {
               :disabled="updateChecking || updateDownloading"
               @click="setUpdateSource('gitee', true)"
             >
-              Gitee 国内镜像
+              Gitee
             </button>
             <button
               type="button"
@@ -6028,7 +6028,7 @@ onUnmounted(() => {
               :disabled="updateChecking || updateDownloading"
               @click="setUpdateSource('github', true)"
             >
-              GitHub 官方
+              GitHub
             </button>
           </div>
         </div>
@@ -6067,7 +6067,7 @@ onUnmounted(() => {
         </div>
         <div class="release-notes-box">
           <div v-if="updateChecking && !updateInfo" class="icon-picker-tip">
-            正在从 GitHub Releases 拉取更新说明…
+            正在拉取更新说明…
           </div>
           <div v-else-if="!activeReleaseBlocks.length" class="icon-picker-tip">
             暂无可显示的更新说明，可点击上方「重新检查」获取最新发布内容。

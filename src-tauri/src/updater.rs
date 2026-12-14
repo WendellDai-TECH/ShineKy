@@ -112,9 +112,20 @@ fn fetch_github_releases(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResu
     let api_url =
         format!("https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=8");
     let started = std::time::Instant::now();
-    let bytes = http_get_bytes(&api_url, proxy, 10_000, 1_500_000, true)?;
-    let latency_ms = started.elapsed().as_millis() as u64;
-    parse_releases_json(&bytes, "github", latency_ms)
+    match http_get_bytes(
+        &api_url,
+        proxy,
+        10_000,
+        1_500_000,
+        "application/vnd.github+json",
+    ) {
+        Ok(bytes) => {
+            let latency_ms = started.elapsed().as_millis() as u64;
+            parse_releases_json(&bytes, "github", latency_ms)
+        }
+        Err(api_err) => fetch_github_releases_web(proxy, started)
+            .map_err(|web_err| format!("{api_err}（公开页回退也失败：{web_err}）")),
+    }
 }
 
 fn fetch_gitee_releases(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResult, String> {
@@ -122,7 +133,7 @@ fn fetch_gitee_releases(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResul
         "https://gitee.com/api/v5/repos/{GITEE_OWNER}/{GITEE_REPO}/releases?per_page=8&direction=desc"
     );
     let started = std::time::Instant::now();
-    let bytes = http_get_bytes(&api_url, proxy, 10_000, 1_500_000, false)?;
+    let bytes = http_get_bytes(&api_url, proxy, 10_000, 1_500_000, "application/json")?;
     let latency_ms = started.elapsed().as_millis() as u64;
     parse_releases_json(&bytes, "gitee", latency_ms)
 }
@@ -170,14 +181,51 @@ fn parse_releases_json(
     source: &str,
     latency_ms: u64,
 ) -> Result<UpdateCheckResult, String> {
-    let source_label = if source == "gitee" {
-        "Gitee 国内镜像"
-    } else {
-        "GitHub 官方"
-    };
+    let source_label = if source == "gitee" { "Gitee" } else { "GitHub" };
     let raw_list: Vec<GhRelease> = serde_json::from_slice(bytes)
         .map_err(|e| format!("解析 {source_label} 发布列表失败：{e}"))?;
     let published: Vec<GhRelease> = raw_list.into_iter().filter(|r| !r.draft).collect();
+    build_update_check_result(published, source, latency_ms)
+}
+
+fn fetch_github_releases_web(
+    proxy: Option<&ProxySetting>,
+    started: std::time::Instant,
+) -> Result<UpdateCheckResult, String> {
+    let atom_url = format!("https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases.atom");
+    let atom_bytes = http_get_bytes(
+        &atom_url,
+        proxy,
+        10_000,
+        1_500_000,
+        "application/atom+xml, application/xml;q=0.9, */*;q=0.8",
+    )?;
+    let atom_text = String::from_utf8_lossy(&atom_bytes);
+    let mut releases = parse_github_releases_atom(&atom_text)?;
+    if releases.is_empty() {
+        return Err("GitHub 暂无公开发布版本".into());
+    }
+
+    let latest_tag = releases[0].tag_name.clone();
+    let assets_url = format!(
+        "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/expanded_assets/{latest_tag}"
+    );
+    let assets = http_get_bytes(&assets_url, proxy, 10_000, 1_000_000, "text/html")
+        .ok()
+        .map(|b| parse_github_expanded_assets(&String::from_utf8_lossy(&b)))
+        .unwrap_or_default();
+    releases[0].assets = assets;
+
+    let latency_ms = started.elapsed().as_millis() as u64;
+    build_update_check_result(releases, "github", latency_ms)
+}
+
+fn build_update_check_result(
+    published: Vec<GhRelease>,
+    source: &str,
+    latency_ms: u64,
+) -> Result<UpdateCheckResult, String> {
+    let source_label = if source == "gitee" { "Gitee" } else { "GitHub" };
     if published.is_empty() {
         return Err(format!("{source_label} 暂无公开发布版本"));
     }
@@ -295,6 +343,230 @@ fn parse_releases_json(
     })
 }
 
+fn extract_xml_tag_body<'a>(src: &'a str, tag: &str) -> Option<&'a str> {
+    let open_prefix = format!("<{tag}");
+    let start = src.find(&open_prefix)?;
+    let after_open = &src[start + open_prefix.len()..];
+    let gt = after_open.find('>')?;
+    let content_start = start + open_prefix.len() + gt + 1;
+    let close_tag = format!("</{tag}>");
+    let end_rel = src[content_start..].find(&close_tag)?;
+    Some(&src[content_start..content_start + end_rel])
+}
+
+fn extract_xml_attr(src: &str, tag: &str, attr: &str) -> Option<String> {
+    let open_prefix = format!("<{tag}");
+    let start = src.find(&open_prefix)?;
+    let after_open = &src[start + open_prefix.len()..];
+    let gt = after_open.find('>')?;
+    let attrs = &after_open[..gt];
+    let needle = format!("{attr}=\"");
+    let a_start = attrs.find(&needle)? + needle.len();
+    let a_end = attrs[a_start..].find('"')?;
+    Some(decode_xml_entities(&attrs[a_start..a_start + a_end]))
+}
+
+fn decode_xml_entities(input: &str) -> String {
+    input
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+}
+
+fn html_release_body_to_markdown(raw_html: &str) -> String {
+    let mut s = raw_html.replace("\r\n", "\n").replace('\r', "\n");
+    for (from, to) in [
+        ("<h1>", "\n# "),
+        ("</h1>", "\n"),
+        ("<h2>", "\n## "),
+        ("</h2>", "\n"),
+        ("<h3>", "\n### "),
+        ("</h3>", "\n"),
+        ("<h4>", "\n### "),
+        ("</h4>", "\n"),
+        ("<li>", "\n- "),
+        ("</li>", "\n"),
+        ("<p>", "\n"),
+        ("</p>", "\n"),
+        ("<br>", "\n"),
+        ("<br/>", "\n"),
+        ("<br />", "\n"),
+        ("<tr>", "\n| "),
+        ("</tr>", "\n"),
+        ("</th>", " | "),
+        ("</td>", " | "),
+    ] {
+        s = s.replace(from, to);
+    }
+
+    let mut stripped = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => stripped.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = decode_xml_entities(&stripped);
+    let mut lines = Vec::new();
+    for line in decoded.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cleaned = trimmed.trim_end_matches(" |").trim().to_string();
+        if cleaned.starts_with("| ") {
+            lines.push(format!("{cleaned} |"));
+        } else {
+            lines.push(cleaned);
+        }
+    }
+    lines.join("\n")
+}
+
+fn parse_github_releases_atom(xml: &str) -> Result<Vec<GhRelease>, String> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<entry>") {
+        let after = &rest[start + 7..];
+        let Some(end) = after.find("</entry>") else {
+            break;
+        };
+        let entry = &after[..end];
+        rest = &after[end + 8..];
+
+        let html_url = extract_xml_attr(entry, "link", "href");
+        let tag_from_link = html_url
+            .as_deref()
+            .and_then(|u| u.rsplit("/releases/tag/").next())
+            .filter(|t| !t.is_empty() && !t.contains("://"))
+            .map(|t| t.trim().to_string());
+        let tag_from_id = extract_xml_tag_body(entry, "id")
+            .and_then(|id| id.rsplit('/').next())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        let Some(tag_name) = tag_from_link.or(tag_from_id) else {
+            continue;
+        };
+
+        let name = extract_xml_tag_body(entry, "title")
+            .map(|t| decode_xml_entities(t.trim()))
+            .filter(|t| !t.is_empty());
+        let published_at = extract_xml_tag_body(entry, "updated").map(|s| s.trim().to_string());
+        let body = extract_xml_tag_body(entry, "content").map(|raw| {
+            let unescaped_html = decode_xml_entities(raw);
+            html_release_body_to_markdown(&unescaped_html)
+        });
+        let prerelease = {
+            let lower = tag_name.to_ascii_lowercase();
+            lower.contains("alpha") || lower.contains("beta") || lower.contains("rc")
+        };
+
+        out.push(GhRelease {
+            tag_name,
+            name,
+            body,
+            html_url,
+            published_at,
+            created_at: None,
+            draft: false,
+            prerelease,
+            assets: Vec::new(),
+        });
+        if out.len() >= 8 {
+            break;
+        }
+    }
+    if out.is_empty() {
+        return Err("未在 GitHub Atom 订阅中解析到发布记录".into());
+    }
+    Ok(out)
+}
+
+fn parse_human_size_to_bytes(text: &str) -> u64 {
+    let trimmed = text.trim();
+    let mut parts = trimmed.split_whitespace();
+    let Some(num_str) = parts.next() else {
+        return 0;
+    };
+    let Ok(val) = num_str.parse::<f64>() else {
+        return 0;
+    };
+    let unit = parts.next().unwrap_or("").to_ascii_lowercase();
+    let mult = match unit.as_str() {
+        "b" | "byte" | "bytes" => 1.0,
+        "kb" | "kib" => 1024.0,
+        "mb" | "mib" => 1024.0 * 1024.0,
+        "gb" | "gib" => 1024.0 * 1024.0 * 1024.0,
+        _ => 1.0,
+    };
+    (val * mult).max(0.0) as u64
+}
+
+fn parse_github_expanded_assets(html: &str) -> Vec<GhAsset> {
+    let prefix = format!("href=\"/{GITHUB_OWNER}/{GITHUB_REPO}/releases/download/");
+    let mut out = Vec::new();
+    let mut cursor = html;
+    while let Some(pos) = cursor.find(&prefix) {
+        let after_href = &cursor[pos + 6..];
+        let Some(quote_end) = after_href.find('"') else {
+            break;
+        };
+        let rel_path = &after_href[..quote_end];
+        cursor = &after_href[quote_end + 1..];
+
+        let Some(name) = rel_path.rsplit('/').next().filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let download_url = format!("https://github.com{rel_path}");
+        if out
+            .iter()
+            .any(|a: &GhAsset| a.browser_download_url == download_url)
+        {
+            continue;
+        }
+
+        let li_slice = cursor
+            .find("</li>")
+            .map(|end| &cursor[..end])
+            .unwrap_or_else(|| &cursor[..cursor.len().min(2048)]);
+        let size = extract_asset_size_from_li(li_slice);
+
+        out.push(GhAsset {
+            name: name.to_string(),
+            size,
+            browser_download_url: download_url,
+        });
+    }
+    out
+}
+
+fn extract_asset_size_from_li(li_html: &str) -> u64 {
+    let mut rest = li_html;
+    while let Some(start) = rest.find('>') {
+        rest = &rest[start + 1..];
+        let end = rest.find('<').unwrap_or(rest.len());
+        let text = rest[..end].trim();
+        let lower = text.to_ascii_lowercase();
+        if (lower.ends_with(" bytes")
+            || lower.ends_with(" kb")
+            || lower.ends_with(" mb")
+            || lower.ends_with(" gb"))
+            && text.chars().next().is_some_and(|c| c.is_ascii_digit())
+        {
+            return parse_human_size_to_bytes(text);
+        }
+        rest = &rest[end..];
+    }
+    0
+}
+
 pub fn download_and_apply_update<F>(
     download_url: &str,
     expected_name: &str,
@@ -336,8 +608,7 @@ where
         // Verify target directory is writable before downloading ~35MB
         let probe = exe_dir.join(".shineky-update-probe.tmp");
         std::fs::write(&probe, b"ok").map_err(|_| {
-            "当前程序目录无写入权限（如位于 Program Files），请前往 GitHub Releases 手动下载替换"
-                .to_string()
+            "当前程序目录无写入权限（如位于 Program Files），请前往发布页手动下载替换".to_string()
         })?;
         let _ = std::fs::remove_file(&probe);
 
@@ -406,8 +677,8 @@ where
                 percent: 100,
                 message: "正在校验 SHA-256 完整性…".into(),
             });
-            let sums_bytes =
-                http_get_bytes(sum_url, proxy, 10_000, 131_072, false).map_err(|e| {
+            let sums_bytes = http_get_bytes(sum_url, proxy, 10_000, 131_072, "text/plain, */*")
+                .map_err(|e| {
                     let _ = std::fs::remove_file(&staged_exe);
                     format!("获取 SHA256SUMS.txt 失败，已取消更新：{e}")
                 })?;
@@ -556,7 +827,7 @@ fn http_get_bytes(
     _proxy: Option<&ProxySetting>,
     _timeout_ms: i32,
     _max_bytes: usize,
-    _github_accept: bool,
+    _accept: &str,
 ) -> Result<Vec<u8>, String> {
     Err("在线更新检查仅支持 Windows 客户端".into())
 }
@@ -606,7 +877,7 @@ fn http_get_bytes(
     proxy: Option<&ProxySetting>,
     timeout_ms: i32,
     max_bytes: usize,
-    github_accept: bool,
+    accept: &str,
 ) -> Result<Vec<u8>, String> {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
@@ -620,6 +891,11 @@ fn http_get_bytes(
 
     let parsed = url::Url::parse(raw_url).map_err(|_| "请求地址无效".to_string())?;
     let host = parsed.host_str().ok_or("请求地址缺少主机名")?;
+    let provider_name = if host.to_ascii_lowercase().contains("gitee") {
+        "Gitee"
+    } else {
+        "GitHub"
+    };
     let is_https = parsed.scheme() == "https";
     let port = parsed
         .port_or_known_default()
@@ -637,18 +913,14 @@ fn http_get_bytes(
     let host_w = wide_z(host);
     let verb_w = wide_z("GET");
     let path_w = wide_z(&path_and_query);
-    let accept_header = if github_accept {
-        wide_z("Accept: application/vnd.github+json\r\n")
-    } else {
-        wide_z("Accept: application/json\r\n")
-    };
+    let accept_header = wide_z(&format!("Accept: {accept}\r\n"));
 
     unsafe {
         WinHttpSetTimeouts(session, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
         let conn = WinHttpConnect(session, host_w.as_ptr(), port, 0);
         if conn.is_null() {
             WinHttpCloseHandle(session);
-            return Err("无法连接到 GitHub 更新服务器".into());
+            return Err(format!("无法连接到 {provider_name} 服务器"));
         }
         let flags = if is_https { WINHTTP_FLAG_SECURE } else { 0 };
         let req = WinHttpOpenRequest(
@@ -681,10 +953,10 @@ fn http_get_bytes(
 
         let res = (|| -> Result<Vec<u8>, String> {
             if WinHttpSendRequest(req, null(), 0, null_mut(), 0, 0, 0) == 0 {
-                return Err("连接 GitHub 失败，请检查网络或代理设置".into());
+                return Err(format!("连接 {provider_name} 失败，请检查网络或代理设置"));
             }
             if WinHttpReceiveResponse(req, null_mut()) == 0 {
-                return Err("等待 GitHub 响应超时，请稍后重试".into());
+                return Err(format!("等待 {provider_name} 响应超时，请稍后重试"));
             }
             let mut status: u32 = 0;
             let mut status_len = std::mem::size_of::<u32>() as u32;
@@ -699,9 +971,11 @@ fn http_get_bytes(
                 && !(200..300).contains(&status)
             {
                 if status == 403 {
-                    return Err("GitHub API 访问受限（403），请稍后再试或检查代理".into());
+                    return Err(format!(
+                        "{provider_name} 接口访问受限（403），请稍后再试或检查代理"
+                    ));
                 }
-                return Err(format!("GitHub 返回状态码 HTTP {status}"));
+                return Err(format!("{provider_name} 返回状态码 HTTP {status}"));
             }
 
             let mut out = Vec::new();
@@ -1182,5 +1456,64 @@ f71f0e99a0b3b2c81c21015e212839be1489cb3980b6098ec9927ea3824199f0 *ShineKy-v0.1.0
         .is_ok());
         assert!(validate_github_url("http://github.com/file.exe").is_err());
         assert!(validate_github_url("https://evil.example.com/shineky.exe").is_err());
+    }
+
+    #[test]
+    fn parses_github_atom_and_expanded_assets_fallback() {
+        let atom = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry>
+    <id>tag:github.com,2008:Repository/1495879165/v0.2.0</id>
+    <updated>2026-12-15T06:16:45Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/WendellDai-TECH/ShineKy/releases/tag/v0.2.0"/>
+    <title>ShineKy v0.2.0 (Portable)</title>
+    <content type="html">&lt;h2&gt;ShineKy v0.2.0&lt;/h2&gt;
+&lt;p&gt;支持 &amp;amp; 无密钥回退&lt;/p&gt;
+&lt;ul&gt;&lt;li&gt;修复 403 限流&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
+</feed>"#;
+        let mut parsed = parse_github_releases_atom(atom).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].tag_name, "v0.2.0");
+        assert_eq!(parsed[0].name.as_deref(), Some("ShineKy v0.2.0 (Portable)"));
+        assert!(parsed[0]
+            .body
+            .as_deref()
+            .unwrap_or("")
+            .contains("## ShineKy v0.2.0"));
+        assert!(parsed[0]
+            .body
+            .as_deref()
+            .unwrap_or("")
+            .contains("- 修复 403 限流"));
+
+        let assets_html = r#"
+<ul>
+  <li>
+    <a href="/WendellDai-TECH/ShineKy/releases/download/v0.2.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+    <span>205 Bytes</span>
+  </li>
+  <li>
+    <a href="/WendellDai-TECH/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64-portable.zip">zip</a>
+    <span>27.9 MB</span>
+  </li>
+  <li>
+    <a href="/WendellDai-TECH/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64.exe">exe</a>
+    <span>35.4 MB</span>
+  </li>
+</ul>"#;
+        parsed[0].assets = parse_github_expanded_assets(assets_html);
+        let res = build_update_check_result(parsed, "github", 180).unwrap();
+        assert_eq!(res.source_label, "GitHub");
+        assert_eq!(res.latest_version, "0.2.0");
+        assert_eq!(
+            res.exe_asset.as_ref().map(|a| a.name.as_str()),
+            Some("ShineKy-v0.2.0-windows-x64.exe")
+        );
+        assert!(res.exe_asset.as_ref().unwrap().size > 30_000_000);
+        assert_eq!(
+            res.sha256_url.as_deref(),
+            Some("https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.0/SHA256SUMS.txt")
+        );
     }
 }
