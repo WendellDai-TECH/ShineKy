@@ -4834,8 +4834,9 @@ onUnmounted(() => {
                 :style="
                   layout === 'cover'
                     ? {
-                        '--cover-h': coverHue(x.id) + 'deg',
-                        '--cover-h2': (coverHue(x.id) + 42) + 'deg',
+                        '--cover-h': String(coverHue(x.id)),
+                        '--cover-h2': String((coverHue(x.id) + 42) % 360),
+                        '--cover-h3': String((coverHue(x.id) + 180) % 360),
                         '--cover-classic': coverClassicColor,
                       }
                     : undefined

@@ -1713,34 +1713,36 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   inset: -18px;
   z-index: 0;
   border-radius: inherit;
-  background:
+  background-color: hsl(var(--cover-h, 210), 82%, 46%);
+  background-image:
     radial-gradient(
       120% 85% at 18% 12%,
-      hsl(var(--cover-h, 210deg) 92% 62% / 0.95) 0%,
-      transparent 62%
+      hsla(var(--cover-h, 210), 92%, 62%, 0.95) 0%,
+      rgba(0, 0, 0, 0) 62%
     ),
     radial-gradient(
       105% 90% at 88% 26%,
-      hsl(var(--cover-h2, 252deg) 88% 58% / 0.92) 0%,
-      transparent 64%
+      hsla(var(--cover-h2, 252), 88%, 58%, 0.92) 0%,
+      rgba(0, 0, 0, 0) 64%
     ),
     radial-gradient(
       130% 100% at 50% 108%,
-      hsl(calc(var(--cover-h, 210deg) + 180) 84% 52% / 0.9) 0%,
-      transparent 70%
+      hsla(var(--cover-h3, 30), 84%, 52%, 0.9) 0%,
+      rgba(0, 0, 0, 0) 70%
     ),
     linear-gradient(
       155deg,
-      hsl(var(--cover-h, 210deg) 82% 46%),
-      hsl(calc(var(--cover-h, 210deg) + 200) 76% 30%)
+      hsla(var(--cover-h, 210), 82%, 46%, 1),
+      hsla(var(--cover-h3, 30), 76%, 30%, 1)
     );
   filter: url(#shineky-cover-refraction);
   transform: translate3d(0, var(--cover-flow, 0px), 0) scale(1.06);
   will-change: transform;
 }
 /* Classic gradient fallback: user-pickable color, same look as before */
-.item-tile[data-cover="classic"]::after {
-  background:
+.item-grid.cover .item-tile[data-cover="classic"]::after {
+  background-color: var(--cover-classic, #4365ed);
+  background-image:
     radial-gradient(circle at 85% 8%, #fff4, transparent 43%),
     linear-gradient(
       150deg,
@@ -1749,6 +1751,14 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
     );
   filter: none;
   transform: scale(1.02);
+}
+.item-grid.cover .item-tile[data-cover="classic"] {
+  box-shadow: inset 0 0 0 1px #ffffff35;
+}
+.item-grid.cover .item-tile[data-cover="classic"]:hover {
+  box-shadow:
+    inset 0 0 0 1px #ffffff50,
+    0 18px 32px -18px rgba(10, 16, 32, 0.48);
 }
 .cover-classic-gradient {
   position: absolute;
@@ -1807,26 +1817,27 @@ body[data-theme="dark"] .cover-liquid-glass {
   position: absolute;
   inset: 0;
   display: block;
-  background:
+  background-color: hsl(var(--cover-h, 210), 82%, 46%);
+  background-image:
     radial-gradient(
       120% 85% at 18% 12%,
-      hsl(var(--cover-h, 210deg) 92% 62% / 0.95) 0%,
-      transparent 62%
+      hsla(var(--cover-h, 210), 92%, 62%, 0.95) 0%,
+      rgba(0, 0, 0, 0) 62%
     ),
     radial-gradient(
       105% 90% at 88% 26%,
-      hsl(var(--cover-h2, 252deg) 88% 58% / 0.92) 0%,
-      transparent 64%
+      hsla(var(--cover-h2, 252), 88%, 58%, 0.92) 0%,
+      rgba(0, 0, 0, 0) 64%
     ),
     radial-gradient(
       130% 100% at 50% 108%,
-      hsl(calc(var(--cover-h, 210deg) + 180) 84% 52% / 0.9) 0%,
-      transparent 70%
+      hsla(var(--cover-h3, 30), 84%, 52%, 0.9) 0%,
+      rgba(0, 0, 0, 0) 70%
     ),
     linear-gradient(
       155deg,
-      hsl(var(--cover-h, 210deg) 82% 46%),
-      hsl(calc(var(--cover-h, 210deg) + 200) 76% 30%)
+      hsla(var(--cover-h, 210), 82%, 46%, 1),
+      hsla(var(--cover-h3, 30), 76%, 30%, 1)
     );
   filter: url(#shineky-cover-refraction);
   transform: scale(1.06);
@@ -1855,7 +1866,7 @@ body[data-theme="dark"] .cover-liquid-glass {
   height: 42%;
   left: -12%;
   top: 8%;
-  background: hsl(var(--cover-h, 210deg) 95% 70% / 0.55);
+  background: hsla(var(--cover-h, 210), 95%, 70%, 0.55);
   animation: cover-blob-drift-a 11s ease-in-out infinite alternate;
 }
 .cover-liquid-blob-b {
@@ -1863,7 +1874,7 @@ body[data-theme="dark"] .cover-liquid-glass {
   height: 48%;
   right: -18%;
   top: 26%;
-  background: hsl(var(--cover-h2, 252deg) 92% 66% / 0.5);
+  background: hsla(var(--cover-h2, 252), 92%, 66%, 0.5);
   animation: cover-blob-drift-b 13s ease-in-out infinite alternate;
 }
 .cover-liquid-blob-c {
@@ -1871,7 +1882,7 @@ body[data-theme="dark"] .cover-liquid-glass {
   height: 40%;
   left: 8%;
   bottom: -14%;
-  background: hsl(calc(var(--cover-h, 210deg) + 180) 88% 60% / 0.55);
+  background: hsla(var(--cover-h3, 30), 88%, 60%, 0.55);
   animation: cover-blob-drift-c 15s ease-in-out infinite alternate;
 }
 @keyframes cover-blob-drift-a {
