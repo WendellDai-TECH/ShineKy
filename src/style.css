@@ -1269,9 +1269,21 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   background: var(--tint);
 }
 .item-editor-sheet {
-  width: min(470px, calc(100vw - 24px));
+  width: min(520px, calc(100vw - 32px));
   max-height: calc(100vh - 28px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.item-editor-sheet::-webkit-scrollbar {
+  width: 6px;
+}
+.item-editor-sheet::-webkit-scrollbar-track {
+  background: transparent;
+}
+.item-editor-sheet::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 999px;
 }
 .sheet .title-suggestion {
   align-self: flex-start;
@@ -1296,7 +1308,6 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
 .icon-picker-head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
 }
 .icon-preview-box {
@@ -1324,24 +1335,60 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
+  min-width: 120px;
   flex: 1;
 }
 .icon-picker-meta strong {
   font-size: 12px;
+  white-space: nowrap;
 }
 .icon-picker-meta span {
   font-size: 11px;
   color: var(--muted);
+  line-height: 1.35;
+}
+.sheet .icon-reset-btn {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.sheet .icon-reset-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 .icon-picker-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
-  flex: none;
 }
-.sheet .icon-picker-actions button,
+.sheet .icon-picker-actions button {
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+.sheet .icon-picker-actions button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.sheet .icon-picker-actions button.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
 .sheet .badge-builder .text-button {
   padding: 3px 6px;
   border: 0;

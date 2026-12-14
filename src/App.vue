@@ -4532,50 +4532,49 @@ onUnmounted(() => {
                         : "当前使用默认提取图标"
                 }}</span>
               </div>
-              <div class="icon-picker-actions">
-                <button
-                  v-if="addCustomIcon"
-                  type="button"
-                  class="text-button"
-                  @click="
-                    addCustomIcon = null;
-                    localIconSelectedPath = null;
-                  "
-                >
-                  默认图标
-                </button>
-                <button
-                  type="button"
-                  class="text-button"
-                  @click="toggleLobePicker"
-                >
-                  {{ lobePickerOpen ? "收起图标库" : "Lobe 图标库" }}
-                </button>
-                <button
-                  v-if="desktop"
-                  type="button"
-                  class="text-button"
-                  @click="toggleWithIconsPicker"
-                >
-                  {{ withIconsPickerOpen ? "收起 WithIcons" : "WithIcons 库" }}
-                </button>
-                <button
-                  v-if="desktop"
-                  type="button"
-                  class="text-button"
-                  @click="toggleLocalIconPicker"
-                >
-                  {{ localIconPickerOpen ? "收起本地库" : "本地图标库" }}
-                </button>
-                <button
-                  v-if="desktop"
-                  type="button"
-                  class="text-button"
-                  @click="pickCustomIconFile"
-                >
-                  自选图标/图片…
-                </button>
-              </div>
+              <button
+                v-if="addCustomIcon"
+                type="button"
+                class="icon-reset-btn"
+                @click="
+                  addCustomIcon = null;
+                  localIconSelectedPath = null;
+                "
+              >
+                恢复默认
+              </button>
+            </div>
+            <div class="icon-picker-actions">
+              <button
+                type="button"
+                :class="{ active: lobePickerOpen }"
+                @click="toggleLobePicker"
+              >
+                Lobe 图标库
+              </button>
+              <button
+                v-if="desktop"
+                type="button"
+                :class="{ active: withIconsPickerOpen }"
+                @click="toggleWithIconsPicker"
+              >
+                WithIcons 库
+              </button>
+              <button
+                v-if="desktop"
+                type="button"
+                :class="{ active: localIconPickerOpen }"
+                @click="toggleLocalIconPicker"
+              >
+                本地图标库
+              </button>
+              <button
+                v-if="desktop"
+                type="button"
+                @click="pickCustomIconFile"
+              >
+                自选图标/图片…
+              </button>
             </div>
             <div v-if="localIconPickerOpen" class="lobe-picker-panel">
               <div v-if="!localIconDirs.length" class="local-icon-empty">
