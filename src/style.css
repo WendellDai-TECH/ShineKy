@@ -1364,7 +1364,7 @@ body[data-theme="dark"] .primary-button.liquid-glass-btn:hover {
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--tile-width));
   justify-content: start;
-  gap: 6px;
+  gap: var(--cat-card-gap, 6px);
   padding: 4px;
   margin: -4px;
   isolation: isolate;
@@ -1504,6 +1504,11 @@ body[data-theme="dark"] .primary-button.liquid-glass-btn:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .cover-liquid-blob,
+  .item-grid.cover .item-tile::after {
+    animation: none !important;
+    transition: none !important;
+  }
   .item-tile,
   .item-tile .app-icon,
   .item-tile .app-icon svg {
@@ -1544,12 +1549,14 @@ button:focus-visible {
   max-width: 100%;
   font-size: var(--tile-font);
   font-weight: 500;
+  text-align: var(--cat-name-align, center);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .app-icon {
   position: relative;
+  display: var(--cat-icon-chip, grid);
   width: var(--tile-icon);
   height: var(--tile-icon);
   border-radius: var(--tile-radius);
@@ -1647,10 +1654,10 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
 }
 .item-grid.list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--cat-card-gap, 4px);
 }
 .item-grid.list .item-tile {
-  height: 44px;
+  height: var(--cat-list-row-height, 44px);
   flex-direction: row;
   justify-content: flex-start;
   padding: 4px 10px;
@@ -1683,26 +1690,413 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
 .item-grid.cover .item-tile {
   height: auto;
   aspect-ratio: 2/3;
-  border-radius: 12px;
+  border-radius: var(--cat-cover-radius, 12px);
   justify-content: space-between;
   align-items: flex-start;
   padding: 10px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: transparent;
+  color: white;
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -10px 18px -12px rgba(255, 255, 255, 0.3),
+    0 10px 24px -14px rgba(8, 14, 32, 0.5);
+}
+/* Rich flowing color field behind the glass, unique per item */
+.item-grid.cover .item-tile::after {
+  content: "";
+  position: absolute;
+  inset: -18px;
+  z-index: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(
+      120% 85% at 18% 12%,
+      hsl(var(--cover-h, 210deg) 92% 62% / 0.95) 0%,
+      transparent 62%
+    ),
+    radial-gradient(
+      105% 90% at 88% 26%,
+      hsl(var(--cover-h2, 252deg) 88% 58% / 0.92) 0%,
+      transparent 64%
+    ),
+    radial-gradient(
+      130% 100% at 50% 108%,
+      hsl(calc(var(--cover-h, 210deg) + 180) 84% 52% / 0.9) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      155deg,
+      hsl(var(--cover-h, 210deg) 82% 46%),
+      hsl(calc(var(--cover-h, 210deg) + 200) 76% 30%)
+    );
+  filter: url(#shineky-cover-refraction);
+  transform: translate3d(0, var(--cover-flow, 0px), 0) scale(1.06);
+  will-change: transform;
+}
+/* Classic gradient fallback: user-pickable color, same look as before */
+.item-tile[data-cover="classic"]::after {
   background:
     radial-gradient(circle at 85% 8%, #fff4, transparent 43%),
     linear-gradient(
       150deg,
-      color-mix(in srgb, var(--accent) 68%, #fff),
-      color-mix(in srgb, var(--accent) 53%, #222)
+      color-mix(in srgb, var(--cover-classic, #4365ed) 68%, #fff),
+      color-mix(in srgb, var(--cover-classic, #4365ed) 53%, #222)
     );
-  color: white;
-  box-shadow: inset 0 0 0 1px #ffffff35;
+  filter: none;
+  transform: scale(1.02);
+}
+.cover-classic-gradient {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(0, 0, 0, 0.02) 45%,
+    rgba(0, 0, 0, 0.22) 100%
+  );
+  pointer-events: none;
+}
+/* Liquid-glass panel: blurred translucent surface over the color field */
+.cover-liquid-glass {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  border-radius: inherit;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 12px 22px -16px rgba(255, 255, 255, 0.65),
+    inset 0 -14px 24px -18px rgba(255, 255, 255, 0.38);
+  pointer-events: none;
+}
+body[data-theme="dark"] .cover-liquid-glass {
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 12px 22px -16px rgba(255, 255, 255, 0.5),
+    inset 0 -14px 24px -18px rgba(255, 255, 255, 0.28);
+}
+/* Refracted 12px rim. The rim shows a copy of the SAME color field as the
+   card, displaced by feDisplacementMap. Because the field is painted by one
+   element that spans the whole card and the rim is only a 12px mask of it,
+   there is no visible rectangle — just a bent, glassy edge. */
+.cover-liquid-refraction {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  opacity: 0.9;
+}
+.cover-liquid-refraction-field {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background:
+    radial-gradient(
+      120% 85% at 18% 12%,
+      hsl(var(--cover-h, 210deg) 92% 62% / 0.95) 0%,
+      transparent 62%
+    ),
+    radial-gradient(
+      105% 90% at 88% 26%,
+      hsl(var(--cover-h2, 252deg) 88% 58% / 0.92) 0%,
+      transparent 64%
+    ),
+    radial-gradient(
+      130% 100% at 50% 108%,
+      hsl(calc(var(--cover-h, 210deg) + 180) 84% 52% / 0.9) 0%,
+      transparent 70%
+    ),
+    linear-gradient(
+      155deg,
+      hsl(var(--cover-h, 210deg) 82% 46%),
+      hsl(calc(var(--cover-h, 210deg) + 200) 76% 30%)
+    );
+  filter: url(#shineky-cover-refraction);
+  transform: scale(1.06);
+  -webkit-mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  padding: 12px;
+  border-radius: inherit;
+}
+/* Soft liquid blobs drifting inside the glass */
+.cover-liquid-blob {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(18px);
+  opacity: 0.75;
+  will-change: transform;
+}
+.cover-liquid-blob-a {
+  width: 62%;
+  height: 42%;
+  left: -12%;
+  top: 8%;
+  background: hsl(var(--cover-h, 210deg) 95% 70% / 0.55);
+  animation: cover-blob-drift-a 11s ease-in-out infinite alternate;
+}
+.cover-liquid-blob-b {
+  width: 70%;
+  height: 48%;
+  right: -18%;
+  top: 26%;
+  background: hsl(var(--cover-h2, 252deg) 92% 66% / 0.5);
+  animation: cover-blob-drift-b 13s ease-in-out infinite alternate;
+}
+.cover-liquid-blob-c {
+  width: 85%;
+  height: 40%;
+  left: 8%;
+  bottom: -14%;
+  background: hsl(calc(var(--cover-h, 210deg) + 180) 88% 60% / 0.55);
+  animation: cover-blob-drift-c 15s ease-in-out infinite alternate;
+}
+@keyframes cover-blob-drift-a {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(16%, 22%, 0) scale(1.12);
+  }
+}
+@keyframes cover-blob-drift-b {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  to {
+    transform: translate3d(-14%, -18%, 0) scale(0.94);
+  }
+}
+@keyframes cover-blob-drift-c {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(-10%, -20%, 0) scale(1.08);
+  }
+}
+/* Fine grain to sell the glass thickness */
+.cover-liquid-grain {
+  position: absolute;
+  inset: 0;
+  display: block;
+  opacity: 0.16;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+/* Custom cover image sits under the same glass rim treatment */
+.cover-custom-image {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.cover-custom-image img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+}
+.item-tile[data-cover="custom"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(0, 0, 0, 0.02) 42%,
+    rgba(0, 0, 0, 0.38) 100%
+  );
+}
+.item-grid.cover .item-tile > .app-icon,
+.item-grid.cover .item-tile > strong,
+.item-grid.cover .item-tile > .item-path {
+  position: relative;
+  z-index: 3;
+}
+/* In cover layout the app icon floats directly on the glass: no chip,
+   no border, just the glyph with a soft drop shadow. */
+.item-grid.cover .item-tile > .app-icon {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+.item-grid.cover .item-tile > .app-icon.has-native-icon {
+  background: none;
+  border: 0;
+}
+.item-grid.cover .item-tile > .app-icon svg {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+}
+.item-grid.cover .item-tile > .app-icon .native-icon {
+  border-radius: 10px;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.35));
+}
+.item-grid.cover .item-tile > .app-icon:hover {
+  box-shadow: none;
+}
+.item-grid.cover .item-tile:hover > .app-icon {
+  box-shadow: none;
+}
+.item-grid.cover .item-tile:hover > .app-icon,
+.item-grid.cover .item-tile:focus-visible > .app-icon {
+  transform: translateY(-2px) scale(1.07);
+  box-shadow: none;
+}
+.item-grid.cover .item-tile > strong {
+  order: 3;
+  margin-top: auto;
+  padding: 24px 2px 2px;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: var(--cat-cover-name-lines, 2);
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.item-grid.cover .item-tile > .item-path {
+  order: 4;
+  display: var(--cat-cover-path-display, block);
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  max-width: 100%;
+}
+.cover-picker {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--soft) 55%, transparent);
+}
+.cover-picker-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+.cover-picker-head strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cover-picker-head small {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.cover-picker-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cover-preview {
+  width: 64px;
+  height: 96px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(120% 85% at 18% 12%, #5b8def 0%, transparent 62%),
+    radial-gradient(105% 90% at 88% 26%, #a855f7 0%, transparent 64%),
+    linear-gradient(155deg, #3b82f6, #1e3a8a);
+  color: #ffffffcc;
+  font-size: 10px;
+}
+.cover-preview.has-image {
+  background: none;
+}
+.cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cover-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cover-picker-actions .text-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cover-color-input {
+  width: 34px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  cursor: pointer;
+}
+.cover-color-hex {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 62px;
+}
+.category-config-sheet {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 60px);
+  overflow: auto;
+}
+.category-config-tabs {
+  margin-bottom: 10px;
+}
+.category-config-tabs button {
+  flex: 1;
+}
+.category-config-body {
+  display: flex;
+  flex-direction: column;
+}
+.category-config-body .setting-row {
+  min-height: 44px;
+}
+.category-config-sheet .actions {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .item-grid.cover .item-tile:hover {
   transform: translateY(-4px);
   animation: none;
   box-shadow:
-    inset 0 0 0 1px #ffffff50,
-    0 18px 32px -18px rgba(10, 16, 32, 0.48);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    0 22px 40px -20px rgba(8, 14, 32, 0.6);
 }
 .item-grid.cover .item-tile::before {
   background: radial-gradient(

@@ -41,6 +41,7 @@ export const api = {
     kind: LauncherKind,
     category = "常用收藏",
     customIcon?: string | null,
+    coverImage?: string | null,
   ): Promise<LauncherItem> {
     if (isTauri())
       return invoke<LauncherItem>("add_item", {
@@ -49,6 +50,7 @@ export const api = {
         kind,
         category,
         customIcon: customIcon ?? null,
+        coverImage: coverImage ?? null,
       });
     const items = loadDemo();
     const row = {
@@ -59,6 +61,7 @@ export const api = {
       kind,
       icon: customIcon || undefined,
       custom_icon: customIcon || undefined,
+      cover_image: coverImage || undefined,
       created_at: Date.now(),
       last_launched: null,
     };
@@ -73,6 +76,8 @@ export const api = {
     kind: LauncherKind,
     category: string,
     customIcon?: string | null,
+    coverImage?: string | null,
+    clearCover = false,
   ): Promise<LauncherItem> {
     if (isTauri())
       return invoke<LauncherItem>("update_item", {
@@ -82,6 +87,8 @@ export const api = {
         kind,
         category,
         customIcon: customIcon === undefined ? null : customIcon,
+        coverImage: coverImage === undefined ? null : coverImage,
+        clearCover,
       });
     const items = loadDemo();
     const idx = items.findIndex((x) => x.id === id);
@@ -90,6 +97,11 @@ export const api = {
       customIcon === undefined
         ? items[idx].custom_icon
         : customIcon || undefined;
+    const nextCover = clearCover
+ ? undefined
+ : coverImage === undefined
+   ? items[idx].cover_image
+   : coverImage || undefined;
     const updated = {
       ...items[idx],
       name,
@@ -98,6 +110,7 @@ export const api = {
       category,
       icon: nextIcon,
       custom_icon: nextIcon,
+      cover_image: nextCover,
     };
     items[idx] = updated;
     localStorage.setItem(demoKey, JSON.stringify(items));
@@ -114,6 +127,10 @@ export const api = {
     if (!isTauri())
       throw new Error("自选本地图标文件需要在 ShineKy 桌面客户端中使用");
     return invoke<IconCandidate[]>("pick_custom_icon");
+  },
+  async pickCoverImage(): Promise<string | null> {
+    if (!isTauri()) return null;
+    return invoke<string | null>("pick_cover_image");
   },
   async fetchWebsiteMeta(url: string): Promise<WebsiteMeta> {
     if (!isTauri()) {

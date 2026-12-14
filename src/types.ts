@@ -11,6 +11,7 @@ export interface LauncherItem {
   kind: LauncherKind;
   icon?: string;
   custom_icon?: string;
+  cover_image?: string;
   created_at: number;
   last_launched: number | null;
 }

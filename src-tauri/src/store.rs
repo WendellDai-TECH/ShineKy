@@ -20,6 +20,8 @@ pub struct Item {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_image: Option<String>,
     pub created_at: i64,
     pub last_launched: Option<i64>,
 }
@@ -68,6 +70,22 @@ fn normalize_custom_icon(raw: Option<&str>) -> Result<Option<String>, String> {
     }
     if trimmed.len() > 512_000 {
         return Err("自定义图标体积过大，请选择更小的图片（不超过 500KB）".into());
+    }
+    Ok(Some(trimmed.to_string()))
+}
+fn normalize_cover_image(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(value) = raw else {
+        return Ok(None);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if !trimmed.starts_with("data:image/") {
+        return Err("封面图片格式无效，仅支持图片数据".into());
+    }
+    if trimmed.len() > 2_500_000 {
+        return Err("封面图片体积过大，请选择更小的图片（不超过 2MB）".into());
     }
     Ok(Some(trimmed.to_string()))
 }
@@ -297,6 +315,10 @@ impl Store {
             conn.execute("ALTER TABLE item ADD COLUMN custom_icon TEXT", [])
                 .map_err(|e| format!("升级本地数据失败：{e}"))?;
         }
+        if !has_column("cover_image")? {
+            conn.execute("ALTER TABLE item ADD COLUMN cover_image TEXT", [])
+                .map_err(|e| format!("升级本地数据失败：{e}"))?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -315,13 +337,14 @@ impl Store {
             kind: r.get(4)?,
             icon: None,
             custom_icon: r.get(7)?,
+            cover_image: r.get(8)?,
             created_at: r.get(5)?,
             last_launched: r.get(6)?,
         })
     }
     pub fn list(&self) -> Result<Vec<Item>, String> {
         let c = self.lock()?;
-        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched,custom_icon FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
+        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched,custom_icon,cover_image FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
         let result = q
             .query_map([], Self::decode)
             .map_err(|e| e.to_string())?
@@ -372,6 +395,27 @@ impl Store {
         category: &str,
         custom_icon: Option<&str>,
     ) -> Result<Item, String> {
+        self.add_with_cover(
+            name,
+            target,
+            resolved_target,
+            kind,
+            category,
+            custom_icon,
+            None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_with_cover(
+        &self,
+        name: &str,
+        target: &str,
+        resolved_target: &str,
+        kind: &str,
+        category: &str,
+        custom_icon: Option<&str>,
+        cover_image: Option<&str>,
+    ) -> Result<Item, String> {
         let c = self.lock()?;
         if name.trim().is_empty()
             || name.chars().count() > 180
@@ -388,9 +432,10 @@ impl Store {
             return Err("项目类型和目标不一致；请重新选择文件、文件夹或网址".into());
         }
         let normalized_icon = normalize_custom_icon(custom_icon)?;
+        let normalized_cover = normalize_cover_image(cover_image)?;
         c.execute(
-            "INSERT INTO item(name,target,category,kind,created_at,custom_icon) VALUES(?1,?2,?3,?4,?5,?6)",
-            params![name, target, category, kind, now(), normalized_icon],
+            "INSERT INTO item(name,target,category,kind,created_at,custom_icon,cover_image) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![name, target, category, kind, now(), normalized_icon, normalized_cover],
         )
         .map_err(|e| {
             if e.to_string().contains("UNIQUE") {
@@ -442,6 +487,31 @@ impl Store {
         category: &str,
         custom_icon: Option<&str>,
     ) -> Result<Item, String> {
+        self.update_with_cover(
+            id,
+            name,
+            target,
+            resolved_target,
+            kind,
+            category,
+            custom_icon,
+            None,
+            false,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_with_cover(
+        &self,
+        id: i64,
+        name: &str,
+        target: &str,
+        resolved_target: &str,
+        kind: &str,
+        category: &str,
+        custom_icon: Option<&str>,
+        cover_image: Option<&str>,
+        clear_cover: bool,
+    ) -> Result<Item, String> {
         let c = self.lock()?;
         if name.trim().is_empty()
             || name.chars().count() > 180
@@ -457,17 +527,42 @@ impl Store {
         if kind != inferred {
             return Err("项目类型和目标不一致；请重新选择文件、文件夹或网址".into());
         }
+        let normalized_cover = normalize_cover_image(cover_image)?;
         let changed = if let Some(icon_raw) = custom_icon {
             let normalized_icon = normalize_custom_icon(Some(icon_raw))?;
-            c.execute(
-                "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5 WHERE id=?6",
-                params![name, target, kind, category, normalized_icon, id],
-            )
+            if clear_cover {
+                c.execute(
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, cover_image=NULL WHERE id=?6",
+                    params![name, target, kind, category, normalized_icon, id],
+                )
+            } else if let Some(cover) = normalized_cover {
+                c.execute(
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, cover_image=?6 WHERE id=?7",
+                    params![name, target, kind, category, normalized_icon, cover, id],
+                )
+            } else {
+                c.execute(
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5 WHERE id=?6",
+                    params![name, target, kind, category, normalized_icon, id],
+                )
+            }
         } else {
-            c.execute(
-                "UPDATE item SET name=?1, target=?2, kind=?3, category=?4 WHERE id=?5",
-                params![name, target, kind, category, id],
-            )
+            if clear_cover {
+                c.execute(
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, cover_image=NULL WHERE id=?5",
+                    params![name, target, kind, category, id],
+                )
+            } else if let Some(cover) = normalized_cover {
+                c.execute(
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, cover_image=?5 WHERE id=?6",
+                    params![name, target, kind, category, cover, id],
+                )
+            } else {
+                c.execute(
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4 WHERE id=?5",
+                    params![name, target, kind, category, id],
+                )
+            }
         }
         .map_err(|e| {
             if e.to_string().contains("UNIQUE") {
@@ -486,7 +581,7 @@ impl Store {
     }
     fn get(c: &Connection, id: i64) -> Result<Option<Item>, String> {
         c.query_row(
-            "SELECT id,name,target,category,kind,created_at,last_launched,custom_icon FROM item WHERE id=?1",
+            "SELECT id,name,target,category,kind,created_at,last_launched,custom_icon,cover_image FROM item WHERE id=?1",
             [id],
             Self::decode,
         )
@@ -579,7 +674,7 @@ impl Store {
                 continue;
             }
             match c.execute(
-                "INSERT INTO item(name,target,category,kind,created_at,last_launched,custom_icon) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                "INSERT INTO item(name,target,category,kind,created_at,last_launched,custom_icon,cover_image) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
                 params![
                     name,
                     target,
@@ -587,7 +682,8 @@ impl Store {
                     item.kind,
                     if item.created_at > 0 { item.created_at } else { now() },
                     item.last_launched,
-                    normalize_custom_icon(item.custom_icon.as_deref()).ok().flatten()
+                    normalize_custom_icon(item.custom_icon.as_deref()).ok().flatten(),
+                    normalize_cover_image(item.cover_image.as_deref()).ok().flatten()
                 ],
             ) {
                 Ok(_) => restored_items += 1,

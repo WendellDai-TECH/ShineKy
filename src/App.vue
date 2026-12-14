@@ -171,6 +171,47 @@ const defaultShortcuts = {
   dialogPanel: "Ctrl+Shift+G",
 };
 type ShortcutAction = Exclude<keyof typeof defaultShortcuts, "sources">;
+// Per-category interface preferences. Every field is optional: a category
+// that has never been configured falls back to the global value, so turning
+// this feature on never changes what the user already sees.
+interface CategoryPrefs {
+  layout?: "grid" | "list" | "cover";
+  iconSize?: number;
+  cardGap?: number;
+  listRowHeight?: number;
+  nameAlign?: "left" | "center";
+  showIconChip?: boolean;
+  coverFallback?: "classic" | "liquid";
+  coverClassicColor?: string;
+  coverRadius?: number;
+  coverShowPath?: boolean;
+  coverNameLines?: 1 | 2;
+  sortBy?: "manual" | "name";
+  openMode?: "dblclick" | "click";
+  showCount?: boolean;
+  emptyHint?: boolean;
+  autoHideOnLaunch?: boolean;
+  dblclickSpeed?: number;
+}
+const defaultCategoryPrefs: Required<CategoryPrefs> = {
+  layout: "grid",
+  iconSize: 40,
+  cardGap: 6,
+  listRowHeight: 44,
+  nameAlign: "center",
+  showIconChip: true,
+  coverFallback: "liquid",
+  coverClassicColor: "#4365ed",
+  coverRadius: 12,
+  coverShowPath: true,
+  coverNameLines: 2,
+  sortBy: "manual",
+  openMode: "dblclick",
+  showCount: true,
+  emptyHint: true,
+  autoHideOnLaunch: false,
+  dblclickSpeed: 500,
+};
 const items = ref<LauncherItem[]>([]),
   selected = ref(0),
   quickIndex = ref(0),
@@ -317,6 +358,20 @@ function onContentScroll() {
   if (spotlightActive && !spotlightRaf) {
     spotlightRaf = requestAnimationFrame(flushGridSpotlight);
   }
+  if (layout.value === "cover") {
+    const stage = contentStageRef.value;
+    if (stage) {
+      stage.style.setProperty(
+        "--cover-flow",
+        `${Math.round((contentScrollTop() % 720) * 0.28)}px`,
+      );
+    }
+  }
+}
+function contentScrollTop(): number {
+  return (
+    contentStageRef.value?.querySelector<HTMLElement>(".content")?.scrollTop ?? 0
+  );
 }
 
 function onContentPointerLeave() {
@@ -962,8 +1017,11 @@ const initialTheme = ref<UiTheme>("system"),
   frostedGlass = ref(false),
   gridIconSize = ref(40),
   perCategoryLayout = ref(false),
-  categoryLayouts = ref<Record<string, "grid" | "list" | "cover">>({}),
-  categoryIconSizes = ref<Record<string, number>>({}),
+  coverFallbackStyle = ref<"classic" | "liquid">("liquid"),
+  coverClassicColor = ref("#4365ed"),
+  categoryConfigOpen = ref<string | null>(null),
+  categoryConfigTab = ref<"layout" | "cover" | "behavior">("layout"),
+  categoryPrefs = ref<Record<string, CategoryPrefs>>({}),
   themeColors: [string, string][] = [
     ["#4365ed", "#22bbcf"],
     ["#8651dc", "#e48bbe"],
@@ -1051,6 +1109,8 @@ const addDialogOpen = ref(false),
   addTarget = ref(""),
   itemCategory = ref(defaultUserCategories[0]),
   addCustomIcon = ref<string | null>(null),
+  addCoverImage = ref<string | null>(null),
+  addCoverCleared = ref(false),
   addOriginalIcon = ref<string | null>(null),
   iconCandidates = ref<IconCandidate[]>([]),
   pickedIconCandidates = ref<IconCandidate[]>([]),
@@ -1743,6 +1803,8 @@ async function add() {
       : userCategories.value[0];
   addType.value = desktop ? "文件" : "网址";
   resetIconPickerState(null, null);
+  addCoverImage.value = null;
+  addCoverCleared.value = false;
   addDialogOpen.value = true;
 }
 function editItem(x: LauncherItem) {
@@ -1755,7 +1817,24 @@ function editItem(x: LauncherItem) {
     ? x.category
     : userCategories.value[0];
   resetIconPickerState(x.custom_icon || null, x.icon || null);
+  addCoverImage.value = x.cover_image || null;
+  addCoverCleared.value = false;
   addDialogOpen.value = true;
+}
+async function pickCoverImageFile() {
+  try {
+    const picked = await api.pickCoverImage();
+    if (!picked) return;
+    addCoverImage.value = picked;
+    addCoverCleared.value = false;
+    toast(t.value.cover_image_selected);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+function clearCoverImage() {
+  addCoverImage.value = null;
+  addCoverCleared.value = true;
 }
 async function addBrowse() {
   if (addType.value === "网址") return;
@@ -1773,6 +1852,8 @@ async function addBrowse() {
 function closeAdd() {
   editingItemId.value = null;
   addType.value = desktop ? "文件" : "网址";
+  addCoverImage.value = null;
+  addCoverCleared.value = false;
   addDialogOpen.value = false;
 }
 async function saveItem() {
@@ -1797,6 +1878,8 @@ async function saveItem() {
         addType.value,
         itemCategory.value,
         addCustomIcon.value ?? "",
+        addCoverImage.value ?? "",
+        addCoverCleared.value,
       );
       toast(t.value.toast_item_updated);
     } else {
@@ -1806,6 +1889,7 @@ async function saveItem() {
         addType.value,
         itemCategory.value,
         addCustomIcon.value,
+        addCoverImage.value,
       );
       toast(t.value.toast_item_added);
     }
@@ -1813,6 +1897,8 @@ async function saveItem() {
     editingItemId.value = null;
     addType.value = desktop ? "文件" : "网址";
     resetIconPickerState(null, null);
+    addCoverImage.value = null;
+    addCoverCleared.value = false;
     addDialogOpen.value = false;
   } catch (e) {
     notifyError(e);
@@ -2113,7 +2199,7 @@ function open(x: LauncherItem) {
 function onItemClick(x: LauncherItem) {
   if (suppressNextItemClick) return;
   selectedItemId.value = x.id;
-  if (openMode.value === "click") triggerLaunch(x);
+  if (currentPrefs.value.openMode === "click") triggerLaunch(x);
 }
 function onItemDoubleClick(x: LauncherItem) {
   if (suppressNextItemClick) return;
@@ -2122,7 +2208,8 @@ function onItemDoubleClick(x: LauncherItem) {
 }
 function triggerLaunch(x: LauncherItem) {
   const now = Date.now();
-  if (lastLaunchedId === x.id && now - lastLaunchedAt < 450) return;
+  if (lastLaunchedId === x.id && now - lastLaunchedAt < currentPrefs.value.dblclickSpeed)
+    return;
   lastLaunchedId = x.id;
   lastLaunchedAt = now;
   launchingItemId.value = null;
@@ -2142,7 +2229,12 @@ async function launch(x: LauncherItem) {
       hideQuick();
     } else {
       screen.value = "home";
-      if (hideMainOnLaunch.value && desktop) {
+      if (
+        (perCategoryLayout.value
+          ? currentPrefs.value.autoHideOnLaunch
+          : hideMainOnLaunch.value) &&
+        desktop
+      ) {
         void currentWindow.hide().catch(() => {});
       }
     }
@@ -2757,7 +2849,10 @@ function makeIcon(x: LauncherItem) {
 }
 const sortedItems = computed(() => {
   const list = [...activeItem.value];
-  if (sort.value === "name") {
+  const effectiveSort = perCategoryLayout.value
+    ? currentPrefs.value.sortBy
+    : sort.value;
+  if (effectiveSort === "name") {
     list.sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   } else if (categories.value[selected.value] === "最近使用") {
     list.sort((a, b) => (b.last_launched || 0) - (a.last_launched || 0));
@@ -3072,6 +3167,23 @@ function applyGridIconSize() {
   );
   root.setProperty("--tile-gap", `${Math.max(3, Math.round(size * 0.08))}px`);
 }
+function applyCategoryVisualPrefs() {
+  const p = currentPrefs.value;
+  const root = document.documentElement.style;
+  root.setProperty("--cat-card-gap", `${p.cardGap}px`);
+  root.setProperty("--cat-list-row-height", `${p.listRowHeight}px`);
+  root.setProperty("--cat-name-align", p.nameAlign);
+  root.setProperty("--cat-cover-radius", `${p.coverRadius}px`);
+  root.setProperty("--cat-cover-name-lines", String(p.coverNameLines));
+  root.setProperty(
+    "--cat-icon-chip",
+    p.showIconChip ? "block" : "none",
+  );
+  root.setProperty(
+    "--cat-cover-path-display",
+    p.coverShowPath ? "block" : "none",
+  );
+}
 function adjustGridIconSize(delta: number) {
   const next = Math.min(76, Math.max(28, Math.round(gridIconSize.value + delta)));
   if (next === gridIconSize.value) return;
@@ -3095,28 +3207,36 @@ function onGridIconSizeChange() {
 function setLayout(v: "grid" | "list" | "cover") {
   layout.value = v;
   if (perCategoryLayout.value) {
-    const key = currentCategoryKey();
-    categoryLayouts.value = { ...categoryLayouts.value, [key]: v };
-    void api.settingsSet("category_layouts", JSON.stringify(categoryLayouts.value));
+    setCategoryPref(currentCategoryKey(), "layout", v);
   } else {
+    unifiedLayout = v;
     void api.settingsSet("layout", v);
   }
 }
 function currentCategoryKey(): string {
   return categories.value[selected.value] || "常用收藏";
 }
+// Fallback for categories that have no per-category value yet. Without this,
+// switching from a configured category to an unconfigured one would leave the
+// previous category's layout on screen, which looked like "all categories
+// changed together".
+let unifiedLayout: "grid" | "list" | "cover" = "grid";
+let unifiedIconSize = 40;
+// Deterministic per-item hue so every auto cover keeps its own color
+// across reloads, while the set of covers stays varied and saturated.
+function coverHue(id: number): number {
+  let h = (id * 2654435761) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822519) >>> 0;
+  h ^= h >>> 13;
+  return h % 360;
+}
 function saveGridIconSize(value: number, immediate = false) {
   const persist = () => {
     if (perCategoryLayout.value) {
-      categoryIconSizes.value = {
-        ...categoryIconSizes.value,
-        [currentCategoryKey()]: value,
-      };
-      void api.settingsSet(
-        "category_icon_sizes",
-        JSON.stringify(categoryIconSizes.value),
-      );
+      setCategoryPref(currentCategoryKey(), "iconSize", value);
     } else {
+      unifiedIconSize = value;
       void api.settingsSet("grid_icon_size", String(value));
     }
   };
@@ -3128,36 +3248,89 @@ function saveGridIconSize(value: number, immediate = false) {
   iconSizeSaveTimer = window.setTimeout(persist, 220);
 }
 function applyCategoryLayoutPreference() {
-  if (!perCategoryLayout.value) return;
-  const key = currentCategoryKey();
-  const savedLayout = categoryLayouts.value[key];
-  if (savedLayout) layout.value = savedLayout;
-  const savedSize = categoryIconSizes.value[key];
-  if (Number.isFinite(savedSize)) {
-    gridIconSize.value = Math.min(76, Math.max(28, Math.round(savedSize)));
+  const prefs = currentPrefs.value;
+  if (perCategoryLayout.value) {
+    layout.value = prefs.layout;
+    gridIconSize.value = Math.min(76, Math.max(28, Math.round(prefs.iconSize)));
+    applyGridIconSize();
   }
-  applyGridIconSize();
+  applyCategoryVisualPrefs();
 }
 function setPerCategoryLayout(enabled: boolean) {
   perCategoryLayout.value = enabled;
   void api.settingsSet("per_category_layout", String(enabled));
   if (enabled) {
-    const key = currentCategoryKey();
-    categoryLayouts.value = {
-      ...categoryLayouts.value,
-      [key]: layout.value,
-    };
-    categoryIconSizes.value = {
-      ...categoryIconSizes.value,
-      [key]: gridIconSize.value,
-    };
-    void api.settingsSet("category_layouts", JSON.stringify(categoryLayouts.value));
-    void api.settingsSet("category_icon_sizes", JSON.stringify(categoryIconSizes.value));
+    unifiedLayout = layout.value;
+    unifiedIconSize = gridIconSize.value;
   } else {
+    unifiedLayout = layout.value;
+    unifiedIconSize = gridIconSize.value;
     void api.settingsSet("layout", layout.value);
     void api.settingsSet("grid_icon_size", String(gridIconSize.value));
   }
 }
+function setCoverFallbackStyle(style: "classic" | "liquid") {
+  coverFallbackStyle.value = style;
+  void api.settingsSet("cover_fallback_style", style);
+}
+function setCoverClassicColor(color: string) {
+  coverClassicColor.value = color;
+  void api.settingsSet("cover_classic_color", color);
+}
+// Effective prefs for a category: its own overrides merged over the global
+// fallbacks. Reading never mutates, so unconfigured categories stay clean.
+function effectivePrefs(categoryName: string): Required<CategoryPrefs> {
+  const own = categoryPrefs.value[categoryName] ?? {};
+  return {
+    ...defaultCategoryPrefs,
+    layout: unifiedLayout,
+    iconSize: unifiedIconSize,
+    coverFallback: coverFallbackStyle.value,
+    coverClassicColor: coverClassicColor.value,
+    sortBy: sort.value,
+    openMode: openMode.value,
+    showCount: true,
+    emptyHint: true,
+    autoHideOnLaunch: hideMainOnLaunch.value,
+    ...own,
+  };
+}
+const currentPrefs = computed(() =>
+  effectivePrefs(categories.value[selected.value] || "常用收藏"),
+);
+function openCategoryConfig(categoryName: string) {
+  categoryConfigOpen.value = categoryName;
+  categoryConfigTab.value = "layout";
+}
+function closeCategoryConfig() {
+  categoryConfigOpen.value = null;
+}
+function setCategoryPref<K extends keyof CategoryPrefs>(
+  categoryName: string,
+  key: K,
+  value: CategoryPrefs[K],
+) {
+  const next = {
+    ...categoryPrefs.value,
+    [categoryName]: {
+      ...(categoryPrefs.value[categoryName] ?? {}),
+      [key]: value,
+    },
+  };
+  categoryPrefs.value = next;
+  void api.settingsSet("category_prefs", JSON.stringify(next));
+  applyCategoryLayoutPreference();
+}
+function resetCategoryPrefs(categoryName: string) {
+  const next = { ...categoryPrefs.value };
+  delete next[categoryName];
+  categoryPrefs.value = next;
+  void api.settingsSet("category_prefs", JSON.stringify(next));
+  applyCategoryLayoutPreference();
+}
+const currentCategoryUsesLiquidCover = computed(
+  () => currentPrefs.value.coverFallback === "liquid",
+);
 function setSidebarSwitchMode(mode: "click" | "hover") {
   sidebarSwitchMode.value = mode;
   void api.settingsSet("sidebar_switch_mode", mode);
@@ -3746,6 +3919,7 @@ async function syncSettings() {
   initialTheme.value = (conf.theme as UiTheme) || "system";
   skin.value = conf.skin || "极光蓝";
   layout.value = (conf.layout as "grid" | "list" | "cover") || "grid";
+  unifiedLayout = layout.value;
   sidebarSwitchMode.value =
     conf.sidebar_switch_mode === "hover" ? "hover" : "click";
   openMode.value = conf.open_mode === "click" ? "click" : "dblclick";
@@ -3880,23 +4054,53 @@ async function syncSettings() {
   if (Number.isFinite(iconSz) && iconSz >= 28 && iconSz <= 76) {
     gridIconSize.value = iconSz;
   }
+  unifiedIconSize = gridIconSize.value;
   perCategoryLayout.value = conf.per_category_layout === "true";
+  coverFallbackStyle.value =
+    conf.cover_fallback_style === "classic" ? "classic" : "liquid";
+  coverClassicColor.value = conf.cover_classic_color || "#4365ed";
   try {
-    const savedLayouts = JSON.parse(
-      conf.category_layouts || "null",
-    ) as Record<string, "grid" | "list" | "cover"> | null;
-    if (savedLayouts && typeof savedLayouts === "object") {
-      categoryLayouts.value = savedLayouts;
-    }
-    const savedSizes = JSON.parse(
-      conf.category_icon_sizes || "null",
-    ) as Record<string, number> | null;
-    if (savedSizes && typeof savedSizes === "object") {
-      categoryIconSizes.value = savedSizes;
+    const savedPrefs = JSON.parse(
+      conf.category_prefs || "null",
+    ) as Record<string, CategoryPrefs> | null;
+    if (savedPrefs && typeof savedPrefs === "object") {
+      categoryPrefs.value = savedPrefs;
     }
   } catch {
-    categoryLayouts.value = {};
-    categoryIconSizes.value = {};
+    categoryPrefs.value = {};
+  }
+  // Migrate the earlier per-category keys into the unified prefs map.
+  if (Object.keys(categoryPrefs.value).length === 0) {
+    const migrated: Record<string, CategoryPrefs> = {};
+    try {
+      const oldLayouts = JSON.parse(
+        conf.category_layouts || "null",
+      ) as Record<string, "grid" | "list" | "cover"> | null;
+      const oldSizes = JSON.parse(
+        conf.category_icon_sizes || "null",
+      ) as Record<string, number> | null;
+      const oldLiquid = JSON.parse(
+        conf.category_cover_liquid || "null",
+      ) as Record<string, boolean> | null;
+      for (const [name, value] of Object.entries(oldLayouts ?? {})) {
+        migrated[name] = { ...migrated[name], layout: value };
+      }
+      for (const [name, value] of Object.entries(oldSizes ?? {})) {
+        migrated[name] = { ...migrated[name], iconSize: value };
+      }
+      for (const [name, value] of Object.entries(oldLiquid ?? {})) {
+        migrated[name] = {
+          ...migrated[name],
+          coverFallback: value ? "liquid" : "classic",
+        };
+      }
+    } catch {
+      // Ignore malformed legacy values and keep the empty prefs map.
+    }
+    if (Object.keys(migrated).length > 0) {
+      categoryPrefs.value = migrated;
+      void api.settingsSet("category_prefs", JSON.stringify(migrated));
+    }
   }
   applyCategoryLayoutPreference();
   try {
@@ -4222,6 +4426,28 @@ onUnmounted(() => {
             in="SourceGraphic"
             in2="inkNoise"
             scale="20"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+        <filter
+          id="shineky-cover-refraction"
+          x="-14%"
+          y="-14%"
+          width="128%"
+          height="128%"
+        >
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.012 0.02"
+            numOctaves="2"
+            seed="11"
+            result="coverNoise"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="coverNoise"
+            scale="12"
             xChannelSelector="R"
             yChannelSelector="G"
           />
@@ -4560,9 +4786,15 @@ onUnmounted(() => {
           </div>
           <template v-else-if="activeItem.length"
             ><div class="group-heading">
-              <span
-                >{{ formatMessage(t.category_count, { category: translateCategory(categories[selected]), count: activeItem.length }) }}</span
-              >
+              <span v-if="currentPrefs.showCount">{{
+                formatMessage(t.category_count, {
+                  category: translateCategory(categories[selected]),
+                  count: activeItem.length,
+                })
+              }}</span>
+              <span v-else>{{
+                translateCategory(categories[selected])
+              }}</span>
               <div class="sort-tools">
                 <button
                   :class="{ active: sort === 'manual' }"
@@ -4595,6 +4827,22 @@ onUnmounted(() => {
                 class="item-tile u420-t"
                 :data-item-id="x.id"
                 :data-kind="makeIcon(x)"
+                :data-cover="
+                  x.cover_image
+                    ? 'custom'
+ : currentCategoryUsesLiquidCover
+                      ? 'liquid'
+                      : 'classic'
+                "
+                :style="
+                  layout === 'cover'
+                    ? {
+                        '--cover-h': coverHue(x.id) + 'deg',
+                        '--cover-h2': (coverHue(x.id) + 42) + 'deg',
+                        '--cover-classic': coverClassicColor,
+                      }
+                    : undefined
+                "
                 :class="{
                   selected: selectedItemId === x.id,
                   launching: launchingItemId === x.id,
@@ -4619,6 +4867,38 @@ onUnmounted(() => {
                 @keydown.delete.prevent="remove(x)"
               >
                 <span
+                  v-if="layout === 'cover' && x.cover_image"
+                  class="cover-custom-image"
+                  aria-hidden="true"
+                  ><img :src="x.cover_image" :alt="''" draggable="false"
+                /></span>
+                <span
+                  v-if="
+                    layout === 'cover' &&
+                    !x.cover_image &&
+                    currentCategoryUsesLiquidCover
+                  "
+                  class="cover-liquid-glass"
+                  aria-hidden="true"
+                >
+                  <span class="cover-liquid-blob cover-liquid-blob-a" />
+                  <span class="cover-liquid-blob cover-liquid-blob-b" />
+                  <span class="cover-liquid-blob cover-liquid-blob-c" />
+                  <span class="cover-liquid-refraction"
+                    ><span class="cover-liquid-refraction-field"
+                  /></span>
+                  <span class="cover-liquid-grain" />
+                </span>
+                <span
+                  v-if="
+                    layout === 'cover' &&
+                    !x.cover_image &&
+                    !currentCategoryUsesLiquidCover
+                  "
+                  class="cover-classic-gradient"
+                  aria-hidden="true"
+                />
+                <span
                   class="app-icon"
                   :class="{ 'has-native-icon': Boolean(x.icon) }"
                   ><img
@@ -4642,17 +4922,19 @@ onUnmounted(() => {
             </div>
           </template
           >
-          <div v-else class="empty">
-            {{ t.no_match }}
-            <p>{{ t.no_match_body }}</p>
-            <button
-              class="primary-button liquid-glass-btn"
-              @pointermove="onLiquidGlassMove"
-              @pointerleave="onLiquidGlassLeave"
-              @click="add"
-            >
-              <Plus />{{ t.add_item }}
-            </button>
+          <div v-else class="empty-wrap">
+            <div v-if="currentPrefs.emptyHint" class="empty">
+              {{ t.no_match }}
+              <p>{{ t.no_match_body }}</p>
+              <button
+                class="primary-button liquid-glass-btn"
+                @pointermove="onLiquidGlassMove"
+                @pointerleave="onLiquidGlassLeave"
+                @click="add"
+              >
+                <Plus />{{ t.add_item }}
+              </button>
+            </div>
           </div>
           </section>
         </div>
@@ -5063,6 +5345,12 @@ onUnmounted(() => {
                   <div class="row-actions">
                     <button
                       class="text-button"
+                      @click.stop="openCategoryConfig(cat)"
+                    >
+                      <Settings />{{ t.category_config }}
+                    </button>
+                    <button
+                      class="text-button"
                       @click="startRenameCategory(cat)"
                     >
                       {{ t.category_rename }}
@@ -5133,6 +5421,36 @@ onUnmounted(() => {
                     @input="onGridIconSizeInput"
                     @change="onGridIconSizeChange"
                   /><span>{{ gridIconSize }}px</span>
+                </div>
+              </div>
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.cover_fallback_style
+                  }}<small>{{ t.cover_fallback_style_desc }}</small></span
+                >
+                <div class="mode-row small">
+                  <button
+                    :class="{ active: coverFallbackStyle === 'classic' }"
+                    @click="setCoverFallbackStyle('classic')"
+                  >
+                    {{ t.cover_style_classic }}</button
+                  ><button
+                    :class="{ active: coverFallbackStyle === 'liquid' }"
+                    @click="setCoverFallbackStyle('liquid')"
+                  >
+                    {{ t.cover_style_liquid }}</button
+                  >
+                </div>
+              </div>
+              <div v-if="coverFallbackStyle === 'classic'" class="setting-row">
+                <span>{{ t.cover_classic_color }}</span>
+                <div class="range-row">
+                  <input
+                    v-model="coverClassicColor"
+                    type="color"
+                    class="cover-color-input"
+                    @input="setCoverClassicColor(coverClassicColor)"
+                  /><span class="cover-color-hex">{{ coverClassicColor }}</span>
                 </div>
               </div>
               <div class="setting-row">
@@ -6619,6 +6937,44 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
+          <div class="cover-picker">
+            <div class="cover-picker-head">
+              <strong>{{ t.cover_image }}</strong>
+              <small>{{ t.cover_image_desc }}</small>
+            </div>
+            <div class="cover-picker-body">
+              <div
+                class="cover-preview"
+                :class="{ 'has-image': Boolean(addCoverImage) }"
+              >
+                <img
+                  v-if="addCoverImage"
+                  :src="addCoverImage"
+                  :alt="t.cover_image"
+                  draggable="false"
+                />
+                <span v-else>{{ t.layout_cover }}</span>
+              </div>
+              <div class="cover-picker-actions">
+                <button
+                  type="button"
+                  class="text-button"
+                  :disabled="!desktop"
+                  @click="pickCoverImageFile"
+                >
+                  {{ t.cover_pick }}
+                </button>
+                <button
+                  v-if="addCoverImage"
+                  type="button"
+                  class="text-button"
+                  @click="clearCoverImage"
+                >
+                  {{ t.cover_remove }}
+                </button>
+              </div>
+            </div>
+          </div>
           <p>{{ t.remove_safe_note }}</p>
           <div class="actions">
             <button type="button" @click="closeAdd">{{ t.cancel }}</button
@@ -7079,6 +7435,435 @@ onUnmounted(() => {
             </button>
           </div>
         </footer>
+      </section>
+    </div>
+    <div
+      v-if="categoryConfigOpen"
+      class="modal-backdrop"
+      @click.self="closeCategoryConfig"
+    >
+      <section
+        class="sheet category-config-sheet"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t.catcfg_cfg"
+      >
+        <header class="sheet-head">
+          <strong
+            >{{ t.catcfg_cfg }} ·
+            {{ translateCategory(categoryConfigOpen) }}</strong
+          >
+          <button
+            class="icon-button"
+            :title="t.cancel"
+            @click="closeCategoryConfig"
+          >
+            <X />
+          </button>
+        </header>
+        <p class="note">{{ t.catcfg_cfgDesc }}</p>
+        <div class="mode-row small category-config-tabs">
+          <button
+            v-for="tab in [
+              { v: 'layout', label: t.catcfg_tabLayout },
+              { v: 'cover', label: t.catcfg_tabCover },
+              { v: 'behavior', label: t.catcfg_tabBehavior },
+            ]"
+            :key="tab.v"
+            :class="{ active: categoryConfigTab === tab.v }"
+            @click="categoryConfigTab = tab.v as typeof categoryConfigTab"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+        <div class="category-config-body">
+          <template v-if="categoryConfigTab === 'layout'">
+            <div class="setting-row">
+              <span>{{ t.arrangement }}</span>
+              <div class="mode-row small">
+                <button
+                  v-for="opt in [
+                    { v: 'grid', label: t.layout_grid },
+                    { v: 'list', label: t.layout_list },
+                    { v: 'cover', label: t.layout_cover },
+                  ]"
+                  :key="opt.v"
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).layout === opt.v,
+                  }"
+                  @click="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'layout',
+                      opt.v as 'grid' | 'list' | 'cover',
+                    )
+                  "
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.grid_icon_size }}</span>
+              <div class="range-row">
+                <input
+                  :value="effectivePrefs(categoryConfigOpen).iconSize"
+                  type="range"
+                  min="28"
+                  max="76"
+                  step="2"
+                  @input="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'iconSize',
+                      Number(($event.target as HTMLInputElement).value),
+                    )
+                  "
+                /><span
+                  >{{ effectivePrefs(categoryConfigOpen).iconSize }}px</span
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_cardGap }}</span>
+              <div class="range-row">
+                <input
+                  :value="effectivePrefs(categoryConfigOpen).cardGap"
+                  type="range"
+                  min="0"
+                  max="24"
+                  step="1"
+                  @input="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'cardGap',
+                      Number(($event.target as HTMLInputElement).value),
+                    )
+                  "
+                /><span
+                  >{{ effectivePrefs(categoryConfigOpen).cardGap }}px</span
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_rowHeight }}</span>
+              <div class="range-row">
+                <input
+                  :value="effectivePrefs(categoryConfigOpen).listRowHeight"
+                  type="range"
+                  min="32"
+                  max="72"
+                  step="2"
+                  @input="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'listRowHeight',
+                      Number(($event.target as HTMLInputElement).value),
+                    )
+                  "
+                /><span
+                  >{{ effectivePrefs(categoryConfigOpen).listRowHeight }}px</span
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_nameAlign }}</span>
+              <div class="mode-row small">
+                <button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).nameAlign === 'left',
+                  }"
+                  @click="
+                    setCategoryPref(categoryConfigOpen, 'nameAlign', 'left')
+                  "
+                >
+                  {{ t.catcfg_alignLeft }}</button
+                ><button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).nameAlign ===
+                      'center',
+                  }"
+                  @click="
+                    setCategoryPref(categoryConfigOpen, 'nameAlign', 'center')
+                  "
+                >
+                  {{ t.catcfg_alignCenter }}</button
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_iconChip }}</span>
+              <SpringSwitch
+                :checked="effectivePrefs(categoryConfigOpen).showIconChip"
+                :on-label="t.on"
+                :off-label="t.off"
+                :aria-label="t.catcfg_iconChip"
+                @toggle="
+                  setCategoryPref(
+                    categoryConfigOpen,
+                    'showIconChip',
+                    $event,
+                  )
+                "
+              />
+            </div>
+          </template>
+          <template v-else-if="categoryConfigTab === 'cover'">
+            <div class="setting-row">
+              <span>{{ t.cover_fallback_style }}</span>
+              <div class="mode-row small">
+                <button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).coverFallback ===
+                      'classic',
+                  }"
+                  @click="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'coverFallback',
+                      'classic',
+                    )
+                  "
+                >
+                  {{ t.cover_style_classic }}</button
+                ><button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).coverFallback ===
+                      'liquid',
+                  }"
+                  @click="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'coverFallback',
+                      'liquid',
+                    )
+                  "
+                >
+                  {{ t.cover_style_liquid }}</button
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_coverColor }}</span>
+              <div class="range-row">
+                <input
+                  :value="effectivePrefs(categoryConfigOpen).coverClassicColor"
+                  type="color"
+                  class="cover-color-input"
+                  @input="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'coverClassicColor',
+                      ($event.target as HTMLInputElement).value,
+                    )
+                  "
+                /><span class="cover-color-hex">{{
+                  effectivePrefs(categoryConfigOpen).coverClassicColor
+                }}</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_coverRadius }}</span>
+              <div class="range-row">
+                <input
+                  :value="effectivePrefs(categoryConfigOpen).coverRadius"
+                  type="range"
+                  min="0"
+                  max="24"
+                  step="1"
+                  @input="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'coverRadius',
+                      Number(($event.target as HTMLInputElement).value),
+                    )
+                  "
+                /><span
+                  >{{ effectivePrefs(categoryConfigOpen).coverRadius }}px</span
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_coverPath }}</span>
+              <SpringSwitch
+                :checked="effectivePrefs(categoryConfigOpen).coverShowPath"
+                :on-label="t.on"
+                :off-label="t.off"
+                :aria-label="t.catcfg_coverPath"
+                @toggle="
+                  setCategoryPref(
+                    categoryConfigOpen,
+                    'coverShowPath',
+                    $event,
+                  )
+                "
+              />
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_nameLines }}</span>
+              <div class="mode-row small">
+                <button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).coverNameLines === 1,
+                  }"
+                  @click="
+                    setCategoryPref(categoryConfigOpen, 'coverNameLines', 1)
+                  "
+                >
+                  {{ t.catcfg_oneLine }}</button
+                ><button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).coverNameLines === 2,
+                  }"
+                  @click="
+                    setCategoryPref(categoryConfigOpen, 'coverNameLines', 2)
+                  "
+                >
+                  {{ t.catcfg_twoLine }}</button
+                >
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <div class="setting-row">
+              <span>{{ t.catcfg_defaultSort }}</span>
+              <div class="mode-row small">
+                <button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).sortBy === 'manual',
+                  }"
+                  @click="
+                    setCategoryPref(categoryConfigOpen, 'sortBy', 'manual')
+                  "
+                >
+                  {{ t.catcfg_sortManual }}</button
+                ><button
+                  :class="{
+                    active: effectivePrefs(categoryConfigOpen).sortBy === 'name',
+                  }"
+                  @click="setCategoryPref(categoryConfigOpen, 'sortBy', 'name')"
+                >
+                  {{ t.catcfg_sortName }}</button
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_openMode }}</span>
+              <div class="mode-row small">
+                <button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).openMode ===
+                      'dblclick',
+                  }"
+                  @click="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'openMode',
+                      'dblclick',
+                    )
+                  "
+                >
+                  {{ t.open_dblclick }}</button
+                ><button
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).openMode === 'click',
+                  }"
+                  @click="
+                    setCategoryPref(categoryConfigOpen, 'openMode', 'click')
+                  "
+                >
+                  {{ t.open_click }}</button
+                >
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_showCount }}</span>
+              <SpringSwitch
+                :checked="effectivePrefs(categoryConfigOpen).showCount"
+                :on-label="t.on"
+                :off-label="t.off"
+                :aria-label="t.catcfg_showCount"
+                @toggle="
+                  setCategoryPref(categoryConfigOpen, 'showCount', $event)
+                "
+              />
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_emptyHint }}</span>
+              <SpringSwitch
+                :checked="effectivePrefs(categoryConfigOpen).emptyHint"
+                :on-label="t.on"
+                :off-label="t.off"
+                :aria-label="t.catcfg_emptyHint"
+                @toggle="
+                  setCategoryPref(categoryConfigOpen, 'emptyHint', $event)
+                "
+              />
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_autoHide }}</span>
+              <SpringSwitch
+                :checked="effectivePrefs(categoryConfigOpen).autoHideOnLaunch"
+                :on-label="t.on"
+                :off-label="t.off"
+                :aria-label="t.catcfg_autoHide"
+                @toggle="
+                  setCategoryPref(
+                    categoryConfigOpen,
+                    'autoHideOnLaunch',
+                    $event,
+                  )
+                "
+              />
+            </div>
+            <div class="setting-row">
+              <span>{{ t.catcfg_dblclick }}</span>
+              <div class="range-row">
+                <input
+                  :value="effectivePrefs(categoryConfigOpen).dblclickSpeed"
+                  type="range"
+                  min="200"
+                  max="1000"
+                  step="50"
+                  @input="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'dblclickSpeed',
+                      Number(($event.target as HTMLInputElement).value),
+                    )
+                  "
+                /><span
+                  >{{ effectivePrefs(categoryConfigOpen).dblclickSpeed }}ms</span
+                >
+              </div>
+            </div>
+          </template>
+        </div>
+        <div class="actions">
+          <button
+            type="button"
+            @click="resetCategoryPrefs(categoryConfigOpen)"
+          >
+            {{ t.catcfg_reset }}
+          </button>
+          <button
+            class="primary-button"
+            type="button"
+            @click="closeCategoryConfig"
+          >
+            {{ t.save }}
+          </button>
+        </div>
       </section>
     </div>
     <div

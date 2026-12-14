@@ -1476,6 +1476,7 @@ fn add_item(
     kind: String,
     category: String,
     custom_icon: Option<String>,
+    cover_image: Option<String>,
     state: tauri::State<'_, store::Store>,
 ) -> Result<store::Item, String> {
     let n = name.trim();
@@ -1503,13 +1504,14 @@ fn add_item(
     if !valid_category_name(&category) {
         return Err("分类无效，请刷新闪启后重试".into());
     }
-    let mut item = state.add_with_resolved_target_and_icon(
+    let mut item = state.add_with_cover(
         n,
         t,
         &resolved,
         &kind,
         category.trim(),
         custom_icon.as_deref(),
+        cover_image.as_deref(),
     )?;
     item.icon = item
         .custom_icon
@@ -1525,6 +1527,8 @@ fn update_item(
     kind: String,
     category: String,
     custom_icon: Option<String>,
+    cover_image: Option<String>,
+    clear_cover: Option<bool>,
     state: tauri::State<'_, store::Store>,
 ) -> Result<store::Item, String> {
     let n = name.trim();
@@ -1552,7 +1556,7 @@ fn update_item(
     if !valid_category_name(&category) {
         return Err("分类无效，请刷新闪启后重试".into());
     }
-    let mut item = state.update_with_resolved_target_and_icon(
+    let mut item = state.update_with_cover(
         id,
         n,
         t,
@@ -1560,6 +1564,8 @@ fn update_item(
         &kind,
         category.trim(),
         custom_icon.as_deref(),
+        cover_image.as_deref(),
+        clear_cover.unwrap_or(false),
     )?;
     item.icon = item
         .custom_icon
@@ -1597,6 +1603,38 @@ async fn pick_custom_icon() -> Result<Vec<icon::IconCandidate>, String> {
     })
     .await
     .map_err(|e| format!("打开图标选择器异常：{e}"))?
+}
+#[tauri::command]
+async fn pick_cover_image() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("选择封面图片")
+            .add_filter("图片文件", &["png", "jpg", "jpeg", "webp", "gif"])
+            .pick_file()
+        else {
+            return Ok(None);
+        };
+        let mime = match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("jpg") | Some("jpeg") => "image/jpeg",
+            Some("webp") => "image/webp",
+            Some("gif") => "image/gif",
+            _ => "image/png",
+        };
+        let bytes = std::fs::read(&path).map_err(|e| format!("无法读取封面图片：{e}"))?;
+        if bytes.len() > 2_400_000 {
+            return Err("封面图片超过 2MB，请选择更小的图片".into());
+        }
+        use base64::Engine;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        Ok(Some(format!("data:{mime};base64,{encoded}")))
+    })
+    .await
+    .map_err(|e| format!("打开封面选择器异常：{e}"))?
 }
 #[tauri::command]
 async fn fetch_website_meta(url: String) -> Result<icon::WebsiteMeta, String> {
@@ -2856,6 +2894,7 @@ fn main() {
             update_item,
             list_icon_candidates,
             pick_custom_icon,
+            pick_cover_image,
             fetch_website_meta,
             scan_local_icon_dirs,
             load_local_icon_data,
