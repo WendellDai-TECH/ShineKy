@@ -1915,6 +1915,22 @@ async fn create_desktop_shortcut(
 fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
+#[tauri::command]
+fn hide_main_window(app: tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+        // Tauri's is_visible() tracks internal state and can report true right
+        // after hide() on transparent WebView2 windows; enforce the hide at
+        // the Win32 level so the window is really gone from screen.
+        #[cfg(windows)]
+        if let Ok(hwnd) = window.hwnd() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+            unsafe {
+                let _ = ShowWindow(hwnd.0 as _, SW_HIDE);
+            }
+        }
+    }
+}
 fn load_proxy_setting(state: &store::Store) -> Option<updater::ProxySetting> {
     let raw = state.settings().ok()?.get("network_proxy")?.clone();
     serde_json::from_str::<updater::ProxySetting>(&raw).ok()
@@ -2866,6 +2882,7 @@ fn main() {
             show_explorer_context_menu,
             create_desktop_shortcut,
             exit_app,
+            hide_main_window,
             run_terminal_command,
             test_proxy_connection,
             get_autostart,

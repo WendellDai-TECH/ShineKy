@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Wendell Dai
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
@@ -67,6 +67,7 @@ import {
   isUiLanguage,
   type UiLanguage,
 } from "./i18n";
+import SpringSwitch from "./components/SpringSwitch.vue";
 import type {
   DetectedBrowser,
   DialogInfo,
@@ -150,7 +151,9 @@ function iconForCategory(name: string) {
   return Layers;
 }
 const desktop = isTauri();
-const currentWindow = getCurrentWindow();
+const currentWindow = desktop
+  ? getCurrentWindow()
+  : ({ label: "main" } as unknown as ReturnType<typeof getCurrentWindow>);
 const isQuickWindow = desktop && currentWindow.label === "quick_search";
 const quickWindow = () => Window.getByLabel("quick_search");
 const defaultShortcuts = {
@@ -208,7 +211,346 @@ const items = ref<LauncherItem[]>([]),
   newCategoryName = ref(""),
   renamingCategory = ref<string | null>(null),
   renameCategoryInput = ref(""),
-  webEngines = ref<WebSearchEngine[]>([...defaultWebEngines]),
+  sidebarNavRef = ref<HTMLElement | null>(null),
+  sidebarPillY = ref(0),
+  sidebarPillH = ref(38),
+  sidebarPillReady = ref(false),
+  contentStageRef = ref<HTMLElement | null>(null),
+  inkTransition = ref<{ id: number; y: number; radius: number } | null>(null),
+  itemGridRef = ref<HTMLElement | null>(null),
+  mainSearchBarRef = ref<HTMLElement | null>(null),
+  mainSearchKeysRef = ref<HTMLElement | null>(null),
+  mainSearchDown = ref(false),
+  mainSearchHit = ref(false),
+  mainSearchPop = ref(false),
+  mainSearchModDown = ref(false),
+  mainSearchKeyDown = ref(false),
+  mainSearchKeyAsk = ref(false),
+  mainSearchRipples = ref<{ id: number; x: number; y: number }[]>([]);
+
+let mainSearchRippleSeq = 0;
+let mainSearchModHeld = false;
+let mainSearchPressed = false;
+let mainSearchModAt = 0;
+let mainSearchKeyAt = 0;
+let mainSearchModTimer = 0;
+let mainSearchKeyTimer = 0;
+let mainSearchHitTimer = 0;
+let mainSearchPopTimer = 0;
+const mainSearchTimers = new Set<number>();
+
+let spotlightRaf = 0;
+let spotlightClientX = -9999;
+let spotlightClientY = -9999;
+let spotlightActive = false;
+let inkSeq = 0;
+let inkTimer = 0;
+
+function triggerCategoryInkTransition(index: number) {
+  if (prefersReducedMotion()) {
+    inkTransition.value = null;
+    return;
+  }
+  const stage = contentStageRef.value;
+  const nav = sidebarNavRef.value;
+  if (!stage) return;
+  const stageRect = stage.getBoundingClientRect();
+  const btn = nav?.querySelector<HTMLElement>(`button.category[data-nav-index="${index}"]`);
+  const y = btn
+    ? Math.max(
+        12,
+        Math.min(
+          stageRect.height - 12,
+          btn.getBoundingClientRect().top + btn.getBoundingClientRect().height / 2 - stageRect.top,
+        ),
+      )
+    : stageRect.height / 2;
+  const maxDy = Math.max(y, stageRect.height - y);
+  const radius = Math.ceil(Math.hypot(stageRect.width + 64, maxDy + 64));
+  const id = ++inkSeq;
+  window.clearTimeout(inkTimer);
+  inkTransition.value = null;
+  void nextTick(() => {
+    inkTransition.value = { id, y: Math.round(y), radius };
+    inkTimer = window.setTimeout(() => {
+      if (inkTransition.value?.id === id) {
+        inkTransition.value = null;
+      }
+    }, 740);
+  });
+}
+
+function syncItemGridTileOffsets() {
+  void nextTick(() => {
+    requestAnimationFrame(() => {
+      const grid = itemGridRef.value;
+      if (!grid) return;
+      const tiles = grid.querySelectorAll<HTMLElement>(".item-tile");
+      for (const tile of tiles) {
+        tile.style.setProperty("--ox", `${tile.offsetLeft}px`);
+        tile.style.setProperty("--oy", `${tile.offsetTop}px`);
+      }
+    });
+  });
+}
+
+function flushGridSpotlight() {
+  spotlightRaf = 0;
+  const grid = itemGridRef.value;
+  if (!grid || !spotlightActive) return;
+  const rect = grid.getBoundingClientRect();
+  grid.style.setProperty("--gx", `${(spotlightClientX - rect.left).toFixed(1)}px`);
+  grid.style.setProperty("--gy", `${(spotlightClientY - rect.top).toFixed(1)}px`);
+  grid.style.setProperty("--spot-on", "1");
+}
+
+function onContentPointerMove(e: PointerEvent) {
+  spotlightClientX = e.clientX;
+  spotlightClientY = e.clientY;
+  spotlightActive = true;
+  if (!spotlightRaf) {
+    spotlightRaf = requestAnimationFrame(flushGridSpotlight);
+  }
+}
+
+function onContentScroll() {
+  if (spotlightActive && !spotlightRaf) {
+    spotlightRaf = requestAnimationFrame(flushGridSpotlight);
+  }
+}
+
+function onContentPointerLeave() {
+  spotlightActive = false;
+  if (spotlightRaf) {
+    cancelAnimationFrame(spotlightRaf);
+    spotlightRaf = 0;
+  }
+  const grid = itemGridRef.value;
+  if (grid) {
+    grid.style.setProperty("--spot-on", "0");
+  }
+}
+
+function onLiquidGlassMove(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  el.style.setProperty("--lg-x", `${(e.clientX - rect.left).toFixed(1)}px`);
+  el.style.setProperty("--lg-y", `${(e.clientY - rect.top).toFixed(1)}px`);
+  el.style.setProperty("--lg-on", "1");
+}
+
+function onLiquidGlassLeave(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement | null;
+  if (!el) return;
+  el.style.setProperty("--lg-on", "0");
+}
+
+function scheduleMainSearch(fn: () => void, ms: number) {
+  const id = window.setTimeout(() => {
+    mainSearchTimers.delete(id);
+    fn();
+  }, ms);
+  mainSearchTimers.add(id);
+  return id;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function pressMainSearchCap(which: "mod" | "key") {
+  if (which === "mod") {
+    window.clearTimeout(mainSearchModTimer);
+    mainSearchModDown.value = true;
+    mainSearchModAt = performance.now();
+  } else {
+    window.clearTimeout(mainSearchKeyTimer);
+    mainSearchKeyDown.value = true;
+    mainSearchKeyAt = performance.now();
+  }
+}
+
+function releaseMainSearchCap(which: "mod" | "key") {
+  const at = which === "mod" ? mainSearchModAt : mainSearchKeyAt;
+  const left = 150 - (performance.now() - at);
+  const done = () => {
+    if (which === "mod") mainSearchModDown.value = false;
+    else mainSearchKeyDown.value = false;
+  };
+  if (which === "mod") {
+    window.clearTimeout(mainSearchModTimer);
+    if (left > 0) mainSearchModTimer = scheduleMainSearch(done, left);
+    else done();
+  } else {
+    window.clearTimeout(mainSearchKeyTimer);
+    if (left > 0) mainSearchKeyTimer = scheduleMainSearch(done, left);
+    else done();
+  }
+}
+
+function triggerMainSearchAnswer() {
+  const bar = mainSearchBarRef.value;
+  const keys = mainSearchKeysRef.value;
+  if (bar && keys && !prefersReducedMotion()) {
+    const br = bar.getBoundingClientRect();
+    const kr = keys.getBoundingClientRect();
+    const sc = br.width / (bar.offsetWidth || 1) || 1;
+    const id = ++mainSearchRippleSeq;
+    mainSearchRipples.value.push({
+      id,
+      x: (kr.left + kr.width / 2 - br.left) / sc,
+      y: (kr.top + kr.height / 2 - br.top) / sc,
+    });
+    scheduleMainSearch(() => {
+      mainSearchRipples.value = mainSearchRipples.value.filter((r) => r.id !== id);
+    }, 800);
+  }
+  mainSearchPop.value = false;
+  void nextTick(() => {
+    if (bar) void bar.offsetWidth;
+    mainSearchHit.value = true;
+    mainSearchPop.value = true;
+    window.clearTimeout(mainSearchHitTimer);
+    window.clearTimeout(mainSearchPopTimer);
+    mainSearchHitTimer = scheduleMainSearch(() => {
+      mainSearchHit.value = false;
+    }, 420);
+    mainSearchPopTimer = scheduleMainSearch(() => {
+      mainSearchPop.value = false;
+    }, 600);
+  });
+}
+
+function focusMainSearchWithChord(selectAll = true) {
+  const rm = prefersReducedMotion();
+  mainSearchKeyAsk.value = false;
+  const wasHeld = mainSearchModDown.value;
+  if (!wasHeld) pressMainSearchCap("mod");
+  scheduleMainSearch(() => {
+    pressMainSearchCap("key");
+    triggerMainSearchAnswer();
+    const input = document.querySelector<HTMLInputElement>("#main-search-input");
+    if (input) {
+      input.focus();
+      if (selectAll) input.select();
+    }
+    scheduleMainSearch(() => {
+      releaseMainSearchCap("key");
+      if (!mainSearchModHeld) releaseMainSearchCap("mod");
+    }, rm ? 110 : 170);
+  }, wasHeld || rm ? 0 : 70);
+}
+
+function onMainSearchPointerDown(e: PointerEvent) {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest(".u471-clr")) return;
+  mainSearchPressed = true;
+  mainSearchDown.value = true;
+  pressMainSearchCap("mod");
+  const rm = prefersReducedMotion();
+  scheduleMainSearch(() => {
+    if (mainSearchPressed) pressMainSearchCap("key");
+  }, rm ? 0 : 50);
+}
+
+function onMainSearchPointerRelease() {
+  if (!mainSearchPressed) return;
+  mainSearchPressed = false;
+  mainSearchDown.value = false;
+  releaseMainSearchCap("key");
+  const rm = prefersReducedMotion();
+  scheduleMainSearch(() => {
+    if (!mainSearchModHeld) releaseMainSearchCap("mod");
+  }, rm ? 0 : 40);
+}
+
+function onMainSearchClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest(".u471-clr")) return;
+  const input = document.querySelector<HTMLInputElement>("#main-search-input");
+  const alreadyFocused = Boolean(input && document.activeElement === input);
+  if (e.detail === 0) {
+    focusMainSearchWithChord(true);
+  } else {
+    triggerMainSearchAnswer();
+    if (input && !alreadyFocused) input.focus();
+  }
+}
+
+function clearMainSearch() {
+  search.value = "";
+  const input = document.querySelector<HTMLInputElement>("#main-search-input");
+  input?.focus();
+}
+
+function resetMainSearchKeys() {
+  mainSearchModHeld = false;
+  mainSearchPressed = false;
+  mainSearchDown.value = false;
+  mainSearchKeyAsk.value = false;
+  mainSearchModDown.value = false;
+  mainSearchKeyDown.value = false;
+}
+
+function onMainSearchKeyUp(e: KeyboardEvent) {
+  if (e.key === "Control" || e.key === "Meta" || e.key === "OS") {
+    mainSearchModHeld = false;
+    mainSearchKeyAsk.value = false;
+    releaseMainSearchCap("mod");
+  }
+}
+
+function updateSidebarPill(animate = true) {
+  void nextTick(() => {
+    const nav = sidebarNavRef.value;
+    if (!nav) return;
+    const activeBtn = nav.querySelector<HTMLElement>(
+      `button.category[data-nav-index="${selected.value}"]`,
+    );
+    if (!activeBtn) return;
+    if (!animate) sidebarPillReady.value = false;
+    sidebarPillY.value = activeBtn.offsetTop;
+    sidebarPillH.value = activeBtn.offsetHeight || 38;
+    if (!sidebarPillReady.value) {
+      requestAnimationFrame(() => {
+        sidebarPillReady.value = true;
+      });
+    }
+  });
+}
+
+function onSidebarCategoryKeydown(index: number, e: KeyboardEvent) {
+  const nextIdx =
+    e.key === "ArrowDown"
+      ? index + 1
+      : e.key === "ArrowUp"
+        ? index - 1
+        : null;
+  if (nextIdx === null || nextIdx < 0 || nextIdx >= categories.value.length) {
+    return;
+  }
+  e.preventDefault();
+  const target = sidebarNavRef.value?.querySelector<HTMLElement>(
+    `button.category[data-nav-index="${nextIdx}"]`,
+  );
+  target?.focus();
+}
+
+watch(
+  [selected, categories, collapsed, screen, catsVisible, uiLanguage],
+  () => {
+    if (screen.value === "home" && catsVisible.value) {
+      updateSidebarPill(sidebarPillReady.value);
+    }
+  },
+  { flush: "post" },
+);
+const webEngines = ref<WebSearchEngine[]>([...defaultWebEngines]),
   defaultWebEngine = ref("g"),
   newEngineKeyword = ref(""),
   newEngineName = ref(""),
@@ -282,6 +624,22 @@ const autoCheckUpdates = ref(true),
   selectedReleaseTag = ref(""),
   updateDownloading = ref(false),
   updateProgress = ref<UpdateProgressEvent | null>(null);
+
+function canUseMainSearchShortcut(): boolean {
+  return (
+    !isQuickWindow &&
+    !isDialogPanelWindow &&
+    screen.value === "home" &&
+    !addDialogOpen.value &&
+    !aboutDialogOpen.value &&
+    !shortcutsHelpOpen.value &&
+    !updateDialogOpen.value &&
+    !removingItem.value &&
+    !deletingCategory.value &&
+    shortcutRecording.value === null
+  );
+}
+
 type ReleaseInlineSeg = { kind: "text" | "bold" | "code"; text: string };
 type ReleaseBlock =
   | { type: "heading"; level: number; text: string }
@@ -1791,7 +2149,11 @@ async function launch(x: LauncherItem) {
 }
 function selectCategory(index: number) {
   if (suppressNextCategoryClick) return;
+  const changed = selected.value !== index;
   selected.value = index;
+  if (changed) {
+    triggerCategoryInkTransition(index);
+  }
   if (rememberLastCategory.value) {
     void api.settingsSet(
       "last_category",
@@ -2649,6 +3011,7 @@ function applyTheme() {
       (initialTheme.value === "system" &&
         window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.body.dataset.theme = dark ? "dark" : "light";
+  document.body.dataset.skin = skinNames[k] || "极光蓝";
   document.body.classList.toggle("frosted", frostedGlass.value);
   document.documentElement.style.setProperty("--accent", themeColors[k][0]);
   document.documentElement.style.setProperty("--accent2", themeColors[k][1]);
@@ -2803,10 +3166,27 @@ let unlistenTheme: (() => void) | undefined,
   unlistenUpdateProgress: (() => void) | undefined;
 let autoUpdateTimer = 0;
 function moveWindow(e: PointerEvent) {
-  if (e.button === 0 && api.desktop)
+  const target = e.target as HTMLElement | null;
+  // Only drag from the titlebar's blank surface. Buttons and inputs stop
+  // pointerdown propagation themselves, but this guard also protects any
+  // future interactive child added to the header.
+  if (
+    e.button === 0 &&
+    api.desktop &&
+    !(target?.closest("button, a, input, select, textarea, [role='button']") ?? false)
+  )
     void currentWindow
       .startDragging()
       .catch(() => {});
+}
+function hideMainWindowFromTitlebar() {
+  if (!desktop) {
+    screen.value = "home";
+    return;
+  }
+  void invoke("hide_main_window").catch((error) => {
+    void currentWindow.hide().catch((e) => notifyError(e ?? error));
+  });
 }
 function showQuick() {
   if (desktop && !isQuickWindow) {
@@ -3211,9 +3591,34 @@ function keydown(e: KeyboardEvent) {
     }
   }
   if (
-    !isQuickWindow &&
-    screen.value === "home" &&
-    !addDialogOpen.value &&
+    canUseMainSearchShortcut() &&
+    (e.key === "Control" || e.key === "Meta") &&
+    !e.repeat
+  ) {
+    const active = document.activeElement as HTMLElement | null;
+    const typingElsewhere =
+      active &&
+      active.id !== "main-search-input" &&
+      (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+    if (!typingElsewhere) {
+      mainSearchModHeld = true;
+      pressMainSearchCap("mod");
+      mainSearchKeyAsk.value = true;
+    }
+  }
+  if (
+    canUseMainSearchShortcut() &&
+    (e.ctrlKey || e.metaKey) &&
+    (e.key === "k" || e.key === "K") &&
+    !e.altKey &&
+    !e.shiftKey
+  ) {
+    e.preventDefault();
+    if (!e.repeat) focusMainSearchWithChord(true);
+    return;
+  }
+  if (
+    canUseMainSearchShortcut() &&
     e.key === "Tab" &&
     !e.ctrlKey &&
     !e.altKey &&
@@ -3224,8 +3629,7 @@ function keydown(e: KeyboardEvent) {
     );
     if (mainSearch && document.activeElement !== mainSearch) {
       e.preventDefault();
-      mainSearch.focus();
-      mainSearch.select();
+      focusMainSearchWithChord(true);
       return;
     }
   }
@@ -3469,6 +3873,16 @@ function applyDialogPanelPayload(payload: {
   }
 }
 
+watch(
+  [sortedItems, layout, gridIconSize, collapsed, screen, search, sort],
+  () => {
+    if (screen.value === "home") {
+      syncItemGridTileOffsets();
+    }
+  },
+  { flush: "post" },
+);
+
 onMounted(async () => {
   if (isDialogPanelWindow) {
     try {
@@ -3481,6 +3895,8 @@ onMounted(async () => {
   }
   await reload();
   await syncSettings();
+  updateSidebarPill(false);
+  syncItemGridTileOffsets();
   if (!isQuickWindow) {
     api
       .getDataDir()
@@ -3664,9 +4080,19 @@ onMounted(async () => {
     }
   }
   window.addEventListener("keydown", keydown);
+  window.addEventListener("keyup", onMainSearchKeyUp);
+  window.addEventListener("blur", resetMainSearchKeys);
+  window.addEventListener("resize", syncItemGridTileOffsets);
 });
 onUnmounted(() => {
   window.removeEventListener("keydown", keydown);
+  window.removeEventListener("keyup", onMainSearchKeyUp);
+  window.removeEventListener("blur", resetMainSearchKeys);
+  window.removeEventListener("resize", syncItemGridTileOffsets);
+  if (spotlightRaf) cancelAnimationFrame(spotlightRaf);
+  window.clearTimeout(inkTimer);
+  for (const id of mainSearchTimers) window.clearTimeout(id);
+  mainSearchTimers.clear();
   window.removeEventListener("pointerdown", closeTitlebarMenus);
   window.removeEventListener("resize", onWindowResize);
   cleanupItemDragListeners();
@@ -3700,6 +4126,26 @@ onUnmounted(() => {
       'quick-shell': isQuickWindow,
     }"
   >
+    <svg class="ink-filter-defs" aria-hidden="true" width="0" height="0" focusable="false">
+      <defs>
+        <filter id="shineky-ink-spread" x="-18%" y="-18%" width="136%" height="136%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.022"
+            numOctaves="3"
+            seed="7"
+            result="inkNoise"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="inkNoise"
+            scale="20"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
+      </defs>
+    </svg>
     <div
       v-if="!isQuickWindow && !isDialogPanelWindow && screen === 'home'"
       class="window"
@@ -3708,18 +4154,61 @@ onUnmounted(() => {
       <header class="titlebar" @pointerdown="moveWindow">
         <img :src="logo" alt="ShineKy" /><strong>ShineKy</strong
         ><small>{{ t.app_name }}</small>
-        <div class="window-search">
-          <Search /><input
+        <div
+          ref="mainSearchBarRef"
+          class="window-search u471-b"
+          :class="{
+            'is-down': mainSearchDown,
+            'is-hit': mainSearchHit,
+            'is-pop': mainSearchPop,
+          }"
+          aria-keyshortcuts="Control+K Tab"
+          @pointerdown.stop="onMainSearchPointerDown"
+          @pointerup="onMainSearchPointerRelease"
+          @pointerleave="onMainSearchPointerRelease"
+          @pointercancel="onMainSearchPointerRelease"
+          @click="onMainSearchClick"
+        >
+          <span
+            v-for="rp in mainSearchRipples"
+            :key="rp.id"
+            class="u471-rp"
+            :style="{ left: rp.x + 'px', top: rp.y + 'px' }"
+            aria-hidden="true"
+          />
+          <Search class="u471-ic" aria-hidden="true" /><input
             id="main-search-input"
             v-model="search"
-             :placeholder="t.search_placeholder"
-            @pointerdown.stop
+            class="u471-l"
+            :placeholder="t.search_placeholder"
             @keydown.esc.stop="
               search = '';
               ($event.target as HTMLInputElement)?.blur();
             "
-            @keydown.stop
-          /><kbd>Tab</kbd>
+            @keydown.stop="
+              if (($event.ctrlKey || $event.metaKey) && ($event.key === 'k' || $event.key === 'K')) {
+                $event.preventDefault();
+                focusMainSearchWithChord(true);
+              }
+            "
+          /><button
+            v-if="search"
+            type="button"
+            class="u471-clr"
+            :title="t.clear"
+            @pointerdown.stop
+            @click.stop="clearMainSearch"
+          >
+            <X /></button
+          ><span ref="mainSearchKeysRef" class="u471-ks" aria-hidden="true"
+            ><kbd class="u471-k is-wide" :class="{ 'is-down': mainSearchModDown }"
+              ><span class="u471-t">Ctrl</span></kbd
+            ><kbd
+              class="u471-k"
+              :class="{ 'is-down': mainSearchKeyDown, 'is-ask': mainSearchKeyAsk }"
+              ><span class="u471-t">K</span></kbd
+            ></span
+          >
         </div>
         <button
           class="icon-button"
@@ -3799,72 +4288,132 @@ onUnmounted(() => {
           class="icon-button close-button"
           :title="t.title_close"
           @pointerdown.stop
-          @click="desktop ? getCurrentWindow().hide() : (screen = 'home')"
+          @click="hideMainWindowFromTitlebar"
         >
           <X />
         </button>
       </header>
       <div class="main-body">
-        <aside
+        <div
           v-if="catsVisible"
-          class="sidebar"
-          :class="{ compact: collapsed }"
+          class="sidebar-shell u417"
+          :class="{ 'is-rail': collapsed }"
         >
-          <div class="sidebar-heading">
-            <span v-if="!collapsed">{{ t.my_categories }}</span
-            ><button
-              class="side-add"
-              :title="t.new_category"
-              @click="
-                screen = 'settings';
-                settingsTab = 2;
-              "
-            >
-              <Plus />
-            </button>
-          </div>
-          <button
-            v-for="(name, i) in categories"
-            :key="name"
-            class="category"
-            :data-category-index="i < userCategories.length ? i : undefined"
-            :class="{
-              selected: selected === i,
-              'drop-target':
-                (dragOverActive && dragTargetCategoryIndex === i) ||
-                (Boolean(draggingItem) && draggingItemTargetIndex === i),
-              'reordering-source':
-                reorderingCategory?.mode === 'sidebar' &&
-                reorderingCategory.fromIndex === i,
-              'reorder-before':
-                reorderingCategory?.mode === 'sidebar' &&
-                reorderingCategoryTargetIndex === i &&
-                reorderingCategory.fromIndex > i,
-              'reorder-after':
-                reorderingCategory?.mode === 'sidebar' &&
-                reorderingCategoryTargetIndex === i &&
-                reorderingCategory.fromIndex < i,
-            }"
-            :title="
-              i < userCategories.length
-                ? collapsed
-                  ? formatMessage(t.category_drag_with_name, { name: translateCategory(name) })
-                  : t.category_drag_hint
-                : collapsed
-                  ? translateCategory(name)
-                  : ''
-            "
-            @pointerdown="onSidebarCategoryPointerDown(i, $event)"
-            @click="selectCategory(i)"
-            @pointerenter="onCategoryHover(i)"
-            @pointerleave="cancelCategoryHover"
+          <aside
+            id="shineky-sidebar"
+            class="sidebar u417-sb"
+            :class="{ compact: collapsed }"
+            :aria-label="t.my_categories"
           >
-            <component :is="iconForCategory(name)" /><span v-if="!collapsed">{{
-              translateCategory(name)
-            }}</span>
+            <div class="sidebar-heading u417-hd">
+              <span class="u417-lb">{{ t.my_categories }}</span
+              ><button
+                class="side-add"
+                :title="t.new_category"
+                @click="
+                  screen = 'settings';
+                  settingsTab = 2;
+                "
+              >
+                <Plus />
+              </button>
+            </div>
+            <div ref="sidebarNavRef" class="u417-nav">
+              <div
+                class="u417-pl"
+                :class="{ ready: sidebarPillReady }"
+                :style="{
+                  '--py': sidebarPillY + 'px',
+                  '--ph': sidebarPillH + 'px',
+                }"
+                aria-hidden="true"
+              />
+              <button
+                v-for="(name, i) in categories"
+                :key="name"
+                class="category u417-it"
+                :data-nav-index="i"
+                :data-category-index="i < userCategories.length ? i : undefined"
+                :aria-current="selected === i ? 'page' : undefined"
+                :class="{
+                  selected: selected === i,
+                  'drop-target':
+                    (dragOverActive && dragTargetCategoryIndex === i) ||
+                    (Boolean(draggingItem) && draggingItemTargetIndex === i),
+                  'reordering-source':
+                    reorderingCategory?.mode === 'sidebar' &&
+                    reorderingCategory.fromIndex === i,
+                  'reorder-before':
+                    reorderingCategory?.mode === 'sidebar' &&
+                    reorderingCategoryTargetIndex === i &&
+                    reorderingCategory.fromIndex > i,
+                  'reorder-after':
+                    reorderingCategory?.mode === 'sidebar' &&
+                    reorderingCategoryTargetIndex === i &&
+                    reorderingCategory.fromIndex < i,
+                }"
+                :title="
+                  i < userCategories.length
+                    ? collapsed
+                      ? formatMessage(t.category_drag_with_name, { name: translateCategory(name) })
+                      : t.category_drag_hint
+                    : collapsed
+                      ? translateCategory(name)
+                      : ''
+                "
+                @pointerdown="onSidebarCategoryPointerDown(i, $event)"
+                @click="selectCategory(i)"
+                @keydown="onSidebarCategoryKeydown(i, $event)"
+                @pointerenter="onCategoryHover(i)"
+                @pointerleave="cancelCategoryHover"
+              >
+                <component :is="iconForCategory(name)" /><span class="u417-lb">{{
+                  translateCategory(name)
+                }}</span>
+              </button>
+            </div>
+          </aside>
+          <button
+            class="u417-tg"
+            type="button"
+            aria-controls="shineky-sidebar"
+            :aria-expanded="!collapsed"
+            :aria-label="collapsed ? t.sidebar_expand : t.sidebar_collapse_label"
+            :title="collapsed ? t.sidebar_expand : t.sidebar_collapse"
+            @click="collapsed = !collapsed"
+          >
+            <ChevronLeft aria-hidden="true" />
           </button>
-        </aside>
-        <section class="content" @wheel="onGridWheel">
+        </div>
+        <div ref="contentStageRef" class="content-stage">
+          <div
+            v-if="inkTransition"
+            :key="inkTransition.id"
+            class="ink-spread-layer"
+            :style="{
+              '--ink-y': inkTransition.y + 'px',
+              '--ink-r': inkTransition.radius + 'px',
+            }"
+            aria-hidden="true"
+          >
+            <span class="ink-spread-blob" />
+          </div>
+          <section
+            class="content"
+            :class="{ 'is-ink-reveal': Boolean(inkTransition) }"
+            :style="
+              inkTransition
+                ? {
+                    '--ink-y': inkTransition.y + 'px',
+                    '--ink-r': inkTransition.radius + 'px',
+                  }
+                : undefined
+            "
+            @wheel="onGridWheel"
+            @pointermove="onContentPointerMove"
+            @pointerleave="onContentPointerLeave"
+            @scroll="onContentScroll"
+          >
           <div v-if="dragOverActive" class="drop-overlay" aria-live="polite">
             <div class="drop-overlay-card">
               <Plus />
@@ -3901,7 +4450,12 @@ onUnmounted(() => {
                 "
               >
                 <Settings /></button
-              ><button class="primary-button" @click="add">
+              ><button
+                class="primary-button liquid-glass-btn"
+                @pointermove="onLiquidGlassMove"
+                @pointerleave="onLiquidGlassLeave"
+                @click="add"
+              >
                 <Plus />{{ t.add_item }}
               </button>
             </div>
@@ -3911,7 +4465,12 @@ onUnmounted(() => {
             <strong>{{ t.empty_title }}</strong
             ><span
               >{{ t.empty_body }}</span
-            ><button class="primary-button" @click="add">
+            ><button
+              class="primary-button liquid-glass-btn"
+              @pointermove="onLiquidGlassMove"
+              @pointerleave="onLiquidGlassLeave"
+              @click="add"
+            >
               <Plus />{{ t.add_item }}</button
             ><button v-if="!desktop" class="ghost-button" @click="seedDemo">
               {{ t.add_demo }}
@@ -3944,14 +4503,16 @@ onUnmounted(() => {
               </button>
             </div>
             <div
+              ref="itemGridRef"
               class="item-grid"
               :class="{ list: layout === 'list', cover: layout === 'cover' }"
             >
               <button
                 v-for="(x, itemIdx) in sortedItems"
                 :key="x.id"
-                class="item-tile"
+                class="item-tile u420-t"
                 :data-item-id="x.id"
+                :data-kind="makeIcon(x)"
                 :class="{
                   selected: selectedItemId === x.id,
                   launching: launchingItemId === x.id,
@@ -4002,11 +4563,17 @@ onUnmounted(() => {
           <div v-else class="empty">
             {{ t.no_match }}
             <p>{{ t.no_match_body }}</p>
-            <button class="primary-button" @click="add">
+            <button
+              class="primary-button liquid-glass-btn"
+              @pointermove="onLiquidGlassMove"
+              @pointerleave="onLiquidGlassLeave"
+              @click="add"
+            >
               <Plus />{{ t.add_item }}
             </button>
           </div>
-        </section>
+          </section>
+        </div>
       </div>
       <footer>
         <button
@@ -4102,23 +4669,23 @@ onUnmounted(() => {
             <div class="setting-card">
               <div class="setting-row">
                 <span>{{ t.autostart }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="autostart"
-                  @click="toggleAutostart"
-                >
-                  {{ autostart ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="autostart"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.autostart"
+                  @toggle="toggleAutostart"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.start_hidden }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="startHidden"
-                  @click="toggleStartHidden"
-                >
-                  {{ startHidden ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="startHidden"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.start_hidden"
+                  @toggle="toggleStartHidden"
+                />
               </div>
             </div>
             <h2>{{ t.sec_show_hide }}</h2>
@@ -4139,36 +4706,36 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.double_ctrl }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="doubleCtrl"
-                  @click="toggleDoubleCtrl"
-                >
-                  {{ doubleCtrl ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="doubleCtrl"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.double_ctrl"
+                  @toggle="toggleDoubleCtrl"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.double_alt }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="doubleAlt"
-                  @click="toggleDoubleAlt"
-                >
-                  {{ doubleAlt ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="doubleAlt"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.double_alt"
+                  @toggle="toggleDoubleAlt"
+                />
               </div>
             </div>
             <h2>{{ t.sec_update }}</h2>
             <div class="setting-card">
               <div class="setting-row">
                 <span>{{ t.auto_check }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="autoCheckUpdates"
-                  @click="toggleAutoCheckUpdates"
-                >
-                  {{ autoCheckUpdates ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="autoCheckUpdates"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.auto_check"
+                  @toggle="toggleAutoCheckUpdates"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.update_source }}</span>
@@ -4292,13 +4859,13 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.frosted_glass }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="frostedGlass"
-                  @click="toggleFrostedGlass"
-                >
-                  {{ frostedGlass ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="frostedGlass"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.frosted_glass"
+                  @toggle="toggleFrostedGlass"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.custom_titlebar }}</span><span>{{ t.custom_titlebar_desc }}</span>
@@ -4341,13 +4908,13 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.remember_category }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="rememberLastCategory"
-                  @click="toggleRememberLastCategory"
-                >
-                  {{ rememberLastCategory ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="rememberLastCategory"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.remember_category"
+                  @toggle="toggleRememberLastCategory"
+                />
               </div>
             </div>
             <h2>{{ t.sec_category_manage }}</h2>
@@ -4489,13 +5056,13 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.hide_after_launch }}</span>
-                <button
-                  class="switch-button"
-                  :aria-pressed="hideMainOnLaunch"
-                  @click="toggleHideMainOnLaunch"
-                >
-                  {{ hideMainOnLaunch ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="hideMainOnLaunch"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.hide_after_launch"
+                  @toggle="toggleHideMainOnLaunch"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.invalid_check }}</span>
@@ -4601,11 +5168,14 @@ onUnmounted(() => {
                 }}</button>
               </div>
               <div class="setting-row">
-                <span>{{ t.close_on_blur }}</span><button
-                  class="switch-button"
-                  :aria-pressed="closeQuickOnBlur"
-                  @click="toggleCloseQuickOnBlur"
-                >{{ closeQuickOnBlur ? t.on : t.off }}</button>
+                <span>{{ t.close_on_blur }}</span>
+                <SpringSwitch
+                  :checked="closeQuickOnBlur"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.close_on_blur"
+                  @toggle="toggleCloseQuickOnBlur"
+                />
               </div>
               <div
                 v-for="name in ([
@@ -4929,39 +5499,63 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.dj_standard }}</span>
-                <button class="switch-button" :aria-pressed="dialogTypeStandard" @click="dialogTypeStandard = !dialogTypeStandard">
-                  {{ dialogTypeStandard ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogTypeStandard"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dj_standard"
+                  @toggle="dialogTypeStandard = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dj_modern }}</span>
-                <button class="switch-button" :aria-pressed="dialogTypeModern" @click="dialogTypeModern = !dialogTypeModern">
-                  {{ dialogTypeModern ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogTypeModern"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dj_modern"
+                  @toggle="dialogTypeModern = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dj_classic }}</span>
-                <button class="switch-button" :aria-pressed="dialogTypeClassic" @click="dialogTypeClassic = !dialogTypeClassic">
-                  {{ dialogTypeClassic ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogTypeClassic"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dj_classic"
+                  @toggle="dialogTypeClassic = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dj_custom }}</span>
-                <button class="switch-button" :aria-pressed="dialogTypeCustom" @click="dialogTypeCustom = !dialogTypeCustom">
-                  {{ dialogTypeCustom ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogTypeCustom"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dj_custom"
+                  @toggle="dialogTypeCustom = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dj_archive }}</span>
-                <button class="switch-button" :aria-pressed="dialogTypeArchive" @click="dialogTypeArchive = !dialogTypeArchive">
-                  {{ dialogTypeArchive ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogTypeArchive"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dj_archive"
+                  @toggle="dialogTypeArchive = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dj_admin }}</span>
-                <button class="switch-button" :aria-pressed="dialogElevatedHelper" @click="dialogElevatedHelper = !dialogElevatedHelper">
-                  {{ dialogElevatedHelper ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogElevatedHelper"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dj_admin"
+                  @toggle="dialogElevatedHelper = $event"
+                />
               </div>
             </div>
             <div class="setting-card sub-card">
@@ -4991,15 +5585,23 @@ onUnmounted(() => {
             <div class="setting-card">
               <div class="setting-row">
                 <span>{{ t.dp_enable }}</span>
-                <button class="switch-button" :aria-pressed="dialogJumpEnabled" @click="dialogJumpEnabled = !dialogJumpEnabled">
-                  {{ dialogJumpEnabled ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogJumpEnabled"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dp_enable"
+                  @toggle="dialogJumpEnabled = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dp_auto_show }}</span>
-                <button class="switch-button" :aria-pressed="dialogAutoShow" @click="dialogAutoShow = !dialogAutoShow">
-                  {{ dialogAutoShow ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogAutoShow"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dp_auto_show"
+                  @toggle="dialogAutoShow = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dp_scope }}</span>
@@ -5037,21 +5639,33 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.dp_include_sub }}</span>
-                <button class="switch-button" :aria-pressed="dialogIncludeSub" @click="dialogIncludeSub = !dialogIncludeSub">
-                  {{ dialogIncludeSub ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogIncludeSub"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dp_include_sub"
+                  @toggle="dialogIncludeSub = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dp_auto_current }}</span>
-                <button class="switch-button" :aria-pressed="dialogAutoCurrent" @click="dialogAutoCurrent = !dialogAutoCurrent">
-                  {{ dialogAutoCurrent ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogAutoCurrent"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dp_auto_current"
+                  @toggle="dialogAutoCurrent = $event"
+                />
               </div>
               <div class="setting-row">
                 <span>{{ t.dp_auto_on_open }}</span>
-                <button class="switch-button" :aria-pressed="dialogAutoOnOpen" @click="dialogAutoOnOpen = !dialogAutoOnOpen">
-                  {{ dialogAutoOnOpen ? t.on : t.off }}
-                </button>
+                <SpringSwitch
+                  :checked="dialogAutoOnOpen"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.dp_auto_on_open"
+                  @toggle="dialogAutoOnOpen = $event"
+                />
               </div>
             </div>
             <h2>{{ t.dp_fav_title }}</h2>
