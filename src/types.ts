@@ -130,3 +130,39 @@ export interface WithIconsPage {
   style_palette: boolean;
   items: WithIconsItem[];
 }
+export interface ReleaseAssetInfo {
+  name: string;
+  size: number;
+  download_url: string;
+}
+export interface ReleaseNoteEntry {
+  tag_name: string;
+  version: string;
+  name: string;
+  published_at: string;
+  body: string;
+  html_url: string;
+  prerelease: boolean;
+  is_current: boolean;
+}
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  has_update: boolean;
+  tag_name: string;
+  release_name: string;
+  published_at: string;
+  body: string;
+  html_url: string;
+  exe_asset: ReleaseAssetInfo | null;
+  zip_asset: ReleaseAssetInfo | null;
+  sha256_url: string | null;
+  releases: ReleaseNoteEntry[];
+}
+export interface UpdateProgressEvent {
+  stage: string;
+  downloaded: number;
+  total: number;
+  percent: number;
+  message: string;
+}

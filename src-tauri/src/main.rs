@@ -7,6 +7,7 @@ mod everything;
 mod icon;
 mod shell_actions;
 mod store;
+mod updater;
 mod withicons;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -1111,6 +1112,52 @@ async fn create_desktop_shortcut(
 fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
+fn load_proxy_setting(state: &store::Store) -> Option<updater::ProxySetting> {
+    let raw = state.settings().ok()?.get("network_proxy")?.clone();
+    serde_json::from_str::<updater::ProxySetting>(&raw).ok()
+}
+#[tauri::command]
+async fn check_for_updates(
+    state: tauri::State<'_, store::Store>,
+) -> Result<updater::UpdateCheckResult, String> {
+    let proxy = load_proxy_setting(&state);
+    tauri::async_runtime::spawn_blocking(move || updater::check_for_updates(proxy.as_ref()))
+        .await
+        .map_err(|e| format!("检查更新异常：{e}"))?
+}
+#[tauri::command]
+async fn download_and_apply_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, store::Store>,
+    download_url: String,
+    expected_name: String,
+    expected_size: u64,
+    sha256_url: Option<String>,
+) -> Result<String, String> {
+    let proxy = load_proxy_setting(&state);
+    let app_for_progress = app.clone();
+    let hash = tauri::async_runtime::spawn_blocking(move || {
+        updater::download_and_apply_update(
+            &download_url,
+            &expected_name,
+            expected_size,
+            sha256_url.as_deref(),
+            proxy.as_ref(),
+            |evt| {
+                let _ = app_for_progress.emit("update-progress", evt);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("下载更新异常：{e}"))??;
+
+    let app_exit = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        app_exit.exit(0);
+    });
+    Ok(hash)
+}
 
 fn validate_terminal_command(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -1818,6 +1865,8 @@ fn main() {
             load_local_icon_data,
             withicons_meta,
             query_withicons,
+            check_for_updates,
+            download_and_apply_update,
             add_dropped_paths,
             reveal_in_explorer,
             get_data_dir,

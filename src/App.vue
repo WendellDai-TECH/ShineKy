@@ -52,6 +52,8 @@ import {
   Power,
   ArrowDownAZ,
   Link2,
+  Download,
+  RefreshCw,
 } from "lucide-vue-next";
 import { api } from "./bridge";
 import type {
@@ -65,6 +67,8 @@ import type {
   NetworkProxyConfig,
   TerminalShell,
   UiTheme,
+  UpdateCheckResult,
+  UpdateProgressEvent,
   WebSearchEngine,
   WithIconsCatalogInfo,
   WithIconsItem,
@@ -233,6 +237,210 @@ function openShortcutsHelp() {
 function openAboutDialog() {
   moreMenuOpen.value = false;
   aboutDialogOpen.value = true;
+}
+const autoCheckUpdates = ref(true),
+  updateChecking = ref(false),
+  updateInfo = ref<UpdateCheckResult | null>(null),
+  updateError = ref<string | null>(null),
+  updateDialogOpen = ref(false),
+  selectedReleaseTag = ref(""),
+  updateDownloading = ref(false),
+  updateProgress = ref<UpdateProgressEvent | null>(null);
+type ReleaseInlineSeg = { kind: "text" | "bold" | "code"; text: string };
+type ReleaseBlock =
+  | { type: "heading"; level: number; text: string }
+  | { type: "list"; items: ReleaseInlineSeg[][] }
+  | { type: "table"; headers: string[]; rows: string[][] }
+  | { type: "paragraph"; segments: ReleaseInlineSeg[] };
+function parseInlineMarkdown(line: string): ReleaseInlineSeg[] {
+  const segs: ReleaseInlineSeg[] = [];
+  const clean = line.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1");
+  const regex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(clean)) !== null) {
+    if (match.index > last) {
+      segs.push({ kind: "text", text: clean.slice(last, match.index) });
+    }
+    const token = match[0];
+    if (token.startsWith("`")) {
+      segs.push({ kind: "code", text: token.slice(1, -1) });
+    } else if (token.startsWith("**")) {
+      segs.push({ kind: "bold", text: token.slice(2, -2) });
+    }
+    last = match.index + token.length;
+  }
+  if (last < clean.length) {
+    segs.push({ kind: "text", text: clean.slice(last) });
+  }
+  return segs.length ? segs : [{ kind: "text", text: clean }];
+}
+function parseReleaseNotes(raw: string): ReleaseBlock[] {
+  const blocks: ReleaseBlock[] = [];
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      i += 1;
+      continue;
+    }
+    const hMatch = /^(#{1,4})\s+(.+)$/.exec(line);
+    if (hMatch) {
+      blocks.push({
+        type: "heading",
+        level: hMatch[1].length,
+        text: hMatch[2].trim(),
+      });
+      i += 1;
+      continue;
+    }
+    if (
+      line.startsWith("|") &&
+      i + 1 < lines.length &&
+      /^\|[\s:-]+\|/.test(lines[i + 1].trim())
+    ) {
+      const splitCells = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim().replace(/^`|`$/g, ""));
+      const headers = splitCells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        rows.push(splitCells(lines[i]));
+        i += 1;
+      }
+      blocks.push({ type: "table", headers, rows });
+      continue;
+    }
+    if (/^[-*+]\s+/.test(line)) {
+      const items: ReleaseInlineSeg[][] = [];
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
+        items.push(
+          parseInlineMarkdown(lines[i].trim().replace(/^[-*+]\s+/, "")),
+        );
+        i += 1;
+      }
+      blocks.push({ type: "list", items });
+      continue;
+    }
+    blocks.push({ type: "paragraph", segments: parseInlineMarkdown(line) });
+    i += 1;
+  }
+  return blocks;
+}
+const activeReleaseEntry = computed(() => {
+  const list = updateInfo.value?.releases || [];
+  if (!list.length) return null;
+  return (
+    list.find((r) => r.tag_name === selectedReleaseTag.value) || list[0]
+  );
+});
+const activeReleaseBlocks = computed(() => {
+  const body = activeReleaseEntry.value?.body || updateInfo.value?.body || "";
+  return parseReleaseNotes(body);
+});
+function formatReleaseDate(iso: string) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function formatFileSizeMb(bytes: number) {
+  return `${(bytes / 1_048_576).toFixed(1)} MB`;
+}
+async function toggleAutoCheckUpdates() {
+  autoCheckUpdates.value = !autoCheckUpdates.value;
+  await api.settingsSet(
+    "auto_check_updates",
+    autoCheckUpdates.value ? "true" : "false",
+  );
+  toast(
+    autoCheckUpdates.value ? "已开启启动时自动检查更新" : "已关闭启动时自动检查更新",
+  );
+}
+async function checkUpdatesNow(options?: {
+  openDialog?: boolean;
+  silent?: boolean;
+}) {
+  if (!desktop) {
+    if (!options?.silent) toast("在线检查更新需要在 ShineKy 桌面客户端中使用");
+    return;
+  }
+  if (updateChecking.value) return;
+  updateChecking.value = true;
+  updateError.value = null;
+  try {
+    const res = await api.checkForUpdates();
+    updateInfo.value = res;
+    if (
+      !selectedReleaseTag.value ||
+      !res.releases.some((r) => r.tag_name === selectedReleaseTag.value)
+    ) {
+      selectedReleaseTag.value = res.tag_name;
+    }
+    if (options?.openDialog) {
+      updateDialogOpen.value = true;
+    } else if (!options?.silent) {
+      toast(
+        res.has_update
+          ? `发现新版本 v${res.latest_version}，可点击查看更新说明`
+          : `当前已是最新版本 v${res.current_version}`,
+      );
+    }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    updateError.value = msg;
+    if (!options?.silent) {
+      toast(msg);
+    }
+  } finally {
+    updateChecking.value = false;
+  }
+}
+async function openUpdateDialog() {
+  moreMenuOpen.value = false;
+  updateDialogOpen.value = true;
+  if (!updateInfo.value && desktop && !updateChecking.value) {
+    await checkUpdatesNow({ silent: true });
+  }
+}
+async function startDownloadAndApplyUpdate() {
+  const info = updateInfo.value;
+  if (!info || !info.exe_asset) {
+    if (info?.html_url) {
+      await api.openWebUrl(info.html_url);
+    }
+    return;
+  }
+  if (updateDownloading.value) return;
+  updateDownloading.value = true;
+  updateError.value = null;
+  updateProgress.value = {
+    stage: "downloading",
+    downloaded: 0,
+    total: info.exe_asset.size,
+    percent: 0,
+    message: "正在准备下载新版本…",
+  };
+  try {
+    await api.downloadAndApplyUpdate({
+      downloadUrl: info.exe_asset.download_url,
+      expectedName: info.exe_asset.name,
+      expectedSize: info.exe_asset.size,
+      sha256Url: info.sha256_url,
+    });
+    toast("新版本校验通过，正在重启并完成替换…");
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    updateError.value = msg;
+    toast(msg);
+    updateDownloading.value = false;
+  }
 }
 function closeTitlebarMenus() {
   closeContextMenu();
@@ -2281,7 +2489,9 @@ let unlistenTheme: (() => void) | undefined,
   unlistenQuickSearchShortcutError: (() => void) | undefined,
   unlistenQuickSearchFocus: UnlistenFn | undefined,
   unlistenTrayOpenMain: (() => void) | undefined,
-  unlistenTrayOpenSettings: (() => void) | undefined;
+  unlistenTrayOpenSettings: (() => void) | undefined,
+  unlistenUpdateProgress: (() => void) | undefined;
+let autoUpdateTimer = 0;
 function moveWindow(e: PointerEvent) {
   if (e.button === 0 && api.desktop)
     void currentWindow
@@ -2587,6 +2797,10 @@ function keydown(e: KeyboardEvent) {
     shortcutsHelpOpen.value = false;
     return;
   }
+  if (e.key === "Escape" && updateDialogOpen.value && !updateDownloading.value) {
+    updateDialogOpen.value = false;
+    return;
+  }
   if (e.key === "Escape" && aboutDialogOpen.value) {
     aboutDialogOpen.value = false;
     return;
@@ -2752,6 +2966,7 @@ async function syncSettings() {
   openMode.value = conf.open_mode === "click" ? "click" : "dblclick";
   closeQuickOnBlur.value = conf.close_quick_on_blur === "true";
   startHidden.value = conf.start_hidden === "true";
+  autoCheckUpdates.value = conf.auto_check_updates !== "false";
   doubleCtrl.value = conf.double_ctrl === "true";
   doubleAlt.value = conf.double_alt === "true";
   rememberLastCategory.value = conf.remember_last_category === "true";
@@ -2973,6 +3188,17 @@ onMounted(async () => {
       }
     });
     if (!isQuickWindow) {
+      unlistenUpdateProgress = await listen<UpdateProgressEvent>(
+        "update-progress",
+        ({ payload }) => {
+          updateProgress.value = payload;
+        },
+      );
+      if (autoCheckUpdates.value) {
+        autoUpdateTimer = window.setTimeout(() => {
+          void checkUpdatesNow({ silent: true });
+        }, 3500);
+      }
       await listen("open-quick-search-settings", () => {
         quickVisible.value = false;
         settingsTab.value = 4;
@@ -3047,9 +3273,11 @@ onUnmounted(() => {
   unlistenQuickSearchFocus?.();
   unlistenTrayOpenMain?.();
   unlistenTrayOpenSettings?.();
+  unlistenUpdateProgress?.();
   unlistenTheme?.();
   unlistenDrag?.();
   window.clearTimeout(toastTimer);
+  window.clearTimeout(autoUpdateTimer);
   window.clearTimeout(iconSizeSaveTimer);
   window.clearTimeout(launchAnimTimer);
   window.clearTimeout(hoverCategoryTimer);
@@ -3405,6 +3633,14 @@ onUnmounted(() => {
         >
           <Settings /></button
         ><span class="version">ShineKy 0.1 · 本地</span>
+        <button
+          v-if="updateInfo?.has_update"
+          type="button"
+          class="update-pill-badge"
+          @click="openUpdateDialog"
+        >
+          发现新版本 v{{ updateInfo.latest_version }}
+        </button>
       </footer>
     </div>
     <div v-else-if="!isQuickWindow && screen === 'settings'" class="window settings-window">
@@ -3487,6 +3723,47 @@ onUnmounted(() => {
                 >
                   {{ doubleAlt ? "开启" : "关闭" }}
                 </button>
+              </div>
+            </div>
+            <h2>软件更新</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span>启动时自动检查更新</span>
+                <button
+                  class="switch-button"
+                  :aria-pressed="autoCheckUpdates"
+                  @click="toggleAutoCheckUpdates"
+                >
+                  {{ autoCheckUpdates ? "开启" : "关闭" }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>
+                  当前版本 v0.1.0
+                  <template v-if="updateInfo?.has_update">
+                    · 可更新至 v{{ updateInfo.latest_version }}
+                  </template>
+                  <template v-else-if="updateInfo">
+                    · 已是最新
+                  </template>
+                </span>
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    class="text-button"
+                    @click="openUpdateDialog"
+                  >
+                    更新说明
+                  </button>
+                  <button
+                    type="button"
+                    class="shortcut-button"
+                    :disabled="updateChecking"
+                    @click="checkUpdatesNow({ openDialog: true })"
+                  >
+                    {{ updateChecking ? "检查中…" : "检查更新" }}
+                  </button>
+                </div>
               </div>
             </div></template
           >
@@ -5131,6 +5408,43 @@ onUnmounted(() => {
         <div class="about-list">
           <div class="about-card">
             <div class="about-card-row">
+              <RefreshCw class="about-card-icon" />
+              <div class="about-card-body">
+                <strong>
+                  在线更新与更新说明
+                  <span v-if="updateInfo?.has_update" class="update-inline-tag">
+                    新版本 v{{ updateInfo.latest_version }}
+                  </span>
+                </strong>
+                <span>{{
+                  updateInfo?.has_update
+                    ? `检测到新版本 v${updateInfo.latest_version}，支持 SHA-256 校验后自动替换免安装程序。`
+                    : updateInfo
+                      ? `当前已是最新版本 v${updateInfo.current_version}，可随时查看各版本更新说明。`
+                      : "从 GitHub Releases 检查新版本并阅读完整更新说明。"
+                }}</span>
+              </div>
+              <div class="about-card-actions">
+                <button
+                  type="button"
+                  class="about-action-btn"
+                  @click="openUpdateDialog"
+                >
+                  更新说明
+                </button>
+                <button
+                  type="button"
+                  class="about-action-btn"
+                  :disabled="updateChecking"
+                  @click="checkUpdatesNow({ openDialog: true })"
+                >
+                  {{ updateChecking ? "检查中…" : "检查更新" }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="about-card">
+            <div class="about-card-row">
               <FileText class="about-card-icon" />
               <div class="about-card-body">
                 <strong>诊断信息</strong>
@@ -5553,6 +5867,180 @@ onUnmounted(() => {
         }}
       </span>
       <span v-else>上下拖动以调整分类顺序</span>
+    </div>
+    <div
+      v-if="updateDialogOpen"
+      class="modal-backdrop"
+      @click.self="!updateDownloading && (updateDialogOpen = false)"
+    >
+      <section
+        class="sheet update-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="update-dialog-title"
+      >
+        <header class="sheet-head">
+          <strong id="update-dialog-title">版本更新与更新说明</strong
+          ><button
+            class="icon-button"
+            type="button"
+            :disabled="updateDownloading"
+            @click="updateDialogOpen = false"
+          >
+            <X />
+          </button>
+        </header>
+        <div class="update-summary-bar">
+          <div class="update-ver-meta">
+            <div class="update-ver-row">
+              <strong>
+                当前 v{{ updateInfo?.current_version || "0.1.0" }}
+                <template v-if="updateInfo">
+                  → 最新 v{{ updateInfo.latest_version }}
+                </template>
+              </strong>
+              <span
+                class="update-status-pill"
+                :class="{ 'has-new': updateInfo?.has_update }"
+              >
+                {{
+                  updateChecking
+                    ? "正在检查…"
+                    : updateInfo?.has_update
+                      ? "发现新版本"
+                      : updateInfo
+                        ? "已是最新版本"
+                        : "尚未获取"
+                }}
+              </span>
+            </div>
+            <span v-if="activeReleaseEntry?.published_at" class="update-date">
+              发布日期：{{ formatReleaseDate(activeReleaseEntry.published_at) }}
+              <template v-if="updateInfo?.exe_asset">
+                · 免安装单文件 {{ formatFileSizeMb(updateInfo.exe_asset.size) }}
+              </template>
+              <template v-if="updateInfo?.sha256_url">
+                · 支持 SHA-256 校验
+              </template>
+            </span>
+          </div>
+          <div class="update-head-actions">
+            <button
+              type="button"
+              class="about-action-btn"
+              :disabled="updateChecking || updateDownloading"
+              @click="checkUpdatesNow()"
+            >
+              <RefreshCw />{{ updateChecking ? "检查中…" : "重新检查" }}
+            </button>
+            <button
+              v-if="updateInfo?.has_update && updateInfo.exe_asset"
+              type="button"
+              class="primary-button"
+              :disabled="updateDownloading"
+              @click="startDownloadAndApplyUpdate"
+            >
+              <Download />{{ updateDownloading ? "更新中…" : "立即下载并更新" }}
+            </button>
+            <button
+              v-if="updateInfo?.html_url"
+              type="button"
+              class="about-action-btn"
+              @click="api.openWebUrl(updateInfo.html_url)"
+            >
+              <ExternalLink />Release 页面
+            </button>
+          </div>
+        </div>
+        <div
+          v-if="updateProgress && updateDownloading"
+          class="update-progress-box"
+        >
+          <div class="update-progress-head">
+            <span>{{ updateProgress.message }}</span>
+            <strong>{{ updateProgress.percent }}%</strong>
+          </div>
+          <div class="update-progress-track">
+            <div
+              class="update-progress-fill"
+              :style="{ width: `${updateProgress.percent}%` }"
+            />
+          </div>
+        </div>
+        <div v-if="updateError" class="local-icon-warn">
+          {{ updateError }}
+        </div>
+        <div
+          v-if="(updateInfo?.releases?.length || 0) > 1"
+          class="update-version-tabs"
+        >
+          <button
+            v-for="rel in updateInfo?.releases || []"
+            :key="rel.tag_name"
+            type="button"
+            :class="{ active: selectedReleaseTag === rel.tag_name }"
+            @click="selectedReleaseTag = rel.tag_name"
+          >
+            {{ rel.tag_name }}
+            <template v-if="rel.is_current">（当前）</template>
+          </button>
+        </div>
+        <div class="release-notes-box">
+          <div v-if="updateChecking && !updateInfo" class="icon-picker-tip">
+            正在从 GitHub Releases 拉取更新说明…
+          </div>
+          <div v-else-if="!activeReleaseBlocks.length" class="icon-picker-tip">
+            暂无可显示的更新说明，可点击上方「重新检查」获取最新发布内容。
+          </div>
+          <template v-else>
+            <template v-for="(block, bIdx) in activeReleaseBlocks" :key="bIdx">
+              <h3
+                v-if="block.type === 'heading'"
+                :class="`rn-h${Math.min(block.level, 3)}`"
+              >
+                {{ block.text }}
+              </h3>
+              <ul v-else-if="block.type === 'list'" class="rn-list">
+                <li v-for="(segs, lIdx) in block.items" :key="lIdx">
+                  <template v-for="(seg, sIdx) in segs" :key="sIdx">
+                    <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                    <code v-else-if="seg.kind === 'code'">{{ seg.text }}</code>
+                    <template v-else>{{ seg.text }}</template>
+                  </template>
+                </li>
+              </ul>
+              <div v-else-if="block.type === 'table'" class="rn-table-wrap">
+                <table class="rn-table">
+                  <thead>
+                    <tr>
+                      <th v-for="(h, hIdx) in block.headers" :key="hIdx">
+                        {{ h }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(row, rIdx) in block.rows" :key="rIdx">
+                      <td v-for="(cell, cIdx) in row" :key="cIdx">
+                        {{ cell }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p v-else class="rn-p">
+                <template v-for="(seg, sIdx) in block.segments" :key="sIdx">
+                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                  <code v-else-if="seg.kind === 'code'">{{ seg.text }}</code>
+                  <template v-else>{{ seg.text }}</template>
+                </template>
+              </p>
+            </template>
+          </template>
+        </div>
+        <div class="update-foot-note">
+          免安装更新仅替换当前 shineky.exe，本机 %LOCALAPPDATA%\ShineKy\shineky.db 数据与设置完整保留。
+        </div>
+      </section>
     </div>
     <Transition
       ><div v-if="message" class="toast" role="status">

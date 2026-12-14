@@ -418,8 +418,8 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
 - **构建与测试结果**：
   - `npm run build`（`vue-tsc --noEmit && vite build`）：通过。
   - `cargo fmt --manifest-path src-tauri/Cargo.toml --check`：通过。
-  - `cargo test --manifest-path src-tauri/Cargo.toml`：22/22 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化、`custom_icon` 持久化与备份恢复、多图标与系统文件夹图标提取、HTML 标题与 Favicon 解析、快捷方式文件名清洗、本地图标库递归扫描/检索/分页及大尺寸 PNG 自动缩图、WithIcons 全量 34 风格 40,800 个 SVG Brotli 解压与中英文分类分页检索）。
-  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe`（37,090,816 字节 / 35.37 MB）已重启运行（PID 45368）。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：26/26 通过（新增 SemVer 版本比较、纯 Rust FIPS 180-4 SHA-256 向量校验、`SHA256SUMS.txt` 与 Releases JSON 解析、GitHub 官方域名下载白名单校验）。
+  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe` 已重启运行。
 - **项目图标自由选择与网站标题/Favicon 抓取**：
   - `store.rs` 为 `item` 表自动迁移新增 `custom_icon` 列，备份导出/恢复同步兼容旧数据并保留用户自选图标。
   - `icon.rs` 新增 `list_icon_candidates`、`load_custom_icon_file` 与基于 Windows 原生 `WinHTTP` 的 `fetch_website_meta`：
@@ -437,3 +437,4 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
   - 仓库、全部自研源码文件（SPDX `GPL-3.0-only` 文件头）、清单文件（`package.json` / `Cargo.toml` / `tauri.conf.json`）及客户端「关于」弹窗已统一切换为 **GNU GPL-3.0** 开源协议（© 2026 Wendell Dai）；同步修复 `icon::tests::lists_multi_icons_for_file_and_system_icons_for_folder` 在 Windows Server CI 环境上的目录扫描确定性问题。
   - 首个免安装版 Release `v0.1.0` 已发布并更新于 `https://github.com/WendellDai-TECH/ShineKy/releases/tag/v0.1.0`，附带新版含 GPL-3.0 声明的 `ShineKy-v0.1.0-windows-x64-portable.zip`、`ShineKy-v0.1.0-windows-x64.exe` 与 `SHA256SUMS.txt`；另增手动触发工作流 `.github/workflows/release.yml` 供后续版本在云端打包。
   - 已按用户要求执行 `git rm --cached` 将 `.workbuddy/` 与 `docs/` 移出 Git 版本库并写入 `.gitignore`（本机原文件完整保留）；同步新增双语交互官网 `site/index.html` 与 GitHub Pages 自动部署工作流 `.github/workflows/pages.yml`（目标地址 `https://wendelldai-tech.github.io/ShineKy/`）。
+  - **在线更新与更新说明**：新增 `src-tauri/src/updater.rs`（`check_for_updates` / `download_and_apply_update`），通过 Windows 原生 `WinHTTP`（自动遵循 ShineKy 网络代理设置与系统代理）拉取 `WendellDai-TECH/ShineKy` GitHub Releases 列表与更新说明；免安装自更新采用流式下载 + 实时进度事件 + PE 头与纯 Rust SHA-256 完整性校验 + 隐藏替换脚本（失败回滚 `.bak`），绝不触碰 `%LOCALAPPDATA%\ShineKy\shineky.db`。前端在「设置 → 常规」「关于」「主窗底栏徽章」及专用「版本更新与更新说明」弹窗提供开关、历史版本切换与无 `v-html` 的结构化 Markdown 更新说明展示。

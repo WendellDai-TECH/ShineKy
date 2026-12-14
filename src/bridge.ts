@@ -13,6 +13,7 @@ import type {
   LauncherKind,
   LocalIconPage,
   TerminalShell,
+  UpdateCheckResult,
   WebsiteMeta,
   WithIconsCatalogInfo,
   WithIconsPage,
@@ -195,6 +196,28 @@ export const api = {
       category: options?.category ?? null,
       offset: options?.offset ?? 0,
       limit: options?.limit ?? 48,
+    });
+  },
+  async checkForUpdates(): Promise<UpdateCheckResult> {
+    if (!isTauri()) {
+      throw new Error("在线检查更新需要在 ShineKy Windows 桌面客户端中使用");
+    }
+    return invoke<UpdateCheckResult>("check_for_updates");
+  },
+  async downloadAndApplyUpdate(params: {
+    downloadUrl: string;
+    expectedName: string;
+    expectedSize: number;
+    sha256Url?: string | null;
+  }): Promise<string> {
+    if (!isTauri()) {
+      throw new Error("在线下载更新需要在 ShineKy Windows 桌面客户端中使用");
+    }
+    return invoke<string>("download_and_apply_update", {
+      downloadUrl: params.downloadUrl,
+      expectedName: params.expectedName,
+      expectedSize: params.expectedSize,
+      sha256Url: params.sha256Url ?? null,
     });
   },
   async addDroppedPaths(
