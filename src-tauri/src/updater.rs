@@ -7,12 +7,16 @@ use std::path::Path;
 
 const GITHUB_OWNER: &str = "WendellDai-TECH";
 const GITHUB_REPO: &str = "ShineKy";
+const GITEE_OWNER: &str = "SmartVision";
+const GITEE_REPO: &str = "ShineKy";
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const ALLOWED_DOWNLOAD_HOSTS: &[&str] = &[
     "github.com",
     "api.github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
+    "gitee.com",
+    "foruda.gitee.com",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +47,9 @@ pub struct ReleaseNoteEntry {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateCheckResult {
+    pub source: String,
+    pub source_label: String,
+    pub latency_ms: u64,
     pub current_version: String,
     pub latest_version: String,
     pub has_update: bool,
@@ -69,6 +76,7 @@ pub struct UpdateProgressEvent {
 #[derive(Debug, Deserialize)]
 struct GhAsset {
     name: String,
+    #[serde(default)]
     size: u64,
     browser_download_url: String,
 }
@@ -78,27 +86,100 @@ struct GhRelease {
     tag_name: String,
     name: Option<String>,
     body: Option<String>,
-    html_url: String,
+    html_url: Option<String>,
     published_at: Option<String>,
+    created_at: Option<String>,
+    #[serde(default)]
     draft: bool,
+    #[serde(default)]
     prerelease: bool,
     #[serde(default)]
     assets: Vec<GhAsset>,
 }
 
-pub fn check_for_updates(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResult, String> {
-    let api_url =
-        format!("https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=8");
-    let bytes = http_get_bytes(&api_url, proxy, 12_000, 1_500_000)?;
-    parse_releases_json(&bytes)
+pub fn check_for_updates(
+    source_pref: &str,
+    proxy: Option<&ProxySetting>,
+) -> Result<UpdateCheckResult, String> {
+    match source_pref.trim().to_ascii_lowercase().as_str() {
+        "github" => fetch_github_releases(proxy),
+        "gitee" => fetch_gitee_releases(proxy),
+        _ => check_auto_best_source(proxy),
+    }
 }
 
-fn parse_releases_json(bytes: &[u8]) -> Result<UpdateCheckResult, String> {
-    let raw_list: Vec<GhRelease> =
-        serde_json::from_slice(bytes).map_err(|e| format!("解析 GitHub 发布列表失败：{e}"))?;
+fn fetch_github_releases(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResult, String> {
+    let api_url =
+        format!("https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=8");
+    let started = std::time::Instant::now();
+    let bytes = http_get_bytes(&api_url, proxy, 10_000, 1_500_000, true)?;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    parse_releases_json(&bytes, "github", latency_ms)
+}
+
+fn fetch_gitee_releases(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResult, String> {
+    let api_url = format!(
+        "https://gitee.com/api/v5/repos/{GITEE_OWNER}/{GITEE_REPO}/releases?per_page=8&direction=desc"
+    );
+    let started = std::time::Instant::now();
+    let bytes = http_get_bytes(&api_url, proxy, 10_000, 1_500_000, false)?;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    parse_releases_json(&bytes, "gitee", latency_ms)
+}
+
+fn check_auto_best_source(proxy: Option<&ProxySetting>) -> Result<UpdateCheckResult, String> {
+    let proxy_gitee = proxy.cloned();
+    let proxy_github = proxy.cloned();
+    let gitee_handle = std::thread::spawn(move || fetch_gitee_releases(proxy_gitee.as_ref()));
+    let github_handle = std::thread::spawn(move || fetch_github_releases(proxy_github.as_ref()));
+
+    let gitee_res = gitee_handle
+        .join()
+        .unwrap_or_else(|_| Err("Gitee 检查线程异常".into()));
+    let github_res = github_handle
+        .join()
+        .unwrap_or_else(|_| Err("GitHub 检查线程异常".into()));
+
+    select_best_update_result(gitee_res, github_res)
+}
+
+fn select_best_update_result(
+    gitee_res: Result<UpdateCheckResult, String>,
+    github_res: Result<UpdateCheckResult, String>,
+) -> Result<UpdateCheckResult, String> {
+    match (gitee_res, github_res) {
+        (Ok(g), Ok(gh)) => match compare_semver(&g.latest_version, &gh.latest_version) {
+            std::cmp::Ordering::Greater => Ok(g),
+            std::cmp::Ordering::Less => Ok(gh),
+            std::cmp::Ordering::Equal => {
+                if g.latency_ms <= gh.latency_ms {
+                    Ok(g)
+                } else {
+                    Ok(gh)
+                }
+            }
+        },
+        (Ok(g), Err(_)) => Ok(g),
+        (Err(_), Ok(gh)) => Ok(gh),
+        (Err(e1), Err(e2)) => Err(format!("自动检查更新失败（Gitee：{e1}；GitHub：{e2}）")),
+    }
+}
+
+fn parse_releases_json(
+    bytes: &[u8],
+    source: &str,
+    latency_ms: u64,
+) -> Result<UpdateCheckResult, String> {
+    let source_label = if source == "gitee" {
+        "Gitee 国内镜像"
+    } else {
+        "GitHub 官方"
+    };
+    let raw_list: Vec<GhRelease> = serde_json::from_slice(bytes)
+        .map_err(|e| format!("解析 {source_label} 发布列表失败：{e}"))?;
     let published: Vec<GhRelease> = raw_list.into_iter().filter(|r| !r.draft).collect();
     if published.is_empty() {
-        return Err("GitHub 仓库暂无公开发布版本".into());
+        return Err(format!("{source_label} 暂无公开发布版本"));
     }
 
     let latest = published
@@ -107,6 +188,24 @@ fn parse_releases_json(bytes: &[u8]) -> Result<UpdateCheckResult, String> {
         .unwrap_or(&published[0]);
     let latest_version = normalize_version(&latest.tag_name);
     let has_update = compare_semver(&latest_version, CURRENT_VERSION).is_gt();
+    let release_page_url = |r: &GhRelease| -> String {
+        r.html_url
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                if source == "gitee" {
+                    format!(
+                        "https://gitee.com/{GITEE_OWNER}/{GITEE_REPO}/releases/tag/{}",
+                        r.tag_name
+                    )
+                } else {
+                    format!(
+                        "https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/tag/{}",
+                        r.tag_name
+                    )
+                }
+            })
+    };
 
     let exe_asset = latest
         .assets
@@ -123,7 +222,16 @@ fn parse_releases_json(bytes: &[u8]) -> Result<UpdateCheckResult, String> {
     let zip_asset = latest
         .assets
         .iter()
-        .find(|a| a.name.to_ascii_lowercase().ends_with(".zip"))
+        .find(|a| {
+            let lower = a.name.to_ascii_lowercase();
+            lower.ends_with(".zip") && (lower.contains("portable") || lower.contains("windows"))
+        })
+        .or_else(|| {
+            latest
+                .assets
+                .iter()
+                .find(|a| a.name.to_ascii_lowercase().ends_with(".zip"))
+        })
         .map(|a| ReleaseAssetInfo {
             name: a.name.clone(),
             size: a.size,
@@ -147,9 +255,13 @@ fn parse_releases_json(bytes: &[u8]) -> Result<UpdateCheckResult, String> {
                     .clone()
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| r.tag_name.clone()),
-                published_at: r.published_at.clone().unwrap_or_default(),
+                published_at: r
+                    .published_at
+                    .clone()
+                    .or_else(|| r.created_at.clone())
+                    .unwrap_or_default(),
                 body: r.body.clone().unwrap_or_default(),
-                html_url: r.html_url.clone(),
+                html_url: release_page_url(r),
                 prerelease: r.prerelease,
                 is_current: compare_semver(&ver, CURRENT_VERSION).is_eq(),
             }
@@ -157,6 +269,9 @@ fn parse_releases_json(bytes: &[u8]) -> Result<UpdateCheckResult, String> {
         .collect();
 
     Ok(UpdateCheckResult {
+        source: source.to_string(),
+        source_label: source_label.to_string(),
+        latency_ms,
         current_version: CURRENT_VERSION.to_string(),
         latest_version,
         has_update,
@@ -166,9 +281,13 @@ fn parse_releases_json(bytes: &[u8]) -> Result<UpdateCheckResult, String> {
             .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| latest.tag_name.clone()),
-        published_at: latest.published_at.clone().unwrap_or_default(),
+        published_at: latest
+            .published_at
+            .clone()
+            .or_else(|| latest.created_at.clone())
+            .unwrap_or_default(),
         body: latest.body.clone().unwrap_or_default(),
-        html_url: latest.html_url.clone(),
+        html_url: release_page_url(latest),
         exe_asset,
         zip_asset,
         sha256_url,
@@ -287,10 +406,11 @@ where
                 percent: 100,
                 message: "正在校验 SHA-256 完整性…".into(),
             });
-            let sums_bytes = http_get_bytes(sum_url, proxy, 10_000, 131_072).map_err(|e| {
-                let _ = std::fs::remove_file(&staged_exe);
-                format!("获取 SHA256SUMS.txt 失败，已取消更新：{e}")
-            })?;
+            let sums_bytes =
+                http_get_bytes(sum_url, proxy, 10_000, 131_072, false).map_err(|e| {
+                    let _ = std::fs::remove_file(&staged_exe);
+                    format!("获取 SHA256SUMS.txt 失败，已取消更新：{e}")
+                })?;
             let sums_text = String::from_utf8_lossy(&sums_bytes);
             if let Some(expected_hash) = find_expected_sha256(&sums_text, expected_name) {
                 if !expected_hash.eq_ignore_ascii_case(&actual_hash) {
@@ -425,7 +545,7 @@ pub fn validate_github_url(raw_url: &str) -> Result<(), String> {
         .ok_or("更新下载地址缺少主机名")?
         .to_ascii_lowercase();
     if !ALLOWED_DOWNLOAD_HOSTS.contains(&host.as_str()) {
-        return Err(format!("拒绝从非 GitHub 官方域名下载更新：{host}"));
+        return Err(format!("拒绝从非官方更新源域名下载更新：{host}"));
     }
     Ok(())
 }
@@ -436,6 +556,7 @@ fn http_get_bytes(
     _proxy: Option<&ProxySetting>,
     _timeout_ms: i32,
     _max_bytes: usize,
+    _github_accept: bool,
 ) -> Result<Vec<u8>, String> {
     Err("在线更新检查仅支持 Windows 客户端".into())
 }
@@ -485,6 +606,7 @@ fn http_get_bytes(
     proxy: Option<&ProxySetting>,
     timeout_ms: i32,
     max_bytes: usize,
+    github_accept: bool,
 ) -> Result<Vec<u8>, String> {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
@@ -515,7 +637,11 @@ fn http_get_bytes(
     let host_w = wide_z(host);
     let verb_w = wide_z("GET");
     let path_w = wide_z(&path_and_query);
-    let accept_header = wide_z("Accept: application/vnd.github+json\r\n");
+    let accept_header = if github_accept {
+        wide_z("Accept: application/vnd.github+json\r\n")
+    } else {
+        wide_z("Accept: application/json\r\n")
+    };
 
     unsafe {
         WinHttpSetTimeouts(session, timeout_ms, timeout_ms, timeout_ms, timeout_ms);
@@ -977,7 +1103,8 @@ f71f0e99a0b3b2c81c21015e212839be1489cb3980b6098ec9927ea3824199f0 *ShineKy-v0.1.0
             ]
           }
         ]"###;
-        let parsed = parse_releases_json(sample).unwrap();
+        let parsed = parse_releases_json(sample, "github", 120).unwrap();
+        assert_eq!(parsed.source, "github");
         assert_eq!(parsed.latest_version, "0.2.0");
         assert!(parsed.has_update);
         assert_eq!(
@@ -989,6 +1116,57 @@ f71f0e99a0b3b2c81c21015e212839be1489cb3980b6098ec9927ea3824199f0 *ShineKy-v0.1.0
     }
 
     #[test]
+    fn parses_gitee_releases_payload_and_selects_best_source_in_auto_mode() {
+        let gitee_sample = r###"[
+          {
+            "id": 1450857,
+            "tag_name": "v0.2.0",
+            "prerelease": false,
+            "name": "ShineKy v0.2.0 (Portable)",
+            "body": "## 更新说明\n- 支持双源更新",
+            "created_at": "2026-12-15T10:00:00+08:00",
+            "assets": [
+              {"name": "ShineKy-v0.2.0-windows-x64-portable.zip", "browser_download_url": "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64-portable.zip"},
+              {"name": "ShineKy-v0.2.0-windows-x64.exe", "browser_download_url": "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64.exe"},
+              {"name": "SHA256SUMS.txt", "browser_download_url": "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/SHA256SUMS.txt"},
+              {"name": "v0.2.0.zip", "browser_download_url": "https://gitee.com/SmartVision/ShineKy/archive/refs/tags/v0.2.0.zip"}
+            ]
+          }
+        ]"###
+        .as_bytes();
+        let g = parse_releases_json(gitee_sample, "gitee", 95).unwrap();
+        assert_eq!(g.source, "gitee");
+        assert_eq!(
+            g.html_url,
+            "https://gitee.com/SmartVision/ShineKy/releases/tag/v0.2.0"
+        );
+        assert_eq!(
+            g.zip_asset.as_ref().map(|a| a.name.as_str()),
+            Some("ShineKy-v0.2.0-windows-x64-portable.zip")
+        );
+        assert_eq!(
+            g.exe_asset.as_ref().map(|a| a.name.as_str()),
+            Some("ShineKy-v0.2.0-windows-x64.exe")
+        );
+
+        let mut gh_same_slower = g.clone();
+        gh_same_slower.source = "github".into();
+        gh_same_slower.latency_ms = 680;
+        let picked = select_best_update_result(Ok(g.clone()), Ok(gh_same_slower)).unwrap();
+        assert_eq!(picked.source, "gitee");
+
+        let mut gh_newer = g.clone();
+        gh_newer.source = "github".into();
+        gh_newer.latest_version = "0.2.1".into();
+        gh_newer.latency_ms = 900;
+        let picked_newer = select_best_update_result(Ok(g.clone()), Ok(gh_newer)).unwrap();
+        assert_eq!(picked_newer.source, "github");
+
+        let fallback = select_best_update_result(Err("timeout".into()), Ok(g)).unwrap();
+        assert_eq!(fallback.source, "gitee");
+    }
+
+    #[test]
     fn validates_github_release_download_urls_strictly() {
         assert!(validate_github_url(
             "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe"
@@ -996,6 +1174,10 @@ f71f0e99a0b3b2c81c21015e212839be1489cb3980b6098ec9927ea3824199f0 *ShineKy-v0.1.0
         .is_ok());
         assert!(validate_github_url(
             "https://objects.githubusercontent.com/github-production-release-asset/123"
+        )
+        .is_ok());
+        assert!(validate_github_url(
+            "https://gitee.com/SmartVision/ShineKy/releases/download/v0.1.0/ShineKy-v0.1.0-windows-x64.exe"
         )
         .is_ok());
         assert!(validate_github_url("http://github.com/file.exe").is_err());

@@ -1119,11 +1119,15 @@ fn load_proxy_setting(state: &store::Store) -> Option<updater::ProxySetting> {
 #[tauri::command]
 async fn check_for_updates(
     state: tauri::State<'_, store::Store>,
+    source: Option<String>,
 ) -> Result<updater::UpdateCheckResult, String> {
     let proxy = load_proxy_setting(&state);
-    tauri::async_runtime::spawn_blocking(move || updater::check_for_updates(proxy.as_ref()))
-        .await
-        .map_err(|e| format!("检查更新异常：{e}"))?
+    let source_pref = source.unwrap_or_else(|| "auto".into());
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::check_for_updates(&source_pref, proxy.as_ref())
+    })
+    .await
+    .map_err(|e| format!("检查更新异常：{e}"))?
 }
 #[tauri::command]
 async fn download_and_apply_update(

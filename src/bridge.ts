@@ -14,6 +14,7 @@ import type {
   LocalIconPage,
   TerminalShell,
   UpdateCheckResult,
+  UpdateSource,
   WebsiteMeta,
   WithIconsCatalogInfo,
   WithIconsPage,
@@ -198,11 +199,11 @@ export const api = {
       limit: options?.limit ?? 48,
     });
   },
-  async checkForUpdates(): Promise<UpdateCheckResult> {
+  async checkForUpdates(source: UpdateSource = "auto"): Promise<UpdateCheckResult> {
     if (!isTauri()) {
       throw new Error("在线检查更新需要在 ShineKy Windows 桌面客户端中使用");
     }
-    return invoke<UpdateCheckResult>("check_for_updates");
+    return invoke<UpdateCheckResult>("check_for_updates", { source });
   },
   async downloadAndApplyUpdate(params: {
     downloadUrl: string;

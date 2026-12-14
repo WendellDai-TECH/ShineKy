@@ -69,6 +69,7 @@ import type {
   UiTheme,
   UpdateCheckResult,
   UpdateProgressEvent,
+  UpdateSource,
   WebSearchEngine,
   WithIconsCatalogInfo,
   WithIconsItem,
@@ -239,6 +240,7 @@ function openAboutDialog() {
   aboutDialogOpen.value = true;
 }
 const autoCheckUpdates = ref(true),
+  updateSource = ref<UpdateSource>("auto"),
   updateChecking = ref(false),
   updateInfo = ref<UpdateCheckResult | null>(null),
   updateError = ref<string | null>(null),
@@ -363,6 +365,20 @@ async function toggleAutoCheckUpdates() {
     autoCheckUpdates.value ? "已开启启动时自动检查更新" : "已关闭启动时自动检查更新",
   );
 }
+async function setUpdateSource(next: UpdateSource, recheck = false) {
+  updateSource.value = next;
+  await api.settingsSet("update_source", next);
+  const label =
+    next === "gitee"
+      ? "Gitee 国内镜像"
+      : next === "github"
+        ? "GitHub 官方"
+        : "自动择优（Gitee / GitHub）";
+  toast(`更新来源已切换为：${label}`);
+  if (recheck && desktop) {
+    await checkUpdatesNow({ silent: true });
+  }
+}
 async function checkUpdatesNow(options?: {
   openDialog?: boolean;
   silent?: boolean;
@@ -375,7 +391,7 @@ async function checkUpdatesNow(options?: {
   updateChecking.value = true;
   updateError.value = null;
   try {
-    const res = await api.checkForUpdates();
+    const res = await api.checkForUpdates(updateSource.value);
     updateInfo.value = res;
     if (
       !selectedReleaseTag.value ||
@@ -2967,6 +2983,10 @@ async function syncSettings() {
   closeQuickOnBlur.value = conf.close_quick_on_blur === "true";
   startHidden.value = conf.start_hidden === "true";
   autoCheckUpdates.value = conf.auto_check_updates !== "false";
+  updateSource.value =
+    conf.update_source === "gitee" || conf.update_source === "github"
+      ? conf.update_source
+      : "auto";
   doubleCtrl.value = conf.double_ctrl === "true";
   doubleAlt.value = conf.double_alt === "true";
   rememberLastCategory.value = conf.remember_last_category === "true";
@@ -3736,6 +3756,27 @@ onUnmounted(() => {
                 >
                   {{ autoCheckUpdates ? "开启" : "关闭" }}
                 </button>
+              </div>
+              <div class="setting-row">
+                <span>更新来源</span>
+                <div class="mode-row small">
+                  <button
+                    :class="{ active: updateSource === 'auto' }"
+                    @click="setUpdateSource('auto')"
+                  >
+                    自动择优</button
+                  ><button
+                    :class="{ active: updateSource === 'gitee' }"
+                    @click="setUpdateSource('gitee')"
+                  >
+                    Gitee 镜像</button
+                  ><button
+                    :class="{ active: updateSource === 'github' }"
+                    @click="setUpdateSource('github')"
+                  >
+                    GitHub 官方
+                  </button>
+                </div>
               </div>
               <div class="setting-row">
                 <span>
@@ -5509,6 +5550,13 @@ onUnmounted(() => {
                 >
                   <ExternalLink />GitHub 源码仓库
                 </button>
+                <button
+                  type="button"
+                  class="about-action-btn"
+                  @click="api.openWebUrl('https://gitee.com/SmartVision/ShineKy')"
+                >
+                  <ExternalLink />Gitee 国内镜像
+                </button>
               </div>
             </div>
           </div>
@@ -5916,7 +5964,10 @@ onUnmounted(() => {
             </div>
             <span v-if="activeReleaseEntry?.published_at" class="update-date">
               发布日期：{{ formatReleaseDate(activeReleaseEntry.published_at) }}
-              <template v-if="updateInfo?.exe_asset">
+              <template v-if="updateInfo?.source_label">
+                · 来源：{{ updateInfo.source_label }} ({{ updateInfo.latency_ms }}ms)
+              </template>
+              <template v-if="updateInfo?.exe_asset && updateInfo.exe_asset.size > 0">
                 · 免安装单文件 {{ formatFileSizeMb(updateInfo.exe_asset.size) }}
               </template>
               <template v-if="updateInfo?.sha256_url">
@@ -5949,6 +6000,35 @@ onUnmounted(() => {
               @click="api.openWebUrl(updateInfo.html_url)"
             >
               <ExternalLink />Release 页面
+            </button>
+          </div>
+        </div>
+        <div class="update-source-bar">
+          <span>更新源</span>
+          <div class="lobe-style-tabs">
+            <button
+              type="button"
+              :class="{ active: updateSource === 'auto' }"
+              :disabled="updateChecking || updateDownloading"
+              @click="setUpdateSource('auto', true)"
+            >
+              自动择优（Gitee / GitHub）
+            </button>
+            <button
+              type="button"
+              :class="{ active: updateSource === 'gitee' }"
+              :disabled="updateChecking || updateDownloading"
+              @click="setUpdateSource('gitee', true)"
+            >
+              Gitee 国内镜像
+            </button>
+            <button
+              type="button"
+              :class="{ active: updateSource === 'github' }"
+              :disabled="updateChecking || updateDownloading"
+              @click="setUpdateSource('github', true)"
+            >
+              GitHub 官方
             </button>
           </div>
         </div>

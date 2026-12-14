@@ -146,6 +146,9 @@ export interface ReleaseNoteEntry {
   is_current: boolean;
 }
 export interface UpdateCheckResult {
+  source: "gitee" | "github";
+  source_label: string;
+  latency_ms: number;
   current_version: string;
   latest_version: string;
   has_update: boolean;
@@ -159,6 +162,7 @@ export interface UpdateCheckResult {
   sha256_url: string | null;
   releases: ReleaseNoteEntry[];
 }
+export type UpdateSource = "auto" | "gitee" | "github";
 export interface UpdateProgressEvent {
   stage: string;
   downloaded: number;

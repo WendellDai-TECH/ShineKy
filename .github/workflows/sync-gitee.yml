@@ -1,0 +1,37 @@
+name: Sync to Gitee Mirror
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  sync:
+    name: Mirror main & tags to Gitee
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check GITEE_TOKEN secret
+        id: check
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          if [ -z "$GITEE_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "GITEE_TOKEN secret is not set; skipping automatic Gitee mirror sync."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout full history
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push branch and tags to Gitee
+        if: steps.check.outputs.configured == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          git push "https://SmartVision:${GITEE_TOKEN}@gitee.com/SmartVision/ShineKy.git" HEAD:refs/heads/main --tags

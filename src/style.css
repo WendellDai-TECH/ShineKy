@@ -2277,6 +2277,15 @@ body[data-theme="dark"] .quick-icon-box.has-native-icon {
   font-size: 11px;
   color: var(--muted);
 }
+.update-source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
 .shortcut-button,
 .switch-button {
   min-width: 96px;
