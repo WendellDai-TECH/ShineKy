@@ -1367,10 +1367,7 @@ function adjustGridIconSize(delta: number) {
   }, 220);
 }
 function onGridWheel(event: WheelEvent) {
-  if (layout.value !== "grid" || event.deltaY === 0) return;
-  const target = event.target instanceof HTMLElement ? event.target : null;
-  const overIcon = Boolean(target?.closest(".app-icon"));
-  if (!event.ctrlKey && !overIcon) return;
+  if (layout.value !== "grid" || event.deltaY === 0 || !event.ctrlKey) return;
   event.preventDefault();
   adjustGridIconSize(event.deltaY < 0 ? 4 : -4);
 }

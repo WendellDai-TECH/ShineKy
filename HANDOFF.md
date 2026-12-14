@@ -409,6 +409,7 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
     - 启动项拖到左侧分类栏可直接移动所属分类；
     - 启动项在当前分类面板内拖动到其他项目上可调整顺序，SQLite `item` 表自动迁移新增 `sort_order` 列并新增 `reorder_items` 持久化；
     - 左侧分类栏长按（260ms）分类后拖动可调整分类顺序；设置 → 分类面板直接按住分类行拖动也可调整顺序，自动持久化 `categories`。
+  - 平铺图标滚轮缩放收紧为仅在鼠标悬停分类项目面板并按住 `Ctrl + 滚轮` 时生效，普通滚轮保持面板正常滚动。
   - 全局快捷键钩子改为在 `WH_KEYBOARD_LL` 中通过 `run_on_main_thread` 异步派发并修正 `PRESSED_SHORTCUT_KEY` 释放条件，新增 `QUICK_SEARCH_SOURCE` 状态与 `toggle_quick_source`，统一 `Alt+Space`、`Alt+Shift+Space`、双击 Ctrl/Alt 以及 `Alt+1~4` 四个选项卡快捷键的“按一次显示、再按一次隐藏”行为（实机验证三组快捷键均通过）。
 - **Rolan 数据分析与备份转换**：
   - 解析确认 `D:\Softstore\Rolan\Data`（4,565B）与 `Settings`（546B）为标准 raw Deflate（`wbits=-15`）压缩的 UTF-8 JSON（共 10 个分组、134 条原始条目）。
