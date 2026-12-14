@@ -85,7 +85,7 @@ export const ES: MessageTable = {
   tab_appearance: "Apariencia",
   tab_categories: "Categorías",
   tab_items: "Elementos",
-  tab_quick_search: "Búsqueda rápida",
+  tab_quick_search: "Atajos",
   tab_web_search: "Búsqueda web",
   tab_network: "Red",
   tab_browser: "Navegador",
@@ -244,7 +244,13 @@ export const ES: MessageTable = {
   icon_dirs_tip:
     "Añada carpetas de iconos locales para buscarlas por nombre de archivo al crear o editar elementos. Quitar una carpeta solo desvincula y nunca elimina archivos del disco.",
 
-  sec_quick_search: "Búsqueda rápida",
+  sec_quick_search: "Atajos de teclado",
+  sc_group_window: "Ventana",
+  toggle_main_hint: "Pulsa y escribe una combinación, o toca Ctrl / Alt dos veces",
+  sc_group_sources: "Orígenes",
+  sc_group_results: "Acciones",
+  sc_group_dialog: "Diálogos",
+  shortcut_record_hint: "Admite combinaciones; pulsa dos veces el mismo modificador para un doble toque",
   quick_toggle: "Mostrar / ocultar búsqueda rápida",
   quick_switch_full: "Alternar entre ventana completa y búsqueda rápida",
   close_on_blur: "Cerrar búsqueda rápida al perder el foco",

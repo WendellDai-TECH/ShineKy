@@ -3,7 +3,15 @@
 // Copyright (C) 2026 Wendell Dai
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
@@ -237,7 +245,7 @@ const items = ref<LauncherItem[]>([]),
   screen = ref<"home" | "settings" | "quick">(
     desktop && getCurrentWindow().label === "quick_search" ? "quick" : "home",
   ),
-  settingsTab = ref(0),
+  settingsTab = ref<number | null>(null),
   sort = ref<"manual" | "name">("manual"),
   collapsed = ref(false),
   layout = ref<"grid" | "list" | "cover">("grid"),
@@ -258,8 +266,6 @@ const items = ref<LauncherItem[]>([]),
   catsVisible = ref(true),
   autostart = ref(false),
   startHidden = ref(false),
-  doubleCtrl = ref(false),
-  doubleAlt = ref(false),
   rememberLastCategory = ref(false),
   hideMainOnLaunch = ref(false),
   dataDirPath = ref(""),
@@ -1048,6 +1054,48 @@ const settingsPageKeys = [
 const settingsPages = computed(() =>
   settingsPageKeys.map((key) => t.value[key]),
 );
+const settingsScrollRef = ref<HTMLElement | null>(null);
+const settingsActiveSection = ref(0);
+const settingsSectionEls: (HTMLElement | null)[] = [];
+let settingsScrollLockUntil = 0;
+function setSettingsSectionRef(el: Element | ComponentPublicInstance | null, index: number) {
+  settingsSectionEls[index] = el as HTMLElement | null;
+}
+function scrollToSettingsSection(index: number) {
+  const scroller = settingsScrollRef.value;
+  const target = settingsSectionEls[index];
+  if (!scroller || !target) return;
+  settingsActiveSection.value = index;
+  // Hold the chosen section until the smooth scroll settles, then release.
+  settingsScrollLockUntil = performance.now() + 700;
+  scroller.scrollTo({ top: target.offsetTop, behavior: "smooth" });
+  window.clearTimeout(settingsScrollReleaseTimer);
+  settingsScrollReleaseTimer = window.setTimeout(() => {
+    settingsScrollLockUntil = 0;
+  }, 720);
+}
+let settingsScrollReleaseTimer = 0;
+function onSettingsScroll() {
+  if (performance.now() < settingsScrollLockUntil) return;
+  const scroller = settingsScrollRef.value;
+  if (!scroller) return;
+  const scrollTop = scroller.scrollTop;
+  // At the very bottom the last section may not reach the top, so force it.
+  if (scrollTop <= 0) {
+    settingsActiveSection.value = 0;
+    return;
+  }
+  if (scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
+    settingsActiveSection.value = settingsPages.value.length - 1;
+    return;
+  }
+  let active = 0;
+  for (let i = 0; i < settingsSectionEls.length; i++) {
+    const el = settingsSectionEls[i];
+    if (el && el.offsetTop <= scrollTop + 40) active = i;
+  }
+  settingsActiveSection.value = active;
+}
 const settingIcons = [
   Settings,
   Sun,
@@ -1686,6 +1734,9 @@ watch([localIconSearch, localIconSourceFilter], () => {
   }, 150);
 });
 watch([screen, settingsTab], ([curScreen, curTab]) => {
+  if (curScreen === "settings" && typeof curTab === "number") {
+    void nextTick(() => scrollToSettingsSection(curTab));
+  }
   if (
     curScreen === "settings" &&
     curTab === 3 &&
@@ -2483,14 +2534,6 @@ async function toggleAutostart() {
 function toggleStartHidden() {
   startHidden.value = !startHidden.value;
   void api.settingsSet("start_hidden", String(startHidden.value));
-}
-function toggleDoubleCtrl() {
-  doubleCtrl.value = !doubleCtrl.value;
-  void api.settingsSet("double_ctrl", String(doubleCtrl.value));
-}
-function toggleDoubleAlt() {
-  doubleAlt.value = !doubleAlt.value;
-  void api.settingsSet("double_alt", String(doubleAlt.value));
 }
 function toggleRememberLastCategory() {
   rememberLastCategory.value = !rememberLastCategory.value;
@@ -3687,16 +3730,43 @@ function beginShortcutRecording(target: ShortcutAction | number) {
     void invoke("set_shortcut_recording", { recording: true });
   }
 }
+let modifierTapAt = 0;
+let modifierTapKey = "";
 function recordShortcut(event: KeyboardEvent) {
   if (shortcutRecording.value === null) return false;
   event.preventDefault();
   event.stopPropagation();
   if (event.key === "Backspace") {
     shortcutRecording.value = null;
+    modifierTapAt = 0;
+    modifierTapKey = "";
     if (desktop) void invoke("set_shortcut_recording", { recording: false });
     return true;
   }
-  if (["Alt", "Control", "Shift", "Meta"].includes(event.key)) return true;
+  // A modifier pressed twice within 420ms is recorded as "Double <Mod>",
+  // which lets one action (e.g. show/hide the main window) be triggered by
+  // tapping Ctrl or Alt twice instead of holding a chord.
+  if (["Alt", "Control", "Shift", "Meta"].includes(event.key)) {
+    const now = performance.now();
+    if (event.repeat) return true;
+    if (modifierTapKey === event.key && now - modifierTapAt < 420) {
+      const modName =
+        event.key === "Control"
+          ? "Ctrl"
+          : event.key === "Meta"
+            ? "Win"
+            : event.key;
+      commitShortcut(`Double ${modName}`);
+      modifierTapAt = 0;
+      modifierTapKey = "";
+      return true;
+    }
+    modifierTapKey = event.key;
+    modifierTapAt = now;
+    return true;
+  }
+  modifierTapAt = 0;
+  modifierTapKey = "";
   const key = event.code === "Space" ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
   const parts = [
     event.ctrlKey ? "Ctrl" : "",
@@ -3705,7 +3775,10 @@ function recordShortcut(event: KeyboardEvent) {
     event.metaKey ? "Win" : "",
     key,
   ].filter(Boolean);
-  const value = parts.join("+");
+  commitShortcut(parts.join("+"));
+  return true;
+}
+function commitShortcut(value: string) {
   const bindings = [
     ["mainWindow", shortcuts.value.mainWindow],
     ["quickSearch", shortcuts.value.quickSearch],
@@ -3725,19 +3798,18 @@ function recordShortcut(event: KeyboardEvent) {
     toast(t.value.toast_shortcut_taken);
     if (desktop) void invoke("set_shortcut_recording", { recording: false });
     shortcutRecording.value = null;
-    return true;
+    return;
   }
   if (typeof shortcutRecording.value === "number") {
     const next = [...shortcuts.value.sources];
     next[shortcutRecording.value] = value;
     shortcuts.value = { ...shortcuts.value, sources: next };
-  } else {
+  } else if (shortcutRecording.value !== null) {
     shortcuts.value = { ...shortcuts.value, [shortcutRecording.value]: value };
   }
   shortcutRecording.value = null;
   void persistShortcuts();
   if (desktop) void invoke("set_shortcut_recording", { recording: false });
-  return true;
 }
 function onQuickBackdropClick(event: MouseEvent) {
   if (closeQuickOnBlur.value && event.target === event.currentTarget) hideQuick();
@@ -4055,8 +4127,6 @@ async function syncSettings() {
     conf.update_source === "gitee" || conf.update_source === "github"
       ? conf.update_source
       : "auto";
-  doubleCtrl.value = conf.double_ctrl === "true";
-  doubleAlt.value = conf.double_alt === "true";
   rememberLastCategory.value = conf.remember_last_category === "true";
   hideMainOnLaunch.value = conf.hide_main_on_launch === "true";
   defaultBrowser.value = conf.default_browser || "system";
@@ -4535,7 +4605,7 @@ onUnmounted(() => {
   <div
     class="shell"
     :class="{
-      'top-layout': settingsTab === 2 && false,
+      'top-layout': false,
       'quick-shell': isQuickWindow,
     }"
   >
@@ -5191,15 +5261,22 @@ onUnmounted(() => {
           <button
             v-for="(n, i) in settingsPages"
             :key="n"
-            :class="{ active: settingsTab === i }"
-            @click="settingsTab = i"
+            :class="{ active: settingsActiveSection === i }"
+            @click="scrollToSettingsSection(i)"
           >
             <component :is="settingIcons[i]" />{{ n }}
           </button>
         </aside>
-        <section class="settings-content">
-          <h1>{{ settingsPages[settingsTab] }}</h1>
-          <template v-if="settingsTab === 0"
+        <section ref="settingsScrollRef" class="settings-content" @scroll="onSettingsScroll">
+          <section
+            v-for="(n, i) in settingsPages"
+            :key="n"
+            :ref="el => setSettingsSectionRef(el, i)"
+            class="settings-section"
+            :data-section="i"
+          >
+          <h1>{{ n }}</h1>
+          <template v-if="i === 0"
             ><h2>{{ t.sec_language }}</h2>
             <div class="setting-card">
               <div class="setting-row language-row">
@@ -5248,43 +5325,6 @@ onUnmounted(() => {
                   :off-label="t.off"
                   :aria-label="t.start_hidden"
                   @toggle="toggleStartHidden"
-                />
-              </div>
-            </div>
-            <h2>{{ t.sec_show_hide }}</h2>
-            <div class="setting-card">
-              <div class="setting-row">
-                <span>{{ t.toggle_main }}</span>
-                <button
-                  class="shortcut-button"
-                  @click="beginShortcutRecording('mainWindow')"
-                  @keydown="recordShortcut"
-                >
-                  {{
-                    shortcutRecording === "mainWindow"
-                      ? t.press_key
-                      : shortcutLabel(shortcuts.mainWindow)
-                  }}
-                </button>
-              </div>
-              <div class="setting-row">
-                <span>{{ t.double_ctrl }}</span>
-                <SpringSwitch
-                  :checked="doubleCtrl"
-                  :on-label="t.on"
-                  :off-label="t.off"
-                  :aria-label="t.double_ctrl"
-                  @toggle="toggleDoubleCtrl"
-                />
-              </div>
-              <div class="setting-row">
-                <span>{{ t.double_alt }}</span>
-                <SpringSwitch
-                  :checked="doubleAlt"
-                  :on-label="t.on"
-                  :off-label="t.off"
-                  :aria-label="t.double_alt"
-                  @toggle="toggleDoubleAlt"
                 />
               </div>
             </div>
@@ -5351,7 +5391,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 1"
+          <template v-else-if="i === 1"
             ><h2>{{ t.sec_skin }}</h2>
             <div class="skin-row">
               <button
@@ -5491,7 +5531,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 2"
+          <template v-else-if="i === 2"
             ><h2>{{ t.sec_sidebar }}</h2>
             <div class="setting-card">
               <div class="setting-row">
@@ -5628,7 +5668,7 @@ onUnmounted(() => {
               {{ t.category_tip }}
             </p></template
           >
-          <template v-else-if="settingsTab === 3"
+          <template v-else-if="i === 3"
             ><h2>{{ t.sec_item_layout }}</h2>
             <div class="setting-card">
               <div class="setting-row">
@@ -5815,9 +5855,28 @@ onUnmounted(() => {
               {{ t.icon_dirs_tip }}
             </p></template
           >
-          <template v-else-if="settingsTab === 4"
+          <template v-else-if="i === 4"
             ><h2>{{ t.sec_quick_search }}</h2>
+            <p class="note">{{ t.shortcut_record_hint }}</p>
+            <h2>{{ t.sc_group_window }}</h2>
             <div class="setting-card">
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.toggle_main
+                  }}<small>{{ t.toggle_main_hint }}</small></span
+                >
+                <button
+                  class="shortcut-button"
+                  @click="beginShortcutRecording('mainWindow')"
+                  @keydown="recordShortcut"
+                >
+                  {{
+                    shortcutRecording === "mainWindow"
+                      ? t.press_key
+                      : shortcutLabel(shortcuts.mainWindow)
+                  }}
+                </button>
+              </div>
               <div class="setting-row">
                 <span>{{ t.quick_toggle }}</span><button
                   class="shortcut-button"
@@ -5830,17 +5889,6 @@ onUnmounted(() => {
                 }}</button>
               </div>
               <div class="setting-row">
-                <span>{{ t.quick_switch_full }}</span><button
-                  class="shortcut-button"
-                  @click="beginShortcutRecording('mainWindow')"
-                  @keydown="recordShortcut"
-                >{{
-                  shortcutRecording === "mainWindow"
-                    ? t.press_key
-                    : shortcutLabel(shortcuts.mainWindow)
-                }}</button>
-              </div>
-              <div class="setting-row">
                 <span>{{ t.close_on_blur }}</span>
                 <SpringSwitch
                   :checked="closeQuickOnBlur"
@@ -5850,15 +5898,13 @@ onUnmounted(() => {
                   @toggle="toggleCloseQuickOnBlur"
                 />
               </div>
+            </div>
+            <h2>{{ t.sc_group_sources }}</h2>
+            <div class="setting-card">
               <div
                 v-for="name in ([
                   'sourceNext',
                   'sourcePrevious',
-                  'expandResults',
-                  'closeQuick',
-                  'openSelected',
-                  'moveSelectionUp',
-                  'moveSelectionDown',
                 ] as ShortcutAction[])"
                 :key="name"
                 class="setting-row"
@@ -5887,6 +5933,29 @@ onUnmounted(() => {
                     : shortcutLabel(shortcuts.sources[index])
                 }}</button>
               </div>
+            </div>
+            <h2>{{ t.sc_group_results }}</h2>
+            <div class="setting-card">
+              <div
+                v-for="name in ([
+                  'expandResults',
+                  'closeQuick',
+                  'openSelected',
+                  'moveSelectionUp',
+                  'moveSelectionDown',
+                ] as ShortcutAction[])"
+                :key="name"
+                class="setting-row"
+              >
+                <span>{{ shortcutActionLabel(name as ShortcutAction) }}</span><button class="shortcut-button"
+                  @click="beginShortcutRecording(name as ShortcutAction)"
+                  @keydown="recordShortcut"
+                >{{
+                  shortcutRecording === name
+                    ? t.press_key
+                    : shortcutLabel(shortcuts[name as ShortcutAction])
+                }}</button>
+              </div>
               <div class="setting-row">
                 <span>{{ t.everything_filters }}</span
                 ><span
@@ -5895,11 +5964,42 @@ onUnmounted(() => {
                 >
               </div>
             </div>
+            <h2>{{ t.sc_group_dialog }}</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span>{{ t.sc_act_dialogJump }}</span>
+                <button
+                  class="shortcut-button"
+                  @click="beginShortcutRecording('dialogJump')"
+                  @keydown="recordShortcut"
+                >
+                  {{
+                    shortcutRecording === "dialogJump"
+                      ? t.press_key
+                      : shortcutLabel(shortcuts.dialogJump)
+                  }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span>{{ t.sc_act_dialogPanel }}</span>
+                <button
+                  class="shortcut-button"
+                  @click="beginShortcutRecording('dialogPanel')"
+                  @keydown="recordShortcut"
+                >
+                  {{
+                    shortcutRecording === "dialogPanel"
+                      ? t.press_key
+                      : shortcutLabel(shortcuts.dialogPanel)
+                  }}
+                </button>
+              </div>
+            </div>
             <p class="note">
               {{ t.quick_setting_tip }}
             </p></template
           >
-          <template v-else-if="settingsTab === 5"
+          <template v-else-if="i === 5"
             ><h2>{{ t.sec_web_engines }}</h2>
             <p class="note">
               {{ t.web_engines_tip }}
@@ -5954,7 +6054,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 6"
+          <template v-else-if="i === 6"
             ><h2>{{ t.sec_proxy }}</h2>
             <div class="setting-card">
               <div class="setting-row">
@@ -6032,7 +6132,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 7"
+          <template v-else-if="i === 7"
             ><h2>{{ t.sec_default_browser }}</h2>
             <p class="note">
               {{ t.default_browser_tip }}
@@ -6082,7 +6182,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 8"
+          <template v-else-if="i === 8"
             ><h2>{{ t.sec_env_vars }}</h2>
             <p class="note">
               {{ t.env_tip }}
@@ -6128,7 +6228,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 9"
+          <template v-else-if="i === 9"
             ><h2>{{ t.sec_backup }}</h2>
             <div class="setting-card">
               <div class="setting-row">
@@ -6157,19 +6257,9 @@ onUnmounted(() => {
               {{ t.backup_tip }}
             </p></template
           >
-          <template v-else-if="settingsTab === 10"
+          <template v-else-if="i === 10"
             ><h2>{{ t.sec_dialog_jump }}</h2>
             <div class="setting-card">
-              <div class="setting-row">
-                <span>{{ t.dj_hotkey }}</span>
-                <button
-                  class="shortcut-button"
-                  @click="beginShortcutRecording('dialogJump')"
-                  @keydown="recordShortcut"
-                >
-                  {{ shortcutRecording === "dialogJump" ? t.press_key : shortcutLabel(shortcuts.dialogJump) }}
-                </button>
-              </div>
               <div class="setting-row">
                 <span>{{ t.dj_standard }}</span>
                 <SpringSwitch
@@ -6253,7 +6343,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
-          <template v-else-if="settingsTab === 11"
+          <template v-else-if="i === 11"
             ><h2>{{ t.sec_dialog_panel }}</h2>
             <div class="setting-card">
               <div class="setting-row">
@@ -6285,12 +6375,6 @@ onUnmounted(() => {
                     {{ t.dp_scope_all }}
                   </button>
                 </div>
-              </div>
-              <div class="setting-row">
-                <span>{{ t.dp_hotkey }}</span>
-                <button class="shortcut-button" @click="beginShortcutRecording('dialogPanel')" @keydown="recordShortcut">
-                  {{ shortcutRecording === "dialogPanel" ? t.press_key : shortcutLabel(shortcuts.dialogPanel) }}
-                </button>
               </div>
               <div class="setting-row inline-form-row">
                 <span>{{ t.dp_rows }}</span>
@@ -6373,6 +6457,7 @@ onUnmounted(() => {
               </div>
             </div></template
           >
+          </section>
         </section>
       </div>
       <footer>
@@ -7573,12 +7658,6 @@ onUnmounted(() => {
               :key="`mw-${idx}`"
             >
               <span v-if="idx > 0">+</span><kbd>{{ k }}</kbd>
-            </template>
-            <template v-if="doubleCtrl">
-              <span class="key-or">/</span><kbd>{{ t.sc_double_ctrl }}</kbd>
-            </template>
-            <template v-if="doubleAlt">
-              <span class="key-or">/</span><kbd>{{ t.sc_double_alt }}</kbd>
             </template>
           </div>
           <small>{{ t.sc_main_desc }}</small>

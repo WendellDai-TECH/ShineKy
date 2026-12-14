@@ -85,7 +85,7 @@ export const JA: MessageTable = {
   tab_appearance: "外観",
   tab_categories: "カテゴリ",
   tab_items: "項目",
-  tab_quick_search: "クイック検索",
+  tab_quick_search: "ショートカット",
   tab_web_search: "ウェブ検索",
   tab_network: "ネットワーク",
   tab_browser: "ブラウザー",
@@ -244,7 +244,13 @@ export const JA: MessageTable = {
   icon_dirs_tip:
     "ローカルアイコンフォルダーを追加すると、項目の作成・編集時に「ローカルアイコン」から検索できます。削除は関連付けを外すだけで、ファイルは削除しません。",
 
-  sec_quick_search: "クイック検索",
+  sec_quick_search: "ショートカット",
+  sc_group_window: "ウィンドウ",
+  toggle_main_hint: "クリック後にキーを押すか、Ctrl / Alt を2回押してダブルタップを記録",
+  sc_group_sources: "検索ソース",
+  sc_group_results: "結果操作",
+  sc_group_dialog: "ファイルダイアログ",
+  shortcut_record_hint: "組み合わせキーに対応。同じ修飾キーを2回押すとダブルタップとして記録できます",
   quick_toggle: "クイック検索の表示 / 非表示",
   quick_switch_full: "フルウインドウ / クイック検索の切替",
   close_on_blur: "フォーカスが外れたらクイック検索を閉じる",

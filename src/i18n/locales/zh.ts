@@ -83,7 +83,7 @@ export const ZH = {
   tab_appearance: "外观",
   tab_categories: "分类",
   tab_items: "项目",
-  tab_quick_search: "快速搜索",
+  tab_quick_search: "快捷键",
   tab_web_search: "网络搜索",
   tab_network: "网络",
   tab_browser: "浏览器",
@@ -241,7 +241,13 @@ export const ZH = {
   icon_dirs_tip:
     "添加本机图标目录后，在新建/编辑项目时可通过「本地图标库」按文件名搜索选用；移除目录仅解除关联，不会删除硬盘上的文件。",
 
-  sec_quick_search: "快速搜索",
+  sec_quick_search: "快捷键",
+  sc_group_window: "窗口",
+  toggle_main_hint: "点击后按下组合键，或连续按两次 Ctrl / Alt 录制为双击",
+  sc_group_sources: "搜索来源",
+  sc_group_results: "结果操作",
+  sc_group_dialog: "文件对话框",
+  shortcut_record_hint: "支持录制组合键；连续按两次同一修饰键（如 Ctrl）可录制为双击",
   quick_toggle: "快速搜索显示 / 隐藏",
   quick_switch_full: "完整窗口 / 快速搜索切换",
   close_on_blur: "失去焦点时关闭快速搜索",

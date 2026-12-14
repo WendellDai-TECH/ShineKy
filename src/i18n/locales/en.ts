@@ -85,7 +85,7 @@ export const EN: MessageTable = {
   tab_appearance: "Appearance",
   tab_categories: "Categories",
   tab_items: "Items",
-  tab_quick_search: "Quick Search",
+  tab_quick_search: "Shortcuts",
   tab_web_search: "Web Search",
   tab_network: "Network",
   tab_browser: "Browser",
@@ -244,7 +244,13 @@ export const EN: MessageTable = {
   icon_dirs_tip:
     "Add local icon folders to search them by file name when creating or editing items. Removing a folder only unlinks it and never deletes files on disk.",
 
-  sec_quick_search: "Quick Search",
+  sec_quick_search: "Shortcuts",
+  sc_group_window: "Window",
+  toggle_main_hint: "Click then press a chord, or tap Ctrl / Alt twice to record a double tap",
+  sc_group_sources: "Search sources",
+  sc_group_results: "Result actions",
+  sc_group_dialog: "File dialogs",
+  shortcut_record_hint: "Supports chords; tap the same modifier twice to record a double tap",
   quick_toggle: "Show / hide Quick Search",
   quick_switch_full: "Switch between full window and Quick Search",
   close_on_blur: "Close Quick Search when focus is lost",

@@ -58,6 +58,44 @@ html:root {
 .settings-nav {
   overflow: auto;
 }
+.settings-content {
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
+}
+.settings-section {
+  scroll-margin-top: 12px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+}
+.settings-section:last-child {
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+.settings-section > h1 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 14px 0 10px;
+  margin: 0;
+  background: var(--window-bg);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+}
+.settings-nav button {
+  position: relative;
+}
+.settings-nav button.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
 .settings-nav button {
   flex: none;
 }

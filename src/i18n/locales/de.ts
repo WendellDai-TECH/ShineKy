@@ -85,7 +85,7 @@ export const DE: MessageTable = {
   tab_appearance: "Darstellung",
   tab_categories: "Kategorien",
   tab_items: "Einträge",
-  tab_quick_search: "Schnellsuche",
+  tab_quick_search: "Kürzel",
   tab_web_search: "Websuche",
   tab_network: "Netzwerk",
   tab_browser: "Browser",
@@ -244,7 +244,13 @@ export const DE: MessageTable = {
   icon_dirs_tip:
     "Fügen Sie lokale Symbolordner hinzu, um sie beim Erstellen oder Bearbeiten von Einträgen nach Dateinamen zu durchsuchen. Das Entfernen eines Ordners hebt nur die Verknüpfung auf und löscht keine Dateien.",
 
-  sec_quick_search: "Schnellsuche",
+  sec_quick_search: "Tastenkürzel",
+  sc_group_window: "Fenster",
+  toggle_main_hint: "Klicken und Kombination drücken, oder Ctrl / Alt zweimal tippen",
+  sc_group_sources: "Quellen",
+  sc_group_results: "Ergebnisaktionen",
+  sc_group_dialog: "Dateidialoge",
+  shortcut_record_hint: "Unterstützt Kombinationen; denselben Modifikator zweimal tippen für Doppelklick",
   quick_toggle: "Schnellsuche anzeigen / verbergen",
   quick_switch_full: "Zwischen Vollfenster und Schnellsuche wechseln",
   close_on_blur: "Schnellsuche bei Fokusverlust schließen",

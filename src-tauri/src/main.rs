@@ -160,10 +160,6 @@ static QUICK_SEARCH_SOURCE: AtomicUsize = AtomicUsize::new(0);
 #[cfg(windows)]
 static SHORTCUT_BINDINGS: OnceLock<std::sync::RwLock<ShortcutBindings>> = OnceLock::new();
 #[cfg(windows)]
-static DOUBLE_CTRL_ENABLED: AtomicBool = AtomicBool::new(false);
-#[cfg(windows)]
-static DOUBLE_ALT_ENABLED: AtomicBool = AtomicBool::new(false);
-#[cfg(windows)]
 static CTRL_TAP_PENDING: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static ALT_TAP_PENDING: AtomicBool = AtomicBool::new(false);
@@ -229,14 +225,24 @@ fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
     let is_ctrl = matches!(vk, VK_LCONTROL | VK_RCONTROL | VK_CONTROL);
     let is_alt = matches!(vk, VK_LMENU | VK_RMENU | VK_MENU);
 
+    // Which modifier the "show / hide main window" action listens for when
+    // the user recorded a double tap (e.g. "Double Ctrl" or "Double Alt").
+    let main_binding = SHORTCUT_BINDINGS
+        .get()
+        .and_then(|lock| lock.read().ok())
+        .map(|b| b.main_window.clone())
+        .unwrap_or_default();
+    let wants_ctrl = main_binding.eq_ignore_ascii_case("double ctrl");
+    let wants_alt = main_binding.eq_ignore_ascii_case("double alt");
+
     if is_key_down {
         if is_ctrl {
-            if DOUBLE_CTRL_ENABLED.load(Ordering::Acquire) {
+            if wants_ctrl {
                 CTRL_TAP_PENDING.store(true, Ordering::Release);
             }
             ALT_TAP_PENDING.store(false, Ordering::Release);
         } else if is_alt {
-            if DOUBLE_ALT_ENABLED.load(Ordering::Acquire) {
+            if wants_alt {
                 ALT_TAP_PENDING.store(true, Ordering::Release);
             }
             CTRL_TAP_PENDING.store(false, Ordering::Release);
@@ -245,7 +251,7 @@ fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
             ALT_TAP_PENDING.store(false, Ordering::Release);
         }
     } else if is_key_up {
-        if is_ctrl && DOUBLE_CTRL_ENABLED.load(Ordering::Acquire) {
+        if is_ctrl && wants_ctrl {
             if CTRL_TAP_PENDING.swap(false, Ordering::AcqRel) {
                 let now = now_millis();
                 let prev = LAST_CTRL_TAP_MS.swap(now, Ordering::AcqRel);
@@ -259,7 +265,7 @@ fn handle_double_modifier_tap(vk: u32, is_key_down: bool, is_key_up: bool) {
                     }
                 }
             }
-        } else if is_alt && DOUBLE_ALT_ENABLED.load(Ordering::Acquire) {
+        } else if is_alt && wants_alt {
             if ALT_TAP_PENDING.swap(false, Ordering::AcqRel) {
                 let now = now_millis();
                 let prev = LAST_ALT_TAP_MS.swap(now, Ordering::AcqRel);
@@ -2673,8 +2679,6 @@ fn settings_set(
     #[cfg(windows)]
     match key.as_str() {
         "shortcuts" => update_shortcut_bindings(value)?,
-        "double_ctrl" => DOUBLE_CTRL_ENABLED.store(value == "true", Ordering::Release),
-        "double_alt" => DOUBLE_ALT_ENABLED.store(value == "true", Ordering::Release),
         "dialog_jump" => update_dialog_watcher_config(&value),
         _ => {}
     }
@@ -2762,20 +2766,6 @@ fn main() {
             .and_then(|value| serde_json::from_str::<ShortcutBindings>(&value).ok())
             .unwrap_or_default();
         let _ = SHORTCUT_BINDINGS.set(std::sync::RwLock::new(bindings));
-        DOUBLE_CTRL_ENABLED.store(
-            saved_settings
-                .get("double_ctrl")
-                .map(|v| v == "true")
-                .unwrap_or(false),
-            Ordering::Release,
-        );
-        DOUBLE_ALT_ENABLED.store(
-            saved_settings
-                .get("double_alt")
-                .map(|v| v == "true")
-                .unwrap_or(false),
-            Ordering::Release,
-        );
         update_dialog_watcher_config(
             saved_settings
                 .get("dialog_jump")

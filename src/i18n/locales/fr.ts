@@ -85,7 +85,7 @@ export const FR: MessageTable = {
   tab_appearance: "Apparence",
   tab_categories: "Catégories",
   tab_items: "Éléments",
-  tab_quick_search: "Recherche rapide",
+  tab_quick_search: "Raccourcis",
   tab_web_search: "Recherche web",
   tab_network: "Réseau",
   tab_browser: "Navigateur",
@@ -244,7 +244,13 @@ export const FR: MessageTable = {
   icon_dirs_tip:
     "Ajoutez des dossiers d’icônes locaux pour les rechercher par nom de fichier lors de la création ou de la modification d’éléments. Retirer un dossier le dissocie seulement et ne supprime jamais les fichiers.",
 
-  sec_quick_search: "Recherche rapide",
+  sec_quick_search: "Raccourcis clavier",
+  sc_group_window: "Fenêtre",
+  toggle_main_hint: "Cliquez puis tapez une combinaison, ou tapez Ctrl / Alt deux fois",
+  sc_group_sources: "Sources",
+  sc_group_results: "Actions",
+  sc_group_dialog: "Dialogues",
+  shortcut_record_hint: "Accepte les combinaisons ; tapez deux fois le même modificateur pour un double appui",
   quick_toggle: "Afficher / masquer la recherche rapide",
   quick_switch_full: "Basculer entre fenêtre complète et recherche rapide",
   close_on_blur: "Fermer la recherche rapide en perte de focus",

@@ -85,7 +85,7 @@ export const KO: MessageTable = {
   tab_appearance: "외관",
   tab_categories: "카테고리",
   tab_items: "항목",
-  tab_quick_search: "빠른 검색",
+  tab_quick_search: "단축키",
   tab_web_search: "웹 검색",
   tab_network: "네트워크",
   tab_browser: "브라우저",
@@ -244,7 +244,13 @@ export const KO: MessageTable = {
   icon_dirs_tip:
     "로컬 아이콘 폴더를 추가하면 항목을 만들거나 편집할 때 “로컬 아이콘”에서 검색할 수 있습니다. 폴더를 제거해도 연결만 해제되며 디스크의 파일은 삭제되지 않습니다.",
 
-  sec_quick_search: "빠른 검색",
+  sec_quick_search: "단축키",
+  sc_group_window: "창",
+  toggle_main_hint: "클릭 후 키를 누르거나 Ctrl / Alt 를 두 번 눌러 더블탭 기록",
+  sc_group_sources: "검색 소스",
+  sc_group_results: "결과 작업",
+  sc_group_dialog: "파일 대화상자",
+  shortcut_record_hint: "조합키를 지원하며, 같은 보조키를 두 번 누르면 더블탭으로 기록됩니다",
   quick_toggle: "빠른 검색 표시 / 숨기기",
   quick_switch_full: "전체 창 / 빠른 검색 전환",
   close_on_blur: "포커스를 잃으면 빠른 검색 닫기",
