@@ -23,7 +23,8 @@
 
 <p>
   <a href="https://wendelldai-tech.github.io/ShineKy/">Website</a> ·
-  <a href="https://gitee.com/SmartVision/ShineKy">Gitee Mirror</a> ·
+  <a href="https://shineky.pages.dev/">Cloudflare Pages</a> ·
+  <a href="https://gitee.com/SmartVision/ShineKy">Gitee</a> ·
   <a href="#why-shineky">Why ShineKy</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#shortcuts">Shortcuts</a> ·

@@ -23,7 +23,8 @@
 
 <p>
   <a href="https://wendelldai-tech.github.io/ShineKy/">项目官网</a> ·
-  <a href="https://gitee.com/SmartVision/ShineKy">Gitee 国内镜像</a> ·
+  <a href="https://shineky.pages.dev/">Cloudflare Pages</a> ·
+  <a href="https://gitee.com/SmartVision/ShineKy">Gitee</a> ·
   <a href="#为什么选择-shineky">特性亮点</a> ·
   <a href="#核心功能一览">核心功能</a> ·
   <a href="#常用快捷键">快捷键</a> ·
