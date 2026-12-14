@@ -2,7 +2,7 @@
 
 <p><strong>English</strong> | <a href="README.zh-CN.md">简体中文</a></p>
 
-<img src="docs/assets/ShineKy.png" alt="ShineKy Logo" width="88" height="88" />
+<img src="src/assets/logo.png" alt="ShineKy Logo" width="88" height="88" />
 
 <h1>ShineKy (闪启)</h1>
 
@@ -22,6 +22,7 @@
 </p>
 
 <p>
+  <a href="https://wendelldai-tech.github.io/ShineKy/">Website</a> ·
   <a href="#why-shineky">Why ShineKy</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#shortcuts">Shortcuts</a> ·
@@ -129,7 +130,7 @@ ShineKy/
 │   ├── src/withicons.rs        # On-demand Brotli decompressor for 40,800 WithIcons SVGs
 │   └── assets/withicons/       # Pre-compressed Brotli icon packs (34 styles × 1,200 icons)
 ├── scripts/                    # Reproducible asset packaging scripts
-└── docs/                       # Design assets and architecture notes
+└── site/                       # Project homepage deployed to GitHub Pages
 ```
 
 ## Contributing & Security

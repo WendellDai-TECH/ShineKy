@@ -2,7 +2,7 @@
 
 <p><a href="README.md">English</a> | <strong>简体中文</strong></p>
 
-<img src="docs/assets/ShineKy.png" alt="ShineKy 闪启 Logo" width="88" height="88" />
+<img src="src/assets/logo.png" alt="ShineKy 闪启 Logo" width="88" height="88" />
 
 <h1>ShineKy 闪启</h1>
 
@@ -22,6 +22,7 @@
 </p>
 
 <p>
+  <a href="https://wendelldai-tech.github.io/ShineKy/">项目官网</a> ·
   <a href="#为什么选择-shineky">特性亮点</a> ·
   <a href="#核心功能一览">核心功能</a> ·
   <a href="#常用快捷键">快捷键</a> ·

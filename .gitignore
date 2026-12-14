@@ -13,9 +13,6 @@ src-tauri/icons/ios/
 *.log
 
 # Local database backups contain user launcher paths; never commit them.
-.workbuddy/db-backups/
-
-# REA/Ghidra intermediate artifacts: raw string dumps, decompiler journals,
-# snapshots and per-function pseudo-code of a third-party executable.
-# Keep the curated analysis report in docs/ instead.
-docs/_rea_work/
+# Local workspace notes, memory logs, and private research docs stay local only.
+.workbuddy/
+docs/
