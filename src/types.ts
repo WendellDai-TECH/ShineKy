@@ -89,3 +89,40 @@ export interface LocalIconPage {
   missing_dirs: string[];
   sources: string[];
 }
+export interface WithIconsStyleInfo {
+  name: string;
+  title: string;
+  label_zh: string;
+  group: string;
+  palette: boolean;
+}
+export interface WithIconsCategoryInfo {
+  id: string;
+  label_zh: string;
+  count: number;
+}
+export interface WithIconsCatalogInfo {
+  version: string;
+  total_icons: number;
+  total_styles: number;
+  total_variants: number;
+  styles: WithIconsStyleInfo[];
+  categories: WithIconsCategoryInfo[];
+}
+export interface WithIconsItem {
+  name: string;
+  category: string;
+  category_zh: string;
+  style: string;
+  palette: boolean;
+  svg: string;
+}
+export interface WithIconsPage {
+  total: number;
+  matched: number;
+  offset: number;
+  has_more: boolean;
+  style: string;
+  style_palette: boolean;
+  items: WithIconsItem[];
+}

@@ -417,8 +417,8 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
 - **构建与测试结果**：
   - `npm run build`（`vue-tsc --noEmit && vite build`）：通过。
   - `cargo fmt --manifest-path src-tauri/Cargo.toml --check`：通过。
-  - `cargo test --manifest-path src-tauri/Cargo.toml`：20/20 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化、`custom_icon` 持久化与备份恢复、多图标与系统文件夹图标提取、HTML 标题与 Favicon 解析、快捷方式文件名清洗、本地图标库递归扫描/检索/分页及大尺寸 PNG 自动缩图）。
-  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe`（13,030,912 字节）已重启运行（PID 69488）。
+  - `cargo test --manifest-path src-tauri/Cargo.toml`：22/22 通过（含 Everything 查询语法规范化、IPC 二进制解包、本机实时 Everything IPC 查询、终端命令校验、`sort_order` 重排持久化、`custom_icon` 持久化与备份恢复、多图标与系统文件夹图标提取、HTML 标题与 Favicon 解析、快捷方式文件名清洗、本地图标库递归扫描/检索/分页及大尺寸 PNG 自动缩图、WithIcons 全量 34 风格 40,800 个 SVG Brotli 解压与中英文分类分页检索）。
+  - 免安装版 `npm run desktop`（`tauri build --no-bundle`）：通过，产物 `src-tauri/target/release/shineky.exe`（37,090,816 字节 / 35.37 MB）已重启运行（PID 45368）。
 - **项目图标自由选择与网站标题/Favicon 抓取**：
   - `store.rs` 为 `item` 表自动迁移新增 `custom_icon` 列，备份导出/恢复同步兼容旧数据并保留用户自选图标。
   - `icon.rs` 新增 `list_icon_candidates`、`load_custom_icon_file` 与基于 Windows 原生 `WinHTTP` 的 `fetch_website_meta`：
@@ -432,3 +432,4 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
   - 新增「关于 ShineKy 闪启」弹窗（版权归属 **Wendell Dai**，包含版本、诊断信息复制、数据隐私声明、软件版权与免责协议、第三方开源组件列表与退出入口）及「快捷键说明」弹窗（动态读取当前自定义热键、来源直达及折叠操作说明）。
     - **本地自选图标库目录**：在「设置 → 项目 → 本地图标库目录」与项目图标选择器「本地图标库」面板支持添加多个本机图标文件夹（持久化至 SQLite `settings.local_icon_dirs`，只读不修改不删除原文件）。Rust 侧（`scan_local_icon_dirs` / `load_local_icon_data`）支持最多 6 层递归扫描（自动跳过 `.git`、`node_modules` 等目录，支持 PNG/WEBP/SVG/ICO/JPG/GIF）、内存索引缓存、多关键词与目录分组过滤、48 项按需分页预览，以及大尺寸 PNG（如 512–1024px 的 3D 图标，最高 12MB）自动盒滤波缩图至 96px/128px；同时升级「自选图标/图片…」单个大 PNG 的自动缩图，前端对超体积 WEBP/JPG 在保存前经 `<canvas>` 压至 128px 以保持 `shineky.db` 轻量。
     - **第三方图标集授权核查**：已核查 `gaodeng/CraftEcho-Icons`（仅外壳代码开源，图标素材不授权二次分发/商用）与 `thiings.co`（免费版仅限个人非商逐个下载且须署名、禁止全库抓取与再分发；付费版亦禁止作为独立图标素材包再分发），均不内置打包进 ShineKy；用户下载到本机的个人图标可直接挂入「本地图标库目录」检索选用。
+    - **离线全量内置 WithIcons 图标库（v0.7.2，MIT）**：通过 `scripts/build-withicons-pack.mjs` 从官方 MIT 包（`@withicons/core`、`@withicons/core-plus`、`@withicons/soft3d`、`@withicons/holiday` v0.7.2）提取全部 **1,200 图标 × 34 种风格 = 40,800 个独立 SVG**，按风格以 Brotli-11 压缩至 `src-tauri/assets/withicons/*.json.br`（原始 146.14 MB 压至 22.81 MB，元数据 `meta.json.br` 仅 58 KB）。Rust 侧新增 `src-tauri/src/withicons.rs`（`withicons_meta`、`query_withicons`），按需解压当前选中风格并限制最多缓存 4 个风格控制内存，零首屏与零 Vite 构建开销。前端图标选择器新增「WithIcons 库」面板，支持常用风格快捷切换、34 风格分组下拉、33 个中英文分类筛选、中英文关键词检索、单色风格「自动卡片 / 深底白标 / 透明纯标」切换及 48 项分页加载，并在「关于 → 第三方开源组件」补充 `with icons (MIT)` 与 `brotli-decompressor` 声明。

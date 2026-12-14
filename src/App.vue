@@ -62,6 +62,8 @@ import type {
   TerminalShell,
   UiTheme,
   WebSearchEngine,
+  WithIconsCatalogInfo,
+  WithIconsItem,
 } from "./types";
 import logo from "./assets/logo.png";
 const defaultUserCategories = [
@@ -420,9 +422,37 @@ const addDialogOpen = ref(false),
   localIconSources = ref<string[]>([]),
   localIconSourceFilter = ref("全部"),
   localIconSearch = ref(""),
-  localIconSelectedPath = ref<string | null>(null);
+  localIconSelectedPath = ref<string | null>(null),
+  withIconsPickerOpen = ref(false),
+  withIconsMeta = ref<WithIconsCatalogInfo | null>(null),
+  withIconsStyle = ref("dock"),
+  withIconsCategory = ref("全部"),
+  withIconsSearch = ref(""),
+  withIconsMonoMode = ref<"auto" | "dark" | "transparent">("auto"),
+  withIconsLoading = ref(false),
+  withIconsLoadingMore = ref(false),
+  withIconsItems = ref<WithIconsItem[]>([]),
+  withIconsTotal = ref(0),
+  withIconsMatched = ref(0),
+  withIconsHasMore = ref(false),
+  withIconsStylePalette = ref(true);
 let localIconSearchTimer = 0;
 let localIconLoadSeq = 0;
+let withIconsSearchTimer = 0;
+let withIconsLoadSeq = 0;
+const withIconsQuickStyles = [
+  "dock",
+  "soft3d",
+  "clay",
+  "liquid",
+  "glass",
+  "suite",
+  "bento",
+  "skeuo",
+  "kawaii",
+  "line",
+  "solid",
+];
 const badgeColorPresets = [
   "#3b82f6",
   "#6366f1",
@@ -561,6 +591,7 @@ async function toggleLobePicker() {
   lobePickerOpen.value = !lobePickerOpen.value;
   if (!lobePickerOpen.value) return;
   localIconPickerOpen.value = false;
+  withIconsPickerOpen.value = false;
   if (!lobeIconsCatalog.value.length && !lobeIconsLoading.value) {
     lobeIconsLoading.value = true;
     try {
@@ -672,10 +703,131 @@ async function toggleLocalIconPicker() {
   localIconPickerOpen.value = !localIconPickerOpen.value;
   if (!localIconPickerOpen.value) return;
   lobePickerOpen.value = false;
+  withIconsPickerOpen.value = false;
   if (desktop && localIconDirs.value.length) {
     await loadLocalIcons({ reset: true, forceRefresh: false });
   }
 }
+const withIconsStyleGroups = computed(() => {
+  const styles = withIconsMeta.value?.styles || [];
+  const map = new Map<string, typeof styles>();
+  for (const st of styles) {
+    const list = map.get(st.group) || [];
+    list.push(st);
+    map.set(st.group, list);
+  }
+  return Array.from(map.entries()).map(([group, items]) => ({ group, items }));
+});
+const withIconsCurrentStyleLabel = computed(() => {
+  const found = withIconsMeta.value?.styles.find(
+    (s) => s.name === withIconsStyle.value,
+  );
+  return found ? `${found.title} · ${found.label_zh}` : withIconsStyle.value;
+});
+const withIconsQuickStyleList = computed(() => {
+  const styles = withIconsMeta.value?.styles || [];
+  const byName = new Map(styles.map((s) => [s.name, s]));
+  return withIconsQuickStyles
+    .map((name) => byName.get(name))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+});
+function buildWithIconDataUrl(
+  item: WithIconsItem,
+  monoMode: "auto" | "dark" | "transparent" = withIconsMonoMode.value,
+) {
+  if (item.palette) {
+    return encodeSvgDataUrl(item.svg);
+  }
+  if (monoMode === "dark") {
+    const nested = item.svg
+      .replace(/currentColor/g, "#ffffff")
+      .replace(/<svg\b/, '<svg x="18" y="18" width="60" height="60"')
+      .replace(/ width="24" height="24"/, "");
+    return encodeSvgDataUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect x="2" y="2" width="92" height="92" rx="22" fill="#182032"/>${nested}</svg>`,
+    );
+  }
+  if (monoMode === "auto") {
+    const nested = item.svg
+      .replace(/currentColor/g, "#182032")
+      .replace(/<svg\b/, '<svg x="18" y="18" width="60" height="60"')
+      .replace(/ width="24" height="24"/, "");
+    return encodeSvgDataUrl(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect x="2" y="2" width="92" height="92" rx="22" fill="#f3f6fb"/>${nested}</svg>`,
+    );
+  }
+  const monoFill =
+    document.body.dataset.theme === "dark" ? "#f8fafc" : "#182032";
+  return encodeSvgDataUrl(item.svg.replace(/currentColor/g, monoFill));
+}
+async function loadWithIcons(options?: { reset?: boolean }) {
+  if (!desktop) return;
+  const reset = options?.reset !== false;
+  const offset = reset ? 0 : withIconsItems.value.length;
+  const seq = ++withIconsLoadSeq;
+  if (reset) withIconsLoading.value = true;
+  else withIconsLoadingMore.value = true;
+  try {
+    const page = await api.queryWithicons(withIconsStyle.value, {
+      query: withIconsSearch.value.trim(),
+      category: withIconsCategory.value,
+      offset,
+      limit: 48,
+    });
+    if (seq !== withIconsLoadSeq) return;
+    withIconsTotal.value = page.total;
+    withIconsMatched.value = page.matched;
+    withIconsHasMore.value = page.has_more;
+    withIconsStylePalette.value = page.style_palette;
+    if (reset) {
+      withIconsItems.value = page.items;
+    } else {
+      const seen = new Set(withIconsItems.value.map((i) => i.name));
+      withIconsItems.value = [
+        ...withIconsItems.value,
+        ...page.items.filter((i) => !seen.has(i.name)),
+      ];
+    }
+  } catch (e) {
+    if (seq === withIconsLoadSeq) notifyError(e);
+  } finally {
+    if (seq === withIconsLoadSeq) {
+      withIconsLoading.value = false;
+      withIconsLoadingMore.value = false;
+    }
+  }
+}
+async function toggleWithIconsPicker() {
+  withIconsPickerOpen.value = !withIconsPickerOpen.value;
+  if (!withIconsPickerOpen.value) return;
+  lobePickerOpen.value = false;
+  localIconPickerOpen.value = false;
+  if (!desktop) {
+    toast("WithIcons 离线全量图标库需要在 ShineKy 桌面客户端中使用");
+    return;
+  }
+  if (!withIconsMeta.value) {
+    try {
+      withIconsMeta.value = await api.withiconsMeta();
+    } catch (e) {
+      notifyError(e);
+      return;
+    }
+  }
+  await loadWithIcons({ reset: true });
+}
+function selectWithIcon(item: WithIconsItem) {
+  addCustomIcon.value = buildWithIconDataUrl(item, withIconsMonoMode.value);
+  localIconSelectedPath.value = null;
+  toast(`已选用 WithIcons：${item.name}（${item.style}）`);
+}
+watch([withIconsSearch, withIconsStyle, withIconsCategory], () => {
+  if (!withIconsPickerOpen.value) return;
+  window.clearTimeout(withIconsSearchTimer);
+  withIconsSearchTimer = window.setTimeout(() => {
+    void loadWithIcons({ reset: true });
+  }, 120);
+});
 async function addLocalIconDir() {
   if (!desktop) {
     return toast("选择本地图标库目录需要在 ShineKy 桌面客户端中使用");
@@ -791,6 +943,9 @@ function resetIconPickerState(existingCustomIcon: string | null = null, existing
   localIconSearch.value = "";
   localIconSourceFilter.value = "全部";
   localIconSelectedPath.value = null;
+  withIconsPickerOpen.value = false;
+  withIconsSearch.value = "";
+  withIconsCategory.value = "全部";
 }
 async function loadIconCandidatesNow() {
   if (!addDialogOpen.value || !desktop) return;
@@ -4400,6 +4555,14 @@ onUnmounted(() => {
                   v-if="desktop"
                   type="button"
                   class="text-button"
+                  @click="toggleWithIconsPicker"
+                >
+                  {{ withIconsPickerOpen ? "收起 WithIcons" : "WithIcons 库" }}
+                </button>
+                <button
+                  v-if="desktop"
+                  type="button"
+                  class="text-button"
                   @click="toggleLocalIconPicker"
                 >
                   {{ localIconPickerOpen ? "收起本地库" : "本地图标库" }}
@@ -4533,6 +4696,138 @@ onUnmounted(() => {
                     </button>
                   </div>
                 </template>
+              </template>
+            </div>
+            <div v-if="withIconsPickerOpen" class="lobe-picker-panel">
+              <div class="lobe-picker-bar">
+                <div class="local-icon-bar-top">
+                  <input
+                    v-model="withIconsSearch"
+                    placeholder="搜索 1,200 图标（英文名/分类中文，如 rocket、火箭、folder、ai）…"
+                    class="lobe-search-input"
+                    @keydown.enter.prevent
+                  />
+                  <select
+                    v-model="withIconsCategory"
+                    class="withicons-select"
+                    title="按图标分类筛选"
+                  >
+                    <option value="全部">
+                      全部分类 ({{ withIconsMeta?.total_icons || 1200 }})
+                    </option>
+                    <option
+                      v-for="cat in withIconsMeta?.categories || []"
+                      :key="cat.id"
+                      :value="cat.id"
+                    >
+                      {{ cat.label_zh }} ({{ cat.count }})
+                    </option>
+                  </select>
+                </div>
+                <div class="withicons-style-row">
+                  <div class="lobe-style-tabs local-source-tabs">
+                    <button
+                      v-for="st in withIconsQuickStyleList"
+                      :key="st.name"
+                      type="button"
+                      :class="{ active: withIconsStyle === st.name }"
+                      :title="`${st.title} (${st.label_zh})`"
+                      @click="withIconsStyle = st.name"
+                    >
+                      {{ st.label_zh }}
+                    </button>
+                  </div>
+                  <select
+                    v-model="withIconsStyle"
+                    class="withicons-select"
+                    title="切换全部 34 种风格"
+                  >
+                    <optgroup
+                      v-for="grp in withIconsStyleGroups"
+                      :key="grp.group"
+                      :label="grp.group"
+                    >
+                      <option
+                        v-for="st in grp.items"
+                        :key="st.name"
+                        :value="st.name"
+                      >
+                        {{ st.title }} · {{ st.label_zh }}
+                      </option>
+                    </optgroup>
+                  </select>
+                </div>
+                <div v-if="!withIconsStylePalette" class="lobe-style-tabs">
+                  <button
+                    type="button"
+                    :class="{ active: withIconsMonoMode === 'auto' }"
+                    @click="withIconsMonoMode = 'auto'"
+                  >
+                    自动卡片
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ active: withIconsMonoMode === 'dark' }"
+                    @click="withIconsMonoMode = 'dark'"
+                  >
+                    深底白标
+                  </button>
+                  <button
+                    type="button"
+                    :class="{ active: withIconsMonoMode === 'transparent' }"
+                    @click="withIconsMonoMode = 'transparent'"
+                  >
+                    透明纯标
+                  </button>
+                </div>
+              </div>
+              <div v-if="withIconsLoading" class="icon-picker-tip">
+                正在加载 WithIcons（{{ withIconsCurrentStyleLabel }}）…
+              </div>
+              <div v-else-if="!withIconsItems.length" class="icon-picker-tip">
+                未找到匹配的 WithIcons 图标，请尝试其他关键词或分类
+              </div>
+              <template v-else>
+                <div class="icon-grid-picker lobe-grid">
+                  <button
+                    v-for="item in withIconsItems"
+                    :key="`${item.style}-${item.name}-${withIconsMonoMode}`"
+                    type="button"
+                    class="icon-swatch"
+                    :class="{
+                      active:
+                        addCustomIcon ===
+                        buildWithIconDataUrl(item, withIconsMonoMode),
+                    }"
+                    :title="`${item.name} · ${item.category_zh} (${item.style})`"
+                    @click="selectWithIcon(item)"
+                  >
+                    <img
+                      :src="buildWithIconDataUrl(item, withIconsMonoMode)"
+                      :alt="item.name"
+                      loading="lazy"
+                      draggable="false"
+                    />
+                    <small>{{ item.name }}</small>
+                  </button>
+                </div>
+                <div class="lobe-picker-foot">
+                  <span>
+                    已显示 {{ withIconsItems.length }} / {{ withIconsMatched }}
+                    个匹配（{{ withIconsCurrentStyleLabel }} · 共
+                    {{ withIconsMeta?.total_styles || 34 }} 风格
+                    {{ withIconsMeta?.total_variants || 40800 }} 图标）
+                  </span>
+                  <button
+                    v-if="withIconsHasMore"
+                    type="button"
+                    class="text-button"
+                    :disabled="withIconsLoadingMore"
+                    @click="loadWithIcons({ reset: false })"
+                  >
+                    {{ withIconsLoadingMore ? "加载中…" : "加载更多" }}
+                  </button>
+                </div>
               </template>
             </div>
             <div v-if="lobePickerOpen" class="lobe-picker-panel">
@@ -4898,8 +5193,8 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="aboutThirdPartyExpanded" class="about-detail-box">
-              <p>Tauri 2 (MIT / Apache-2.0) · Vue 3 (MIT) · Vite (MIT) · Lucide Icons (ISC) · @lobehub/icons-static-svg (MIT)</p>
-              <p>rusqlite / SQLite (MIT / Public Domain) · windows-sys (MIT / Apache-2.0) · serde / serde_json (MIT / Apache-2.0) · rfd (MIT) · png (MIT / Apache-2.0)</p>
+              <p>Tauri 2 (MIT / Apache-2.0) · Vue 3 (MIT) · Vite (MIT) · Lucide Icons (ISC) · @lobehub/icons-static-svg (MIT) · with icons (@withicons/*, MIT)</p>
+              <p>rusqlite / SQLite (MIT / Public Domain) · windows-sys (MIT / Apache-2.0) · serde / serde_json (MIT / Apache-2.0) · rfd (MIT) · png (MIT / Apache-2.0) · brotli-decompressor (BSD-3-Clause / MIT)</p>
             </div>
           </div>
         </div>

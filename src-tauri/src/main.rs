@@ -3,6 +3,7 @@ mod everything;
 mod icon;
 mod shell_actions;
 mod store;
+mod withicons;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     OnceLock,
@@ -828,6 +829,32 @@ async fn load_local_icon_data(path: String) -> Result<String, String> {
     })
     .await
     .map_err(|e| format!("读取本地图标异常：{e}"))?
+}
+#[tauri::command]
+async fn withicons_meta() -> Result<withicons::WithIconsCatalogInfo, String> {
+    tauri::async_runtime::spawn_blocking(withicons::catalog_info)
+        .await
+        .map_err(|e| format!("读取 WithIcons 元数据异常：{e}"))?
+}
+#[tauri::command]
+async fn query_withicons(
+    style: String,
+    query: Option<String>,
+    category: Option<String>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<withicons::WithIconsPage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        withicons::query_icons(
+            &style,
+            query.as_deref(),
+            category.as_deref(),
+            offset.unwrap_or(0),
+            limit.unwrap_or(48),
+        )
+    })
+    .await
+    .map_err(|e| format!("查询 WithIcons 图标异常：{e}"))?
 }
 #[tauri::command]
 fn reveal_in_explorer(target: String) -> Result<(), String> {
@@ -1785,6 +1812,8 @@ fn main() {
             fetch_website_meta,
             scan_local_icon_dirs,
             load_local_icon_data,
+            withicons_meta,
+            query_withicons,
             add_dropped_paths,
             reveal_in_explorer,
             get_data_dir,
