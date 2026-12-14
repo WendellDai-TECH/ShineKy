@@ -158,6 +158,8 @@ export const DE: MessageTable = {
   sec_item_layout: "Eintragslayout",
   arrangement: "Anordnung",
   grid_icon_size: "Raster-Symbolgröße",
+  per_category_layout: "Pro Kategorie festlegen",
+  per_category_layout_desc: "Jede Kategorie merkt sich Anordnung und Raster-Symbolgröße selbst",
   open_with: "Öffnen mit",
   open_dblclick: "Doppelklick",
   open_click: "Einzelklick",

@@ -158,6 +158,8 @@ export const JA: MessageTable = {
   sec_item_layout: "項目レイアウト",
   arrangement: "並び方",
   grid_icon_size: "グリッドのアイコンサイズ",
+  per_category_layout: "カテゴリ別に設定",
+  per_category_layout_desc: "各カテゴリが配置とグリッドアイコンサイズを個別に記憶します",
   open_with: "開き方",
   open_dblclick: "ダブルクリック",
   open_click: "シングルクリック",

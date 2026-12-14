@@ -155,6 +155,8 @@ export const ZH = {
   sec_item_layout: "项目布局",
   arrangement: "排列方式",
   grid_icon_size: "平铺图标大小",
+  per_category_layout: "按分类独立设置",
+  per_category_layout_desc: "开启后，每个分类可分别记住排列方式与平铺图标大小",
   open_with: "打开方式",
   open_dblclick: "双击打开",
   open_click: "单击打开",

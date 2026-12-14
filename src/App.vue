@@ -961,6 +961,9 @@ const initialTheme = ref<UiTheme>("system"),
   windowOpacity = ref(100),
   frostedGlass = ref(false),
   gridIconSize = ref(40),
+  perCategoryLayout = ref(false),
+  categoryLayouts = ref<Record<string, "grid" | "list" | "cover">>({}),
+  categoryIconSizes = ref<Record<string, number>>({}),
   themeColors: [string, string][] = [
     ["#4365ed", "#22bbcf"],
     ["#8651dc", "#e48bbe"],
@@ -2151,6 +2154,7 @@ function selectCategory(index: number) {
   if (suppressNextCategoryClick) return;
   const changed = selected.value !== index;
   selected.value = index;
+  if (changed) applyCategoryLayoutPreference();
   if (changed) {
     triggerCategoryInkTransition(index);
   }
@@ -3074,10 +3078,7 @@ function adjustGridIconSize(delta: number) {
   gridIconSize.value = next;
   applyGridIconSize();
   toast(formatMessage(t.value.toast_icon_size, { size: next }));
-  window.clearTimeout(iconSizeSaveTimer);
-  iconSizeSaveTimer = window.setTimeout(() => {
-    void api.settingsSet("grid_icon_size", String(gridIconSize.value));
-  }, 220);
+  saveGridIconSize(next);
 }
 function onGridWheel(event: WheelEvent) {
   if (layout.value !== "grid" || event.deltaY === 0 || !event.ctrlKey) return;
@@ -3089,11 +3090,73 @@ function onGridIconSizeInput() {
 }
 function onGridIconSizeChange() {
   applyGridIconSize();
-  void api.settingsSet("grid_icon_size", String(gridIconSize.value));
+  saveGridIconSize(gridIconSize.value, true);
 }
 function setLayout(v: "grid" | "list" | "cover") {
   layout.value = v;
-  void api.settingsSet("layout", v);
+  if (perCategoryLayout.value) {
+    const key = currentCategoryKey();
+    categoryLayouts.value = { ...categoryLayouts.value, [key]: v };
+    void api.settingsSet("category_layouts", JSON.stringify(categoryLayouts.value));
+  } else {
+    void api.settingsSet("layout", v);
+  }
+}
+function currentCategoryKey(): string {
+  return categories.value[selected.value] || "常用收藏";
+}
+function saveGridIconSize(value: number, immediate = false) {
+  const persist = () => {
+    if (perCategoryLayout.value) {
+      categoryIconSizes.value = {
+        ...categoryIconSizes.value,
+        [currentCategoryKey()]: value,
+      };
+      void api.settingsSet(
+        "category_icon_sizes",
+        JSON.stringify(categoryIconSizes.value),
+      );
+    } else {
+      void api.settingsSet("grid_icon_size", String(value));
+    }
+  };
+  window.clearTimeout(iconSizeSaveTimer);
+  if (immediate) {
+    persist();
+    return;
+  }
+  iconSizeSaveTimer = window.setTimeout(persist, 220);
+}
+function applyCategoryLayoutPreference() {
+  if (!perCategoryLayout.value) return;
+  const key = currentCategoryKey();
+  const savedLayout = categoryLayouts.value[key];
+  if (savedLayout) layout.value = savedLayout;
+  const savedSize = categoryIconSizes.value[key];
+  if (Number.isFinite(savedSize)) {
+    gridIconSize.value = Math.min(76, Math.max(28, Math.round(savedSize)));
+  }
+  applyGridIconSize();
+}
+function setPerCategoryLayout(enabled: boolean) {
+  perCategoryLayout.value = enabled;
+  void api.settingsSet("per_category_layout", String(enabled));
+  if (enabled) {
+    const key = currentCategoryKey();
+    categoryLayouts.value = {
+      ...categoryLayouts.value,
+      [key]: layout.value,
+    };
+    categoryIconSizes.value = {
+      ...categoryIconSizes.value,
+      [key]: gridIconSize.value,
+    };
+    void api.settingsSet("category_layouts", JSON.stringify(categoryLayouts.value));
+    void api.settingsSet("category_icon_sizes", JSON.stringify(categoryIconSizes.value));
+  } else {
+    void api.settingsSet("layout", layout.value);
+    void api.settingsSet("grid_icon_size", String(gridIconSize.value));
+  }
 }
 function setSidebarSwitchMode(mode: "click" | "hover") {
   sidebarSwitchMode.value = mode;
@@ -3817,6 +3880,25 @@ async function syncSettings() {
   if (Number.isFinite(iconSz) && iconSz >= 28 && iconSz <= 76) {
     gridIconSize.value = iconSz;
   }
+  perCategoryLayout.value = conf.per_category_layout === "true";
+  try {
+    const savedLayouts = JSON.parse(
+      conf.category_layouts || "null",
+    ) as Record<string, "grid" | "list" | "cover"> | null;
+    if (savedLayouts && typeof savedLayouts === "object") {
+      categoryLayouts.value = savedLayouts;
+    }
+    const savedSizes = JSON.parse(
+      conf.category_icon_sizes || "null",
+    ) as Record<string, number> | null;
+    if (savedSizes && typeof savedSizes === "object") {
+      categoryIconSizes.value = savedSizes;
+    }
+  } catch {
+    categoryLayouts.value = {};
+    categoryIconSizes.value = {};
+  }
+  applyCategoryLayoutPreference();
   try {
     const savedHist = conf.terminal_history
       ? (JSON.parse(conf.terminal_history) as string[])
@@ -5002,6 +5084,21 @@ onUnmounted(() => {
           >
           <template v-else-if="settingsTab === 3"
             ><h2>{{ t.sec_item_layout }}</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.per_category_layout
+                  }}<small>{{ t.per_category_layout_desc }}</small></span
+                >
+                <SpringSwitch
+                  :checked="perCategoryLayout"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.per_category_layout"
+                  @toggle="setPerCategoryLayout"
+                />
+              </div>
+            </div>
             <div class="setting-card">
               <div class="setting-row">
                 <span>{{ t.arrangement }}</span>

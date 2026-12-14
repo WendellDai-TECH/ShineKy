@@ -158,6 +158,8 @@ export const EN: MessageTable = {
   sec_item_layout: "Item layout",
   arrangement: "Arrangement",
   grid_icon_size: "Grid icon size",
+  per_category_layout: "Per-category settings",
+  per_category_layout_desc: "Each category remembers its own arrangement and grid icon size",
   open_with: "Open with",
   open_dblclick: "Double-click",
   open_click: "Single click",

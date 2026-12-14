@@ -158,6 +158,8 @@ export const KO: MessageTable = {
   sec_item_layout: "항목 레이아웃",
   arrangement: "배치",
   grid_icon_size: "격자 아이콘 크기",
+  per_category_layout: "카테고리별 설정",
+  per_category_layout_desc: "각 카테고리가 배치와 그리드 아이콘 크기를 개별히 기억합니다",
   open_with: "여는 방식",
   open_dblclick: "두 번 클릭",
   open_click: "한 번 클릭",

@@ -30,6 +30,7 @@ const loadDemo = (): LauncherItem[] => {
     return [];
   }
 };
+let settingsWriteChain: Promise<void> = Promise.resolve();
 export const api = {
   async listItems(): Promise<LauncherItem[]> {
     return isTauri() ? invoke<LauncherItem[]>("list_items") : loadDemo();
@@ -454,9 +455,14 @@ export const api = {
   },
   async settingsSet(key: string, value: string) {
     if (isTauri()) return invoke("settings_set", { key, value });
-    const s = await this.settingsGet();
-    s[key] = value;
-    localStorage.setItem("shineky.settings.v1", JSON.stringify(s));
+    // Serialize preview writes: concurrent settingsSet calls previously
+    // read the same snapshot and overwrote each other's keys.
+    settingsWriteChain = settingsWriteChain.then(() => {
+      const s = JSON.parse(localStorage.getItem("shineky.settings.v1") || "{}");
+      s[key] = value;
+      localStorage.setItem("shineky.settings.v1", JSON.stringify(s));
+    });
+    await settingsWriteChain;
   },
   desktop: isTauri(),
 };
