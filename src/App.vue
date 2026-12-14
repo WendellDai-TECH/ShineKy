@@ -192,8 +192,21 @@ interface CategoryPrefs {
   emptyHint?: boolean;
   autoHideOnLaunch?: boolean;
   dblclickSpeed?: number;
+  background?: string | null;
+  transition?: CategoryTransition;
 }
-const defaultCategoryPrefs: Required<CategoryPrefs> = {
+type CategoryTransition =
+  | "none"
+  | "ink"
+  | "blinds"
+  | "fold"
+  | "iris"
+  | "dissolve"
+  | "stroke";
+type CategoryPrefsResolved = Required<Omit<CategoryPrefs, "background">> & {
+  background: string | null;
+};
+const defaultCategoryPrefs: CategoryPrefsResolved = {
   layout: "grid",
   iconSize: 40,
   cardGap: 6,
@@ -211,6 +224,8 @@ const defaultCategoryPrefs: Required<CategoryPrefs> = {
   emptyHint: true,
   autoHideOnLaunch: false,
   dblclickSpeed: 500,
+  background: null,
+  transition: "ink",
 };
 const items = ref<LauncherItem[]>([]),
   selected = ref(0),
@@ -257,7 +272,14 @@ const items = ref<LauncherItem[]>([]),
   sidebarPillH = ref(38),
   sidebarPillReady = ref(false),
   contentStageRef = ref<HTMLElement | null>(null),
-  inkTransition = ref<{ id: number; y: number; radius: number } | null>(null),
+  inkTransition = ref<{
+    id: number;
+    y: number;
+    radius: number;
+    mode: CategoryTransition;
+    originX: number;
+    originY: number;
+  } | null>(null),
   itemGridRef = ref<HTMLElement | null>(null),
   mainSearchBarRef = ref<HTMLElement | null>(null),
   mainSearchKeysRef = ref<HTMLElement | null>(null),
@@ -288,6 +310,14 @@ let inkSeq = 0;
 let inkTimer = 0;
 
 function triggerCategoryInkTransition(index: number) {
+  const mode = currentPrefs.value.transition;
+  triggerCategoryTransition(index, mode);
+}
+function triggerCategoryTransition(
+  index: number,
+  mode: CategoryTransition,
+  origin?: { x: number; y: number },
+) {
   if (prefersReducedMotion()) {
     inkTransition.value = null;
     return;
@@ -296,6 +326,10 @@ function triggerCategoryInkTransition(index: number) {
   const nav = sidebarNavRef.value;
   if (!stage) return;
   const stageRect = stage.getBoundingClientRect();
+  if (mode === "none") {
+    inkTransition.value = null;
+    return;
+  }
   const btn = nav?.querySelector<HTMLElement>(`button.category[data-nav-index="${index}"]`);
   const y = btn
     ? Math.max(
@@ -308,16 +342,34 @@ function triggerCategoryInkTransition(index: number) {
     : stageRect.height / 2;
   const maxDy = Math.max(y, stageRect.height - y);
   const radius = Math.ceil(Math.hypot(stageRect.width + 64, maxDy + 64));
+  const originX = Math.max(0, Math.min(stageRect.width, origin?.x ?? 0));
+  const originY = Math.max(
+    0,
+    Math.min(stageRect.height, origin?.y ?? y),
+  );
+  const originRadius = Math.ceil(
+    Math.hypot(
+      Math.max(originX, stageRect.width - originX),
+      Math.max(originY, stageRect.height - originY),
+    ) + 24,
+  );
   const id = ++inkSeq;
   window.clearTimeout(inkTimer);
   inkTransition.value = null;
   void nextTick(() => {
-    inkTransition.value = { id, y: Math.round(y), radius };
+    inkTransition.value = {
+      id,
+      y: Math.round(y),
+      radius: mode === "iris" ? originRadius : radius,
+      mode,
+      originX: Math.round(originX),
+      originY: Math.round(originY),
+    };
     inkTimer = window.setTimeout(() => {
       if (inkTransition.value?.id === id) {
         inkTransition.value = null;
       }
-    }, 740);
+    }, mode === "stroke" ? 900 : 740);
   });
 }
 
@@ -1019,6 +1071,8 @@ const initialTheme = ref<UiTheme>("system"),
   perCategoryLayout = ref(false),
   coverFallbackStyle = ref<"classic" | "liquid">("liquid"),
   coverClassicColor = ref("#4365ed"),
+  appBackgroundImage = ref<string | null>(null),
+  quickSearchBackgroundImage = ref<string | null>(null),
   categoryConfigOpen = ref<string | null>(null),
   categoryConfigTab = ref<"layout" | "cover" | "behavior">("layout"),
   categoryPrefs = ref<Record<string, CategoryPrefs>>({}),
@@ -2242,13 +2296,13 @@ async function launch(x: LauncherItem) {
     notifyError(e);
   }
 }
-function selectCategory(index: number) {
+function selectCategory(index: number, origin?: { x: number; y: number }) {
   if (suppressNextCategoryClick) return;
   const changed = selected.value !== index;
   selected.value = index;
   if (changed) applyCategoryLayoutPreference();
   if (changed) {
-    triggerCategoryInkTransition(index);
+    triggerCategoryTransition(index, currentPrefs.value.transition, origin);
   }
   if (rememberLastCategory.value) {
     void api.settingsSet(
@@ -3300,9 +3354,57 @@ function setCoverClassicColor(color: string) {
   coverClassicColor.value = color;
   void api.settingsSet("cover_classic_color", color);
 }
+async function pickAppBackground() {
+  try {
+    const picked = await api.pickCoverImage();
+    if (!picked) return;
+    appBackgroundImage.value = picked;
+    void api.settingsSet("app_background", picked);
+    toast(t.value.background_applied);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+function clearAppBackground() {
+  appBackgroundImage.value = null;
+  void api.settingsSet("app_background", "");
+}
+async function pickQuickSearchBackground() {
+  try {
+    const picked = await api.pickCoverImage();
+    if (!picked) return;
+    quickSearchBackgroundImage.value = picked;
+    void api.settingsSet("quick_background", picked);
+    toast(t.value.background_applied);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+function clearQuickSearchBackground() {
+  quickSearchBackgroundImage.value = null;
+  void api.settingsSet("quick_background", "");
+}
+async function pickCategoryBackground(categoryName: string) {
+  try {
+    const picked = await api.pickCoverImage();
+    if (!picked) return;
+    setCategoryPref(categoryName, "background", picked);
+    toast(t.value.background_applied);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+function clearCategoryBackground(categoryName: string) {
+  setCategoryPref(categoryName, "background", undefined);
+}
+// The main window shows the category background when the active category
+// has one, otherwise the app-wide background.
+const activeBackgroundImage = computed(
+  () => currentPrefs.value.background ?? appBackgroundImage.value,
+);
 // Effective prefs for a category: its own overrides merged over the global
 // fallbacks. Reading never mutates, so unconfigured categories stay clean.
-function effectivePrefs(categoryName: string): Required<CategoryPrefs> {
+function effectivePrefs(categoryName: string): CategoryPrefsResolved {
   const own = categoryPrefs.value[categoryName] ?? {};
   return {
     ...defaultCategoryPrefs,
@@ -4082,6 +4184,8 @@ async function syncSettings() {
   coverFallbackStyle.value =
     conf.cover_fallback_style === "classic" ? "classic" : "liquid";
   coverClassicColor.value = conf.cover_classic_color || "#4365ed";
+  appBackgroundImage.value = conf.app_background || null;
+  quickSearchBackgroundImage.value = conf.quick_background || null;
   try {
     const savedPrefs = JSON.parse(
       conf.category_prefs || "null",
@@ -4475,6 +4579,22 @@ onUnmounted(() => {
             yChannelSelector="G"
           />
         </filter>
+        <filter id="shineky-tr-dissolve" x="-10%" y="-10%" width="120%" height="120%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.75"
+            numOctaves="3"
+            seed="23"
+            result="dissolveNoise"
+          />
+          <feDisplacementMap
+            in="SourceGraphic"
+            in2="dissolveNoise"
+            scale="46"
+            xChannelSelector="R"
+            yChannelSelector="G"
+          />
+        </filter>
       </defs>
     </svg>
     <div
@@ -4482,6 +4602,13 @@ onUnmounted(() => {
       class="window"
       :class="['layout-' + layout, { collapsed, 'drag-over': dragOverActive }]"
     >
+      <div
+        v-if="activeBackgroundImage"
+        class="app-background-layer"
+        aria-hidden="true"
+      >
+        <img :src="activeBackgroundImage" alt="" draggable="false" />
+      </div>
       <header class="titlebar" @pointerdown="moveWindow">
         <img :src="logo" alt="ShineKy" /><strong>ShineKy</strong
         ><small>{{ t.app_name }}</small>
@@ -4693,7 +4820,12 @@ onUnmounted(() => {
                       : ''
                 "
                 @pointerdown="onSidebarCategoryPointerDown(i, $event)"
-                @click="selectCategory(i)"
+                @click="
+                  selectCategory(i, {
+                    x: $event.clientX,
+                    y: $event.clientY,
+                  })
+                "
                 @keydown="onSidebarCategoryKeydown(i, $event)"
                 @pointerenter="onCategoryHover(i)"
                 @pointerleave="cancelCategoryHover"
@@ -4720,23 +4852,65 @@ onUnmounted(() => {
           <div
             v-if="inkTransition"
             :key="inkTransition.id"
-            class="ink-spread-layer"
+            class="category-transition-layer"
+            :class="'tr-' + inkTransition.mode"
             :style="{
               '--ink-y': inkTransition.y + 'px',
               '--ink-r': inkTransition.radius + 'px',
+              '--tr-x': inkTransition.originX + 'px',
+              '--tr-y': inkTransition.originY + 'px',
             }"
             aria-hidden="true"
           >
-            <span class="ink-spread-blob" />
+            <template v-if="inkTransition.mode === 'ink'">
+              <span class="ink-spread-blob" />
+            </template>
+            <template v-else-if="inkTransition.mode === 'blinds'">
+              <span
+                v-for="i in 9"
+                :key="i"
+                class="tr-blind"
+                :style="{ '--blind-i': i }"
+              />
+            </template>
+            <template v-else-if="inkTransition.mode === 'fold'">
+              <span class="tr-fold-pane tr-fold-a" />
+              <span class="tr-fold-pane tr-fold-b" />
+            </template>
+            <template v-else-if="inkTransition.mode === 'iris'">
+              <span class="tr-iris-ring" />
+            </template>
+            <template v-else-if="inkTransition.mode === 'dissolve'">
+              <span class="tr-dissolve-noise" />
+            </template>
+            <template v-else-if="inkTransition.mode === 'stroke'">
+              <svg
+                class="tr-stroke-svg"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <path
+                  class="tr-stroke-path"
+                  d="M -8 18 C 22 4, 38 34, 62 20 S 96 10, 108 26"
+                  pathLength="100"
+                />
+              </svg>
+              <span class="tr-stroke-fill" />
+            </template>
           </div>
           <section
             class="content"
-            :class="{ 'is-ink-reveal': Boolean(inkTransition) }"
+            :class="[
+              inkTransition ? 'is-transitioning' : '',
+              inkTransition ? 'tr-c-' + inkTransition.mode : '',
+            ]"
             :style="
               inkTransition
                 ? {
                     '--ink-y': inkTransition.y + 'px',
                     '--ink-r': inkTransition.radius + 'px',
+                    '--tr-x': inkTransition.originX + 'px',
+                    '--tr-y': inkTransition.originY + 'px',
                   }
                 : undefined
             "
@@ -5258,6 +5432,62 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.custom_titlebar }}</span><span>{{ t.custom_titlebar_desc }}</span>
+              </div>
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.app_background
+                  }}<small>{{ t.app_background_desc }}</small></span
+                >
+                <div class="background-picker-actions">
+                  <button class="text-button" @click="pickAppBackground">
+                    {{ t.background_pick }}
+                  </button>
+                  <button
+                    v-if="appBackgroundImage"
+                    class="text-button"
+                    @click="clearAppBackground"
+                  >
+                    {{ t.background_clear }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="appBackgroundImage" class="setting-row">
+                <span />
+                <div class="background-thumb">
+                  <img
+                    :src="appBackgroundImage"
+                    :alt="t.app_background"
+                    draggable="false"
+                  />
+                </div>
+              </div>
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.quick_background
+                  }}<small>{{ t.app_background_desc }}</small></span
+                >
+                <div class="background-picker-actions">
+                  <button class="text-button" @click="pickQuickSearchBackground">
+                    {{ t.background_pick }}
+                  </button>
+                  <button
+                    v-if="quickSearchBackgroundImage"
+                    class="text-button"
+                    @click="clearQuickSearchBackground"
+                  >
+                    {{ t.background_clear }}
+                  </button>
+                </div>
+              </div>
+              <div v-if="quickSearchBackgroundImage" class="setting-row">
+                <span />
+                <div class="background-thumb">
+                  <img
+                    :src="quickSearchBackgroundImage"
+                    :alt="t.quick_background"
+                    draggable="false"
+                  />
+                </div>
               </div>
             </div></template
           >
@@ -6156,6 +6386,13 @@ onUnmounted(() => {
     </div>
     <div v-else-if="(isQuickWindow || screen === 'quick') && !isDialogPanelWindow" class="quick-backdrop" @click.self="onQuickBackdropClick">
       <div class="window quick-window" @pointerdown.stop>
+      <div
+        v-if="quickSearchBackgroundImage"
+        class="app-background-layer"
+        aria-hidden="true"
+      >
+        <img :src="quickSearchBackgroundImage" alt="" draggable="false" />
+      </div>
       <header class="quick-header">
         <img :src="logo" /><strong>{{ t.quick_title }}</strong><span class="push" /><button
           class="icon-button"
@@ -7758,6 +7995,42 @@ onUnmounted(() => {
                 >
               </div>
             </div>
+            <div class="setting-row">
+              <span class="stack-cell"
+                >{{ t.category_background
+                }}<small>{{ t.category_background_desc }}</small></span
+              >
+              <div class="background-picker-actions">
+                <button
+                  class="text-button"
+                  @click="pickCategoryBackground(categoryConfigOpen)"
+                >
+                  {{ t.background_pick }}
+                </button>
+                <button
+                  v-if="effectivePrefs(categoryConfigOpen).background"
+                  class="text-button"
+                  @click="clearCategoryBackground(categoryConfigOpen)"
+                >
+                  {{ t.background_clear }}
+                </button>
+              </div>
+            </div>
+            <div
+              v-if="effectivePrefs(categoryConfigOpen).background"
+              class="setting-row"
+            >
+              <span />
+              <div class="background-thumb">
+                <img
+                  :src="
+                    effectivePrefs(categoryConfigOpen).background || undefined
+                  "
+                  :alt="t.category_background"
+                  draggable="false"
+                />
+              </div>
+            </div>
           </template>
           <template v-else>
             <div class="setting-row">
@@ -7853,6 +8126,42 @@ onUnmounted(() => {
                   )
                 "
               />
+            </div>
+            <div class="setting-row">
+              <span class="stack-cell"
+                >{{ t.cat_transition_label
+                }}<small>{{ t.cat_transition_desc }}</small></span
+              >
+              <div class="transition-pick-grid">
+                <button
+                  v-for="opt in [
+                    { v: 'none', label: t.cat_transition_none, tip: t.cat_transition_none_tip },
+                    { v: 'ink', label: t.cat_transition_ink, tip: t.cat_transition_ink_tip },
+                    { v: 'blinds', label: t.cat_transition_blinds, tip: t.cat_transition_blinds_tip },
+                    { v: 'fold', label: t.cat_transition_fold, tip: t.cat_transition_fold_tip },
+                    { v: 'iris', label: t.cat_transition_iris, tip: t.cat_transition_iris_tip },
+                    { v: 'dissolve', label: t.cat_transition_dissolve, tip: t.cat_transition_dissolve_tip },
+                    { v: 'stroke', label: t.cat_transition_stroke, tip: t.cat_transition_stroke_tip },
+                  ]"
+                  :key="opt.v"
+                  type="button"
+                  class="transition-pick"
+                  :class="{
+                    active:
+                      effectivePrefs(categoryConfigOpen).transition === opt.v,
+                  }"
+                  :title="opt.tip"
+                  @click="
+                    setCategoryPref(
+                      categoryConfigOpen,
+                      'transition',
+                      opt.v as CategoryTransition,
+                    )
+                  "
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
             </div>
             <div class="setting-row">
               <span>{{ t.catcfg_dblclick }}</span>

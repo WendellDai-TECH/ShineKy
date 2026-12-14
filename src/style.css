@@ -406,6 +406,36 @@ body.frosted .shell {
     0 19px 55px #15224424,
     0 3px 14px #1a274413;
 }
+/* Backdrop image layer shared by the main window and Quick Search.
+   Opacity follows the window opacity so the image fades with the surface. */
+.app-background-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--win-alpha, 100%);
+}
+.app-background-layer img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  user-select: none;
+}
+/* Lift all real content above the backdrop */
+.window > .titlebar,
+.window > .main-body,
+.window > footer,
+.quick-window > .quick-header,
+.quick-window > .quick-content,
+.quick-window > .quick-tabs,
+.quick-window > .quick-input,
+.quick-window > footer {
+  position: relative;
+  z-index: 1;
+}
 body.frosted .window {
   height: 100vh;
   border-radius: 0;
@@ -1045,7 +1075,7 @@ kbd {
   overflow: auto;
   padding: 19px 23px 24px;
 }
-.content.is-ink-reveal {
+.content.tr-c-ink {
   animation: content-ink-reveal 700ms cubic-bezier(0.42, 0, 0.58, 1) both;
 }
 @keyframes content-ink-reveal {
@@ -1056,7 +1086,7 @@ kbd {
     clip-path: circle(var(--ink-r, 1200px) at 0px var(--ink-y, 50%));
   }
 }
-.ink-spread-layer {
+.category-transition-layer {
   position: absolute;
   inset: 0;
   z-index: 5;
@@ -1096,12 +1126,288 @@ kbd {
     opacity: 0;
   }
 }
+/* ---- 2. 叶隙流晖 (blinds) ---- */
+.content.tr-c-blinds {
+  animation: content-blinds-reveal 760ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes content-blinds-reveal {
+  0% {
+    clip-path: inset(0 0 100% 0);
+  }
+  100% {
+    clip-path: inset(0 0 0% 0);
+  }
+}
+.tr-blind {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(100% / 9 + 1px);
+  top: calc((var(--blind-i) - 1) * 100% / 9);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--ink-wave-fill) 55%,
+    var(--ink-wave-edge) 100%
+  );
+  transform: scaleY(1);
+  transform-origin: bottom;
+  animation: tr-blind-open 640ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc((var(--blind-i) - 1) * 34ms);
+}
+@keyframes tr-blind-open {
+  0% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+}
+/* ---- 3. 叠境寻幽 (fold) ---- */
+.content.tr-c-fold {
+  animation: content-fold-in 820ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  transform-origin: 50% 100%;
+  backface-visibility: hidden;
+}
+@keyframes content-fold-in {
+  0% {
+    transform: perspective(1400px) rotateX(-78deg) scale(0.94);
+    opacity: 0;
+    filter: brightness(0.55);
+  }
+  55% {
+    opacity: 1;
+    filter: brightness(1.12);
+  }
+  100% {
+    transform: perspective(1400px) rotateX(0) scale(1);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+.tr-fold-pane {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    var(--ink-wave-fill),
+    transparent 45%,
+    transparent 60%,
+    var(--ink-wave-edge)
+  );
+  transform-origin: 50% 100%;
+  animation: tr-fold-sheen 820ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+.tr-fold-b {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--ink-wave-edge) 50%,
+    transparent
+  );
+  animation-name: tr-fold-sheen-b;
+}
+@keyframes tr-fold-sheen {
+  0% {
+    transform: perspective(1400px) rotateX(-78deg) translateY(-8%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: none;
+    opacity: 0;
+  }
+}
+@keyframes tr-fold-sheen-b {
+  0% {
+    opacity: 0.55;
+    transform: translateX(-30%) skewX(-8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(30%) skewX(8deg);
+  }
+}
+/* ---- 4. 月轮舒明 (iris) ---- */
+.content.tr-c-iris {
+  animation: content-iris-reveal 820ms cubic-bezier(0.3, 0.9, 0.3, 1) both;
+}
+@keyframes content-iris-reveal {
+  0% {
+    clip-path: circle(0px at var(--tr-x, 50%) var(--tr-y, 50%));
+    filter: brightness(1.35) blur(2px);
+  }
+  45% {
+    filter: brightness(1.06) blur(0.4px);
+  }
+  100% {
+    clip-path: circle(var(--ink-r, 1200px) at var(--tr-x, 50%) var(--tr-y, 50%));
+    filter: brightness(1) blur(0);
+  }
+}
+.tr-iris-ring {
+  position: absolute;
+  left: var(--tr-x, 50%);
+  top: var(--tr-y, 50%);
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  border: 2px solid var(--ink-wave-edge);
+  box-shadow:
+    0 0 18px 2px var(--ink-wave-fill),
+    inset 0 0 12px var(--ink-wave-fill);
+  animation: tr-iris-ring 820ms cubic-bezier(0.3, 0.9, 0.3, 1) forwards;
+}
+@keyframes tr-iris-ring {
+  0% {
+    transform: scale(0.2);
+    opacity: 0.95;
+  }
+  70% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(52);
+    opacity: 0;
+  }
+}
+/* ---- 5. 碎漪融光 (dissolve) ---- */
+.content.tr-c-dissolve {
+  animation: content-dissolve-in 900ms cubic-bezier(0.4, 0, 0.3, 1) both;
+}
+@keyframes content-dissolve-in {
+  0% {
+    opacity: 0;
+    filter: blur(5px) saturate(0.3) brightness(1.25);
+  }
+  40% {
+    opacity: 0.65;
+    filter: blur(1.6px) saturate(0.75) brightness(1.08);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0) saturate(1) brightness(1);
+  }
+}
+.tr-dissolve-noise {
+  position: absolute;
+  inset: -12%;
+  background:
+    radial-gradient(
+      120% 90% at 30% 20%,
+      var(--ink-wave-fill) 0%,
+      transparent 60%
+    ),
+    radial-gradient(
+      110% 100% at 78% 72%,
+      var(--ink-wave-edge) 0%,
+      transparent 64%
+    );
+  filter: url(#shineky-tr-dissolve);
+  animation: tr-dissolve-noise 900ms cubic-bezier(0.4, 0, 0.3, 1) forwards;
+}
+@keyframes tr-dissolve-noise {
+  0% {
+    opacity: 0.85;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+/* ---- 6. 素笺凝韵 (stroke) ---- */
+.content.tr-c-stroke {
+  animation: content-stroke-reveal 900ms cubic-bezier(0.5, 0, 0.2, 1) both;
+}
+@keyframes content-stroke-reveal {
+  0% {
+    clip-path: inset(0 0 100% 0);
+    opacity: 0.4;
+  }
+  35% {
+    opacity: 0.85;
+  }
+  100% {
+    clip-path: inset(0 0 0% 0);
+    opacity: 1;
+  }
+}
+.tr-stroke-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.tr-stroke-path {
+  fill: none;
+  stroke: var(--ink-wave-edge);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: tr-stroke-draw 900ms cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+@keyframes tr-stroke-draw {
+  0% {
+    stroke-dashoffset: 100;
+    stroke-width: 1;
+  }
+  45% {
+    stroke-dashoffset: 0;
+    stroke-width: 2.4;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    stroke-width: 7;
+    opacity: 0;
+  }
+}
+.tr-stroke-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    120deg,
+    transparent 20%,
+    var(--ink-wave-fill) 46%,
+    var(--ink-wave-edge) 62%,
+    transparent 82%
+  );
+  background-size: 300% 100%;
+  animation: tr-stroke-fill 900ms cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+@keyframes tr-stroke-fill {
+  0% {
+    background-position: 120% 0;
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    background-position: -120% 0;
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .content.is-ink-reveal,
-  .ink-spread-blob {
+  .content.is-transitioning,
+  .ink-spread-blob,
+  .tr-blind,
+  .tr-fold-pane,
+  .tr-iris-ring,
+  .tr-dissolve-noise,
+  .tr-stroke-path,
+  .tr-stroke-fill {
     animation: none !important;
   }
-  .ink-spread-layer {
+  .category-transition-layer {
     display: none;
   }
 }
@@ -2118,6 +2424,60 @@ body[data-theme="dark"] .cover-liquid-glass {
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
+}
+.background-picker-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.background-thumb {
+  width: 168px;
+  height: 68px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+.background-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.transition-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 300px;
+}
+.transition-pick {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: center;
+  transition:
+    border-color 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+.transition-pick:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+.transition-pick.active {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .item-grid.cover .item-tile:hover {
   transform: translateY(-4px);
