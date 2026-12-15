@@ -12,6 +12,25 @@ import {
 import { api } from "../bridge";
 import { formatMessage, t, uiLanguage } from "../i18n";
 import type { Catalog, CatalogEntry, InstalledPackage, InstallResult, DownloadProgress } from "../types";
+import FancySelect, { type FancyOption } from "./FancySelect.vue";
+
+const CAT_COLORS = [
+  "linear-gradient(140deg,#3D6BFF,#FF6B6B)",
+  "linear-gradient(140deg,#22C3A6,#0EA5E9)",
+  "linear-gradient(140deg,#FF7A93,#F0264D)",
+  "linear-gradient(140deg,#FFB547,#E5484D)",
+  "linear-gradient(140deg,#5B8CFF,#8B6CFF)",
+  "linear-gradient(140deg,#F472B6,#FB7185)",
+  "linear-gradient(140deg,#34D399,#0EA5E9)",
+];
+const catOptions = computed<FancyOption[]>(() =>
+  props.categories.map((c, i) => ({
+    value: c,
+    label: c,
+    badge: c === "常用收藏" ? "★" : c.slice(0, 2),
+    color: c === '常用收藏' ? 'linear-gradient(140deg,#F59E0B,#EF4444)' : CAT_COLORS[i % CAT_COLORS.length],
+  })),
+);
 
 const props = defineProps<{
   installed: InstalledPackage[];
@@ -34,9 +53,9 @@ const search = ref("");
 const selected = ref<CatalogEntry | InstalledPackage | null>(null);
 /** Categories the package's pocket is shown in (owner first). */
 const pocketCategories = ref<Set<string>>(new Set());
-/** Per-package "add to category" popover. */
-const addMenuFor = ref<string | null>(null);
-const addMenuPick = ref<Set<string>>(new Set());
+/** Package whose "add to category" sheet is open (null = closed). */
+const addSheetFor = ref<InstalledPackage | null>(null);
+const addSheetPick = ref<string[]>([]);
 const busy = ref("");
 const progress = ref<DownloadProgress | null>(null);
 const error = ref("");
@@ -208,31 +227,22 @@ async function withSelected(p: InstalledPackage, fn: () => Promise<void>) {
 }
 
 function toggleAddMenu(p: InstalledPackage) {
-  if (addMenuFor.value === p.id) {
-    addMenuFor.value = null;
+  if (addSheetFor.value?.id === p.id) {
+    addSheetFor.value = null;
     return;
   }
-  addMenuFor.value = p.id;
-  addMenuPick.value = new Set(p.pocket_categories ?? []);
+  addSheetFor.value = p;
+  addSheetPick.value = [...(p.pocket_categories ?? [])];
 }
-function togglePick(c: string) {
-  const s = new Set(addMenuPick.value);
-  if (s.has(c)) s.delete(c);
-  else s.add(c);
-  addMenuPick.value = s;
-}
-function togglePocketCategory(c: string) {
-  const s = new Set(pocketCategories.value);
-  if (s.has(c)) s.delete(c);
-  else s.add(c);
-  pocketCategories.value = s;
-}
-async function confirmAddMenu(p: InstalledPackage) {
-  const pick = new Set(addMenuPick.value);
-  addMenuFor.value = null;
+async function confirmAddMenu() {
+  const p = addSheetFor.value;
+  if (!p) return;
+  const pick = new Set(addSheetPick.value);
+  addSheetFor.value = null;
   if (!pick.size) return;
   await withSelected(p, () => addToCategories(pick));
 }
+
 async function uninstall(p: InstalledPackage) {
   busy.value = "uninstall";
   try {
@@ -348,14 +358,6 @@ onMounted(async () => {
           <button class="icon-button" :class="{ on: p.pocket_categories?.includes('常用收藏') }" :title="t.store_add_favorite" :disabled="busy === 'place'" @click.stop="addToFavorites(p)"><Star /></button>
           <button class="icon-button" :title="t.store_add_to_category" @click.stop="toggleAddMenu(p)"><FolderPlus /></button>
           <button class="icon-button danger" :title="t.store_uninstall" @click.stop="confirmUninstall = p"><Trash2 /></button>
-          <div v-if="addMenuFor === p.id" class="store-add-menu" @click.stop>
-            <strong>{{ t.store_add_to_category }}</strong>
-            <label v-for="c in categories" :key="c"><input type="checkbox" :checked="addMenuPick.has(c)" @change="togglePick(c)" /> {{ c }}</label>
-            <div class="store-add-menu-actions">
-              <button class="text-button" @click="addMenuFor = null">{{ t.store_trust_cancel }}</button>
-              <button class="primary-button" :disabled="!addMenuPick.size || busy === 'place'" @click="confirmAddMenu(p)"><Check />{{ t.add }}</button>
-            </div>
-          </div>
         </article>
         <div v-if="!installedFiltered.length" class="store-empty">
           <strong>{{ t.store_empty_installed }}</strong><span>{{ t.store_empty_installed_body }}</span>
@@ -386,12 +388,17 @@ onMounted(async () => {
         <small>v{{ selected.version }} · {{ "license" in selected && selected.license === "paid" ? t.store_paid : t.store_free }}</small>
         <p>{{ "manifest" in selected && selected.manifest ? localize(selected.manifest.description) : localize((selected as CatalogEntry).description) }}</p>
         <template v-if="isInstalledSelected">
-          <div class="store-place">
-            <strong>{{ t.store_add_to_category }}</strong>
-            <label v-for="c in categories" :key="c" class="store-cat-chip" :class="{ on: pocketCategories.has(c) }">
-              <input type="checkbox" :checked="pocketCategories.has(c)" @change="togglePocketCategory(c)" /> {{ c }}
-            </label>
-          </div>
+          <FancySelect
+            class="store-cat-select"
+            :options="catOptions"
+            :model-value="[...pocketCategories]"
+            multi
+            :label="t.store_add_to_category"
+            :empty-text="t.store_pick_categories"
+            :max-rows="9"
+            @update:model-value="pocketCategories = new Set($event as string[])"
+          />
+
           <button class="primary-button" :disabled="!pocketCategories.size || busy === 'place'" @click="addToCategories(pocketCategories)">
             <Check />{{ t.store_place_tools }}
           </button>
@@ -421,6 +428,34 @@ onMounted(async () => {
         </template>
       </div>
     </section>
+
+    <!-- Add-to-category sheet -->
+    <Teleport to="body">
+      <div v-if="addSheetFor" class="sheet-backdrop" @pointerdown.self="addSheetFor = null">
+        <section class="sheet store-add-sheet" role="dialog" aria-modal="true" @keydown.esc="addSheetFor = null">
+          <header class="sheet-head">
+            <strong>{{ pkgName(addSheetFor) ?? addSheetFor.id }}</strong>
+            <button class="icon-button" type="button" @click="addSheetFor = null"><XIcon /></button>
+          </header>
+          <div class="sheet-body">
+            <FancySelect
+              :options="catOptions"
+              v-model="addSheetPick"
+              multi
+              :label="t.store_add_to_category"
+              :empty-text="t.store_pick_categories"
+              :max-rows="9"
+            />
+          </div>
+          <footer class="sheet-foot">
+            <div class="foot-right">
+              <button type="button" class="ghost-button" @click="addSheetFor = null">{{ t.cancel }}</button>
+              <button type="button" class="primary-button" :disabled="!addSheetPick.length || busy === 'place'" @click="confirmAddMenu"><Check />{{ t.add }}</button>
+            </div>
+          </footer>
+        </section>
+      </div>
+    </Teleport>
 
     <!-- Trust dialog -->
     <Teleport to="body">
@@ -714,60 +749,33 @@ onMounted(async () => {
   color: var(--muted);
   font-weight: 500;
 }
-.store-cat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  cursor: pointer;
-  user-select: none;
+.store-cat-select {
+  width: 100%;
 }
-.store-cat-chip input {
-  display: none;
-}
-.store-cat-chip.on {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-/* Per-card "add to category" popover */
-.store-card {
-  position: relative;
-}
-.store-add-menu {
-  position: absolute;
-  right: 10px;
-  bottom: calc(100% - 4px);
-  z-index: 5;
+/* Add-to-category sheet (teleported to body so nothing in the store view can
+   clip or cover it). */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
   display: grid;
-  gap: 6px;
-  min-width: 200px;
-  max-height: 260px;
-  overflow: auto;
-  padding: 10px;
-  border: 1px solid var(--line);
-  border-radius: calc(var(--corner) * 0.6);
+  place-items: center;
+  padding: 18px;
+  background: color-mix(in srgb, #0d1729 38%, transparent);
+  backdrop-filter: blur(5px);
+}
+.store-add-sheet {
+  width: min(400px, 100%);
+  padding: 16px;
+  border-radius: calc(var(--corner) * 1.2);
   background: var(--paper);
-  box-shadow: 0 12px 36px #07142933;
+  box-shadow: 0 24px 70px #07142955;
 }
-.store-add-menu > strong {
-  font-size: 12px;
+.store-add-sheet .sheet-head {
+  margin-bottom: 12px;
 }
-.store-add-menu > label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.store-add-menu-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
+.store-add-sheet .sheet-foot {
+  margin-top: 14px;
 }
 .store-card .icon-button.on {
   color: var(--accent);

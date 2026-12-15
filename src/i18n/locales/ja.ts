@@ -758,6 +758,7 @@ export const JA: MessageTable = {
   store_uninstall_confirm: "Uninstall \"{name}\"? All of its tool icons will be removed.",
   store_open_dir: "Open folder",
   store_add_to_category: "カテゴリに追加",
+  store_pick_categories: "表示するカテゴリを選択",
   store_add_favorite: "よく使う項目にお気に入り登録",
   store_placed_in: "「{name}」を {categories} に追加しました",
   store_place_pocket: "ポケットにしまう",

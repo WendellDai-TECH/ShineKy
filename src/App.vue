@@ -81,6 +81,7 @@ import StoreView from "./components/StoreView.vue";
 import PocketDrawer from "./components/PocketDrawer.vue";
 import ExtensionRunner from "./components/ExtensionRunner.vue";
 import BackupPanel from "./components/BackupPanel.vue";
+import FancySelect, { type FancyOption } from "./components/FancySelect.vue";
 import type {
   DetectedBrowser,
   DialogInfo,
@@ -113,6 +114,24 @@ const defaultUserCategories = [
   "文件目录",
 ];
 const languagePref = ref<UiLanguage | "system">("system");
+const LANG_STYLES: Record<string, [string, string]> = {
+  zh: ["中", "linear-gradient(140deg,#E5484D,#F59E0B)"],
+  en: ["EN", "linear-gradient(140deg,#3D6BFF,#FF6B6B)"],
+  ja: ["日", "linear-gradient(140deg,#FF7A93,#F0264D)"],
+  ko: ["한", "linear-gradient(140deg,#5B8CFF,#E5484D)"],
+  de: ["DE", "linear-gradient(140deg,#F59E0B,#EF4444)"],
+  es: ["ES", "linear-gradient(140deg,#FFB547,#E5484D)"],
+  fr: ["FR", "linear-gradient(140deg,#5B8CFF,#8B6CFF)"],
+};
+const languageOptions = computed<FancyOption[]>(() => [
+  { value: "system", label: t.value.lang_system, badge: "OS", color: "linear-gradient(140deg,#22C3A6,#0EA5E9)" },
+  ...LANGUAGE_OPTIONS.map((lang) => ({
+    value: lang.code,
+    label: lang.label,
+    badge: LANG_STYLES[lang.code]?.[0] ?? lang.code.slice(0, 2).toUpperCase(),
+    color: LANG_STYLES[lang.code]?.[1],
+  })),
+]);
 const currentLang = computed(() =>
   languagePref.value === "system" ? detectSystemLanguage() : languagePref.value,
 );
@@ -5650,25 +5669,12 @@ onUnmounted(() => {
                   {{ t.ui_language }}
                   <small class="setting-hint">{{ t.ui_language_desc }}</small>
                 </span>
-                <select
+                <FancySelect
                   class="language-select"
-                  :value="languagePref"
-                  @change="
-                    changeLanguage(
-                      ($event.target as HTMLSelectElement)
-                        .value as UiLanguage | 'system',
-                    )
-                  "
-                >
-                  <option value="system">{{ t.lang_system }}</option>
-                  <option
-                    v-for="lang in LANGUAGE_OPTIONS"
-                    :key="lang.code"
-                    :value="lang.code"
-                  >
-                    {{ lang.label }}
-                  </option>
-                </select>
+                  :options="languageOptions"
+                  :model-value="languagePref"
+                  @update:model-value="changeLanguage($event as UiLanguage | 'system')"
+                />
               </div>
             </div>
             <h2>{{ t.sec_launch_tray }}</h2>

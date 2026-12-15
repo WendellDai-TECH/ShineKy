@@ -758,6 +758,7 @@ export const ES: MessageTable = {
   store_uninstall_confirm: "Uninstall \"{name}\"? All of its tool icons will be removed.",
   store_open_dir: "Open folder",
   store_add_to_category: "Añadir a la categoría",
+  store_pick_categories: "Elige las categorías donde mostrarlo",
   store_add_favorite: "Añadir a favoritos",
   store_placed_in: "«{name}» añadido a: {categories}",
   store_place_pocket: "Dentro de una carpeta",

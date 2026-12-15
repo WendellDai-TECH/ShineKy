@@ -758,6 +758,7 @@ export const KO: MessageTable = {
   store_uninstall_confirm: "Uninstall \"{name}\"? All of its tool icons will be removed.",
   store_open_dir: "Open folder",
   store_add_to_category: "카테고리에 추가",
+  store_pick_categories: "표시할 카테고리 선택",
   store_add_favorite: "자주 쓰는 항목에 즐겨찾기",
   store_placed_in: "«{name}»을(를) {categories}에 추가했습니다",
   store_place_pocket: "포켓에 넣기",

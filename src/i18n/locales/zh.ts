@@ -754,6 +754,7 @@ export const ZH = {
   store_uninstall_confirm: "卸载「{name}」？该包的所有工具图标会一并移除。",
   store_open_dir: "打开所在文件夹",
   store_add_to_category: "添加到分类",
+  store_pick_categories: "选择要显示的分类",
   store_add_favorite: "收藏到常用收藏",
   store_placed_in: "已将「{name}」添加到：{categories}",
   store_place_pocket: "收进收纳格",
