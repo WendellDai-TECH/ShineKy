@@ -446,29 +446,36 @@ onMounted(async () => {
 
     <!-- Trust dialog -->
     <Teleport to="body">
-      <div v-if="trust" class="sheet store-trust" @pointerdown.self="trust = null">
-        <div class="sheet-head"><ShieldAlert /><strong>{{ t.store_trust_title }}</strong></div>
-        <div class="sheet-body">
-          <p>{{ trust.name }}</p>
-          <p>{{ t.store_trust_body }}</p>
-          <code class="store-fp">{{ trust.fingerprint }}</code>
-          <small>{{ t.store_trust_fingerprint }}</small>
-        </div>
-        <div class="actions">
-          <button class="text-button" @click="trust = null">{{ t.store_trust_cancel }}</button>
-          <button class="primary-button" :disabled="busy === 'install'" @click="confirmTrust"><ShieldCheck />{{ t.store_trust_confirm }}</button>
-        </div>
+      <div v-if="trust" class="sheet-backdrop" @pointerdown.self="trust = null">
+        <section class="sheet store-trust" role="dialog" aria-modal="true" @keydown.esc="trust = null">
+          <div class="sheet-head"><ShieldAlert /><strong>{{ t.store_trust_title }}</strong></div>
+          <div class="sheet-body">
+            <p>{{ trust.name }}</p>
+            <p>{{ t.store_trust_body }}</p>
+            <code class="store-fp">{{ trust.fingerprint }}</code>
+            <small>{{ t.store_trust_fingerprint }}</small>
+          </div>
+          <div class="actions">
+            <button class="text-button" @click="trust = null">{{ t.store_trust_cancel }}</button>
+            <button class="primary-button" :disabled="busy === 'install'" @click="confirmTrust"><ShieldCheck />{{ t.store_trust_confirm }}</button>
+          </div>
+        </section>
       </div>
-      <div v-if="confirmUninstall" class="sheet store-trust" @pointerdown.self="confirmUninstall = null">
-        <div class="sheet-head"><Trash2 /><strong>{{ t.store_uninstall }}</strong></div>
-        <div class="sheet-body">
-          <p>{{ formatMessage(t.store_uninstall_confirm, { name: pkgName(confirmUninstall) ?? confirmUninstall.id }) }}</p>
-        </div>
-        <div class="actions">
-          <button class="text-button" @click="confirmUninstall = null">{{ t.cancel }}</button>
-          <button class="primary-button danger" @click="uninstall(confirmUninstall)">{{ t.store_uninstall }}</button>
-        </div>
+
+      <!-- Uninstall confirm -->
+      <div v-if="confirmUninstall" class="sheet-backdrop" @pointerdown.self="confirmUninstall = null">
+        <section class="sheet store-trust" role="dialog" aria-modal="true" @keydown.esc="confirmUninstall = null">
+          <div class="sheet-head"><Trash2 /><strong>{{ t.store_uninstall }}</strong></div>
+          <div class="sheet-body">
+            <p>{{ formatMessage(t.store_uninstall_confirm, { name: pkgName(confirmUninstall) ?? confirmUninstall.id }) }}</p>
+          </div>
+          <div class="actions">
+            <button class="text-button" @click="confirmUninstall = null">{{ t.cancel }}</button>
+            <button class="primary-button danger" @click="uninstall(confirmUninstall)">{{ t.store_uninstall }}</button>
+          </div>
+        </section>
       </div>
+
     </Teleport>
   </div>
 </template>
@@ -834,6 +841,24 @@ onMounted(async () => {
 .store-trust .sheet-body p {
   margin: 0 0 8px;
   font-size: 12.5px;
+}
+.store-trust {
+  width: min(400px, 100%);
+  padding: 16px;
+  border-radius: calc(var(--corner) * 1.2);
+  background: var(--paper);
+  box-shadow: 0 24px 70px #07142955;
+}
+.store-trust .sheet-head {
+  margin-bottom: 12px;
+}
+.store-trust .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .store-fp {
   display: block;
