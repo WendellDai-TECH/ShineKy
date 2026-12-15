@@ -52,16 +52,28 @@ pub fn store_fetch_catalog(force: Option<bool>) -> Result<Catalog, String> {
                     return Ok(c);
                 }
                 Err(e) => {
-                    // A 404 page is HTML; say so instead of "invalid JSON at 1:1".
+                    // A 404 page or an SPA fallback is HTML; say so instead of
+                    // "invalid JSON at 1:1".
                     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]);
-                    last = if head.trim_start().starts_with('<') {
+                    let is_html = head.trim_start().starts_with('<');
+                    if is_html && url != CATALOG_URL {
+                        // Mirror served an HTML page (SPA fallback); don't let
+                        // it overwrite the primary's more specific error.
+                        continue;
+                    }
+                    last = if is_html {
                         "商店目录尚未发布（服务器返回了网页而非 JSON）".to_string()
                     } else {
                         format!("商店目录格式无效：{e}")
                     };
                 }
             },
-            Err(e) => last = e,
+            Err(e) => {
+                if url != CATALOG_URL && !last.is_empty() {
+                    continue;
+                }
+                last = e;
+            }
         }
     }
     Err(last)
