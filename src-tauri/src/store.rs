@@ -329,7 +329,15 @@ impl Store {
             .map_err(|e| format!("升级本地数据失败：{e}"))?;
         }
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS extension(
+            "CREATE TABLE IF NOT EXISTS pocket_entry(
+                pocket_id INTEGER NOT NULL,
+                item_id INTEGER NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                added_at INTEGER NOT NULL,
+                PRIMARY KEY(pocket_id, item_id)
+            );
+            CREATE INDEX IF NOT EXISTS pocket_entry_item ON pocket_entry(item_id);
+            CREATE TABLE IF NOT EXISTS extension(
                 id TEXT PRIMARY KEY,
                 version TEXT NOT NULL,
                 source TEXT NOT NULL DEFAULT 'store',
@@ -615,8 +623,12 @@ impl Store {
         .map_err(|e| e.to_string())
     }
     pub fn remove(&self, id: i64) -> Result<(), String> {
-        let n = self
-            .lock()?
+        let c = self.lock()?;
+        c.execute("DELETE FROM pocket_entry WHERE item_id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        c.execute("DELETE FROM pocket_entry WHERE pocket_id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        let n = c
             .execute("DELETE FROM item WHERE id=?1", [id])
             .map_err(|e| format!("移除失败：{e}"))?;
         if n == 0 {
@@ -665,6 +677,201 @@ impl Store {
             )
             .map_err(|e| format!("更新分类失败：{e}"))
     }
+    /// Insert a row bypassing path validation (pockets have a synthetic target).
+    pub fn add_item_raw(
+        &self,
+        name: &str,
+        target: &str,
+        kind: &str,
+        category: &str,
+    ) -> Result<Item, String> {
+        let n = name.trim();
+        if n.is_empty() || n.len() > 180 {
+            return Err("名称不能为空，且需少于 180 字".into());
+        }
+        let c = self.lock()?;
+        c.execute(
+            "INSERT INTO item(name,target,category,kind,created_at) VALUES(?1,?2,?3,?4,?5)",
+            params![n, target, category, kind, now()],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = c.last_insert_rowid();
+        drop(c);
+        self.by_id(id)?.ok_or_else(|| "创建条目失败".to_string())
+    }
+
+    pub fn update_target_only(&self, id: i64, target: &str) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute("UPDATE item SET target=?2 WHERE id=?1", params![id, target])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn update_category_only(&self, id: i64, category: &str) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute(
+            "UPDATE item SET category=?2 WHERE id=?1",
+            params![id, category],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Insert a tool item (target is `skext://…`) with an optional data-URL icon.
+    pub fn add_with_cover_and_kind(
+        &self,
+        name: &str,
+        target: &str,
+        kind: &str,
+        category: &str,
+        icon: Option<&str>,
+        cover: Option<&str>,
+    ) -> Result<Item, String> {
+        let n = name.trim();
+        if n.is_empty() || n.len() > 180 {
+            return Err("名称不能为空，且需少于 180 字".into());
+        }
+        let c = self.lock()?;
+        c.execute(
+            "INSERT INTO item(name,target,category,kind,created_at,custom_icon,cover_image) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![
+                n,
+                target,
+                category,
+                kind,
+                now(),
+                normalize_custom_icon(icon).ok().flatten(),
+                normalize_cover_image(cover).ok().flatten()
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = c.last_insert_rowid();
+        drop(c);
+        self.by_id(id)?.ok_or_else(|| "创建条目失败".to_string())
+    }
+
+    // ---- pockets ----
+
+    pub fn pocket_add(&self, pocket_id: i64, item_id: i64, order: i64) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute(
+            "INSERT OR REPLACE INTO pocket_entry(pocket_id,item_id,sort_order,added_at) VALUES(?1,?2,?3,?4)",
+            params![pocket_id, item_id, order, now()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn pocket_remove(&self, pocket_id: i64, item_id: i64) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute(
+            "DELETE FROM pocket_entry WHERE pocket_id=?1 AND item_id=?2",
+            params![pocket_id, item_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn pocket_remove_everywhere(&self, item_id: i64) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute("DELETE FROM pocket_entry WHERE item_id=?1", [item_id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn pocket_clear(&self, pocket_id: i64) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute("DELETE FROM pocket_entry WHERE pocket_id=?1", [pocket_id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn pocket_entries(&self, pocket_id: i64) -> Result<Vec<Item>, String> {
+        let c = self.lock()?;
+        let mut q = c
+            .prepare("SELECT i.id,i.name,i.target,i.category,i.kind,i.created_at,i.last_launched,i.custom_icon,i.cover_image,i.run_as_admin FROM pocket_entry e JOIN item i ON i.id=e.item_id WHERE e.pocket_id=?1 ORDER BY e.sort_order ASC, e.added_at ASC")
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([pocket_id], Self::decode)
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(rows)
+    }
+
+    pub fn pocket_owner(&self, item_id: i64) -> Result<Option<i64>, String> {
+        let c = self.lock()?;
+        let v = {
+            let mut q = c
+                .prepare("SELECT pocket_id FROM pocket_entry WHERE item_id=?1")
+                .map_err(|e| e.to_string())?;
+            q.query_row([item_id], |r| r.get::<_, i64>(0))
+                .optional()
+                .map_err(|e| e.to_string())?
+        };
+        Ok(v)
+    }
+
+    pub fn pocket_len(&self, pocket_id: i64) -> Result<usize, String> {
+        let c = self.lock()?;
+        let n = {
+            let mut q = c
+                .prepare("SELECT COUNT(*) FROM pocket_entry WHERE pocket_id=?1")
+                .map_err(|e| e.to_string())?;
+            q.query_row([pocket_id], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())?
+        };
+        Ok(n as usize)
+    }
+
+    pub fn pocket_all_members(&self) -> Result<Vec<i64>, String> {
+        let c = self.lock()?;
+        let mut q = c
+            .prepare("SELECT item_id FROM pocket_entry")
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([], |r| r.get::<_, i64>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(rows)
+    }
+
+    pub fn pocket_reorder(&self, pocket_id: i64, item_ids: &[i64]) -> Result<(), String> {
+        let c = self.lock()?;
+        for (i, id) in item_ids.iter().enumerate() {
+            c.execute(
+                "UPDATE pocket_entry SET sort_order=?3 WHERE pocket_id=?1 AND item_id=?2",
+                params![pocket_id, id, i as i64],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Re-number sort_order 0..n after a removal so later inserts at `len` are ordered.
+    pub fn pocket_renormalize(&self, pocket_id: i64) -> Result<(), String> {
+        let c = self.lock()?;
+        let mut q = c
+            .prepare(
+                "SELECT item_id FROM pocket_entry WHERE pocket_id=?1 ORDER BY sort_order, added_at",
+            )
+            .map_err(|e| e.to_string())?;
+        let ids: Vec<i64> = q
+            .query_map([pocket_id], |r| r.get::<_, i64>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        for (i, id) in ids.iter().enumerate() {
+            c.execute(
+                "UPDATE pocket_entry SET sort_order=?3 WHERE pocket_id=?1 AND item_id=?2",
+                params![pocket_id, id, i as i64],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     /// Items only, serialised as JSON (the container stores items and settings separately).
     pub fn export_items_json(&self) -> Result<Vec<Item>, String> {
         self.list()
@@ -728,6 +935,76 @@ impl Store {
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn extension_fingerprint(&self, id: &str) -> Result<Option<String>, String> {
+        let c = self.lock()?;
+        let v = {
+            let mut q = c
+                .prepare("SELECT fingerprint FROM extension WHERE id=?1")
+                .map_err(|e| e.to_string())?;
+            q.query_row([id], |r| r.get::<_, Option<String>>(0))
+                .optional()
+                .map_err(|e| e.to_string())?
+        };
+        Ok(v.flatten())
+    }
+
+    pub fn delete_extension_record(&self, id: &str) -> Result<(), String> {
+        let c = self.lock()?;
+        c.execute("DELETE FROM extension WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Remove launcher items and pocket entries belonging to a package. Returns item count.
+    pub fn remove_extension_items(&self, pkg_id: &str) -> Result<usize, String> {
+        let c = self.lock()?;
+        let pat = format!("skext://{pkg_id}/%");
+        let ids: Vec<i64> = {
+            let mut q = c
+                .prepare("SELECT id FROM item WHERE kind='工具' AND target LIKE ?1")
+                .map_err(|e| e.to_string())?;
+            let rows = q
+                .query_map([pat.as_str()], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())?;
+            rows.collect::<Result<Vec<i64>, _>>()
+                .map_err(|e| e.to_string())?
+        };
+        for id in &ids {
+            c.execute("DELETE FROM pocket_entry WHERE item_id=?1", [id])
+                .map_err(|e| e.to_string())?;
+            c.execute("DELETE FROM item WHERE id=?1", [id])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(ids.len())
+    }
+
+    /// pkg id → tool ids that currently have a launcher item.
+    pub fn extension_placed_tools(
+        &self,
+    ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+        let c = self.lock()?;
+        let mut q = c
+            .prepare("SELECT target FROM item WHERE kind='工具' AND target LIKE 'skext://%'")
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let mut out: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for t in rows {
+            if let Some(rest) = t.strip_prefix("skext://") {
+                if let Some((pkg, tool)) = rest.split_once('/') {
+                    out.entry(pkg.to_string())
+                        .or_default()
+                        .push(tool.to_string());
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub fn export_backup_json(&self) -> Result<String, String> {

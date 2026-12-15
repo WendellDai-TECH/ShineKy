@@ -377,6 +377,7 @@ pub fn now() -> i64 {
         .as_secs() as i64
 }
 
+#[allow(dead_code)]
 pub fn b64_encode(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }

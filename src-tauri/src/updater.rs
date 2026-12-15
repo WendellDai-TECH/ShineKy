@@ -871,6 +871,39 @@ fn wide_z(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Public wrappers for the store module (same WinHTTP stack, no new deps).
+pub fn http_get_bytes_pub(
+    raw_url: &str,
+    proxy: Option<&ProxySetting>,
+    timeout_ms: i32,
+    max_bytes: usize,
+    accept: &str,
+) -> Result<Vec<u8>, String> {
+    http_get_bytes(raw_url, proxy, timeout_ms, max_bytes, accept)
+}
+
+#[cfg(windows)]
+pub fn http_download_to_file_pub<F: FnMut(u64, u64)>(
+    url: &str,
+    dest: &std::path::Path,
+    expected_size: u64,
+    proxy: Option<&ProxySetting>,
+    on_progress: F,
+) -> Result<String, String> {
+    http_download_to_file(url, dest, expected_size, proxy, on_progress)
+}
+
+#[cfg(not(windows))]
+pub fn http_download_to_file_pub<F: FnMut(u64, u64)>(
+    _url: &str,
+    _dest: &std::path::Path,
+    _expected_size: u64,
+    _proxy: Option<&ProxySetting>,
+    _on_progress: F,
+) -> Result<String, String> {
+    Err("下载仅支持 Windows 客户端".into())
+}
+
 #[cfg(windows)]
 fn http_get_bytes(
     raw_url: &str,

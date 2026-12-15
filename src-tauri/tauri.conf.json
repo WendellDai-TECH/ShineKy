@@ -6,7 +6,10 @@
     "active": false,
     "copyright": "Copyright (C) 2026 Wendell Dai (GNU GPL-3.0)",
     "license": "GPL-3.0-only",
-    "icon": ["icons/icon.ico", "icons/icon.png"]
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
   },
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -81,8 +84,10 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://preview-asset.localhost; media-src 'self' blob: http://preview-asset.localhost; font-src 'self' data: http://preview-asset.localhost; frame-src 'self' http://preview-asset.localhost; connect-src ipc: http://ipc.localhost 'self' http://preview-asset.localhost blob:;",
-      "capabilities": ["launcher"]
+      "csp": "default-src 'self'; script-src 'self' http://ext-asset.localhost; style-src 'self' 'unsafe-inline' http://ext-asset.localhost; img-src 'self' data: blob: http://preview-asset.localhost http://ext-asset.localhost; media-src 'self' blob: http://preview-asset.localhost; font-src 'self' data: http://preview-asset.localhost http://ext-asset.localhost; frame-src 'self' http://preview-asset.localhost; connect-src ipc: http://ipc.localhost 'self' http://preview-asset.localhost http://ext-asset.localhost blob:;",
+      "capabilities": [
+        "launcher"
+      ]
     }
   }
 }

@@ -7,11 +7,14 @@ mod backup;
 mod backup_commands;
 mod dialog_jump;
 mod everything;
+mod extensions;
 mod icon;
+mod pockets;
 mod preview;
 mod secret;
 mod shell_actions;
 mod store;
+mod store_commands;
 mod updater;
 mod webdav;
 mod webdav_commands;
@@ -2750,9 +2753,42 @@ fn apply_window_appearance(
 fn remove_item(id: i64, state: tauri::State<'_, store::Store>) -> Result<(), String> {
     state.remove(id)
 }
+fn serve_shared(which: &str, file: &str) -> Result<(Vec<u8>, &'static str), String> {
+    if file.contains("..") {
+        return Err("非法路径".into());
+    }
+    store_commands::ensure_shared_runtime()?;
+    let dir = store::Store::data_dir()?
+        .join("extensions")
+        .join("_shared")
+        .join(which);
+    let bytes = std::fs::read(dir.join(file)).map_err(|_| "共享运行时文件不存在".to_string())?;
+    let mime = if file.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else {
+        "application/javascript; charset=utf-8"
+    };
+    Ok((bytes, mime))
+}
+
 #[tauri::command]
-fn launch_item(id: i64, state: tauri::State<'_, store::Store>) -> Result<(), String> {
+fn launch_item(
+    app: tauri::AppHandle,
+    id: i64,
+    state: tauri::State<'_, store::Store>,
+) -> Result<(), String> {
     let item = state.by_id(id)?.ok_or("此项目已被移除，请刷新列表")?;
+    if item.target.starts_with("skext://") {
+        // Tool launch is handled in the webview: emit to the main window so the
+        // Quick Search window can also open tools in the main window.
+        let _ = app.emit_to("main", "ext-launch", &item.target);
+        crate::reveal_main_window(app.clone());
+        return state.launched(id);
+    }
+    if item.target.starts_with("pocket://") {
+        let _ = app.emit_to("main", "pocket-open", &item.target);
+        return Ok(());
+    }
     let resolved = resolve_target_path(&item.target, &state);
     if resolved.starts_with("https://") || resolved.starts_with("http://") {
         launch_url_with_preference(&resolved, &state)?;
@@ -3627,6 +3663,31 @@ fn main() {
         .register_uri_scheme_protocol("preview-asset", |ctx, request| {
             preview::protocol::handle(ctx.webview_label(), &request)
         })
+        .register_uri_scheme_protocol("ext-asset", |_ctx, request| {
+            // http://ext-asset.localhost/<pkg>/<version>/<rel>  or  /_shared/<sdk|vue>/<file>
+            let path = request.uri().path().to_string();
+            let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+            let served = match segments.as_slice() {
+                ["_shared", which, file] => serve_shared(which, file),
+                [pkg, version, rest @ ..] if !rest.is_empty() => {
+                    store_commands::serve_asset(pkg, version, &rest.join("/"))
+                }
+                _ => Err("非法路径".to_string()),
+            };
+            match served {
+                Ok((bytes, mime)) => tauri::http::Response::builder()
+                    .status(200)
+                    .header("Content-Type", mime)
+                    .header("Cache-Control", "public, max-age=31536000, immutable")
+                    .body(bytes)
+                    .unwrap(),
+                Err(msg) => tauri::http::Response::builder()
+                    .status(404)
+                    .header("Content-Type", "text/plain; charset=utf-8")
+                    .body(msg.into_bytes())
+                    .unwrap(),
+            }
+        })
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             restore(app);
         }))
@@ -3800,6 +3861,24 @@ fn main() {
             webdav_commands::webdav_upload_backup,
             webdav_commands::webdav_download_restore,
             webdav_commands::webdav_delete,
+            store_commands::store_installed,
+            store_commands::store_fetch_catalog,
+            store_commands::store_catalog,
+            store_commands::store_download,
+            store_commands::store_install,
+            store_commands::store_uninstall,
+            store_commands::store_place_tools,
+            store_commands::store_verify_all,
+            store_commands::store_open_dir,
+            pockets::pocket_create,
+            pockets::pocket_list,
+            pockets::pocket_entries,
+            pockets::pocket_add,
+            pockets::pocket_remove,
+            pockets::pocket_reorder,
+            pockets::pocket_dissolve,
+            pockets::pocket_move_out,
+            pockets::pocket_member_ids,
             detect_browsers,
             open_web_url,
             search_everything,
@@ -3852,6 +3931,7 @@ fn main() {
 #[cfg(test)]
 mod drop_import_tests {
     use super::*;
+    use tauri::Emitter;
 
     #[test]
     fn imports_files_folders_lnk_and_url_shortcuts_without_duplicates() {

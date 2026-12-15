@@ -258,7 +258,7 @@ fn request(
 
 fn map_status(op: &str, r: DavResponse) -> Result<DavResponse, String> {
     match r.status {
-        200..=299 | 207 => Ok(r),
+        200..=299 => Ok(r),
         401 => Err("WebDAV 认证失败（401），请检查用户名、密码或应用密码".into()),
         403 => Err("WebDAV 拒绝访问（403），请检查该目录的权限".into()),
         404 => Err("WebDAV 路径不存在（404）".into()),

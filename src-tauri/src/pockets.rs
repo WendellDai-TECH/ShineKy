@@ -1,0 +1,260 @@
+// ShineKy (闪启) - Windows Quick Launcher
+// Copyright (C) 2026 Wendell Dai
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 收纳格 (Pocket): a launcher item of kind "收纳格" that groups other items.
+//!
+//! Membership lives in `pocket_entry`; the pocket itself is an ordinary `item`
+//! row whose `target` is `pocket://<id>`. Members keep their own `category`
+//! but are excluded from every flat list (see 设计方案 §6.1), so moving or
+//! deleting a category never hides pocket contents.
+
+use serde::Serialize;
+use tauri::State;
+
+use crate::store::{self, Store};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Pocket {
+    /// The `item.id` of the pocket row itself.
+    pub id: i64,
+    pub name: String,
+    pub category: String,
+    pub icon: Option<String>,
+    pub entries: Vec<store::Item>,
+}
+
+#[tauri::command]
+pub fn pocket_create(
+    name: String,
+    category: String,
+    item_ids: Vec<i64>,
+    state: State<'_, Store>,
+) -> Result<Pocket, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err("收纳格名称不能为空，且需少于 60 字".into());
+    }
+    let category = if category.trim().is_empty() {
+        "常用收藏".to_string()
+    } else {
+        category.trim().to_string()
+    };
+    // A pocket must not contain another pocket (no nesting, by design).
+    for id in &item_ids {
+        let item = state.by_id(*id)?.ok_or("条目已不存在")?;
+        if item.kind == "收纳格" {
+            return Err("收纳格不能嵌套另一个收纳格".into());
+        }
+    }
+    let pocket = state.add_item_raw(name, "pocket://pending", "收纳格", &category)?;
+    let target = format!("pocket://{}", pocket.id);
+    state.update_target_only(pocket.id, &target)?;
+    let mut order = 0i64;
+    for id in &item_ids {
+        state.pocket_add(pocket.id, *id, order)?;
+        order += 1;
+    }
+    pocket_by_id(pocket.id, state)
+}
+
+#[tauri::command]
+pub fn pocket_list(state: State<'_, Store>) -> Result<Vec<Pocket>, String> {
+    let mut out = Vec::new();
+    for item in state.list()?.into_iter().filter(|i| i.kind == "收纳格") {
+        out.push(Pocket {
+            entries: state.pocket_entries(item.id)?,
+            id: item.id,
+            name: item.name,
+            category: item.category,
+            icon: item.custom_icon.clone(),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn pocket_entries(pocket_id: i64, state: State<'_, Store>) -> Result<Vec<store::Item>, String> {
+    ensure_pocket(pocket_id, &state)?;
+    state.pocket_entries(pocket_id)
+}
+
+#[tauri::command]
+pub fn pocket_add(
+    pocket_id: i64,
+    item_id: i64,
+    position: Option<i64>,
+    state: State<'_, Store>,
+) -> Result<Vec<store::Item>, String> {
+    ensure_pocket(pocket_id, &state)?;
+    let item = state.by_id(item_id)?.ok_or("条目已不存在")?;
+    if item.kind == "收纳格" {
+        return Err("收纳格不能嵌套另一个收纳格".into());
+    }
+    if state.pocket_owner(item_id)? == Some(pocket_id) {
+        return state.pocket_entries(pocket_id);
+    }
+    // Remove from any other pocket first (an item lives in at most one pocket).
+    state.pocket_remove_everywhere(item_id)?;
+    let pos = position.unwrap_or_else(|| state.pocket_len(pocket_id).unwrap_or(0) as i64);
+    state.pocket_add(pocket_id, item_id, pos)?;
+    state.pocket_renormalize(pocket_id)?;
+    state.pocket_entries(pocket_id)
+}
+
+#[tauri::command]
+pub fn pocket_remove(
+    pocket_id: i64,
+    item_id: i64,
+    state: State<'_, Store>,
+) -> Result<Vec<store::Item>, String> {
+    ensure_pocket(pocket_id, &state)?;
+    state.pocket_remove(pocket_id, item_id)?;
+    state.pocket_renormalize(pocket_id)?;
+    state.pocket_entries(pocket_id)
+}
+
+#[tauri::command]
+pub fn pocket_reorder(
+    pocket_id: i64,
+    item_ids: Vec<i64>,
+    state: State<'_, Store>,
+) -> Result<(), String> {
+    ensure_pocket(pocket_id, &state)?;
+    state.pocket_reorder(pocket_id, &item_ids)
+}
+
+/// Dissolve: `keep` moves members back to the pocket's category, `delete` removes them.
+#[tauri::command]
+pub fn pocket_dissolve(
+    pocket_id: i64,
+    mode: String,
+    state: State<'_, Store>,
+) -> Result<usize, String> {
+    let pocket = ensure_pocket(pocket_id, &state)?;
+    let members = state.pocket_entries(pocket_id)?;
+    let n = members.len();
+    if mode == "delete" {
+        for m in &members {
+            state.remove(m.id)?;
+        }
+    } else {
+        for m in &members {
+            state.update_category_only(m.id, &pocket.category)?;
+        }
+    }
+    state.pocket_clear(pocket_id)?;
+    state.remove(pocket_id)?;
+    Ok(n)
+}
+
+/// Move a member out of its pocket onto a category (drag from drawer to sidebar).
+#[tauri::command]
+pub fn pocket_move_out(
+    pocket_id: i64,
+    item_id: i64,
+    category: String,
+    state: State<'_, Store>,
+) -> Result<(), String> {
+    ensure_pocket(pocket_id, &state)?;
+    state.pocket_remove(pocket_id, item_id)?;
+    state.update_category_only(item_id, &category)
+}
+
+#[tauri::command]
+pub fn pocket_member_ids(state: State<'_, Store>) -> Result<Vec<i64>, String> {
+    state.pocket_all_members()
+}
+
+fn ensure_pocket(id: i64, state: &Store) -> Result<store::Item, String> {
+    let item = state.by_id(id)?.ok_or("收纳格已不存在")?;
+    if item.kind != "收纳格" {
+        return Err("该条目不是收纳格".into());
+    }
+    Ok(item)
+}
+
+fn pocket_by_id(id: i64, state: State<'_, Store>) -> Result<Pocket, String> {
+    let item = state.by_id(id)?.ok_or("收纳格已不存在")?;
+    Ok(Pocket {
+        entries: state.pocket_entries(id)?,
+        id: item.id,
+        name: item.name,
+        category: item.category,
+        icon: item.custom_icon.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fresh() -> Store {
+        let dir = tempfile::tempdir().unwrap();
+        Store::at(dir.path().join("pockets.db")).unwrap()
+    }
+
+    #[test]
+    fn create_add_remove_and_list_members() {
+        let s = fresh();
+        let a = s.add("A", "C:/a.exe", "文件", "常用收藏").unwrap();
+        let b = s.add("B", "C:/b.exe", "文件", "常用收藏").unwrap();
+        let p = s
+            .add_item_raw("项目", "pocket://pending", "收纳格", "常用收藏")
+            .unwrap();
+        assert!(s.pocket_add(p.id, a.id, 0).is_ok());
+        assert!(s.pocket_add(p.id, b.id, 1).is_ok());
+        let members = s.pocket_entries(p.id).unwrap();
+        assert_eq!(
+            members.iter().map(|m| m.id).collect::<Vec<_>>(),
+            vec![a.id, b.id]
+        );
+        assert_eq!(s.pocket_owner(a.id).unwrap(), Some(p.id));
+        assert!(s.pocket_remove(p.id, a.id).is_ok());
+        assert_eq!(s.pocket_entries(p.id).unwrap().len(), 1);
+        assert_eq!(s.pocket_all_members().unwrap(), vec![b.id]);
+    }
+
+    #[test]
+    fn reorder_and_renormalize_compact() {
+        let s = fresh();
+        let a = s.add("A", "C:/a.exe", "文件", "c").unwrap();
+        let b = s.add("B", "C:/b.exe", "文件", "c").unwrap();
+        let c = s.add("C", "C:/c.exe", "文件", "c").unwrap();
+        let p = s
+            .add_item_raw("p", "pocket://pending", "收纳格", "c")
+            .unwrap();
+        for (i, x) in [a.id, b.id, c.id].iter().enumerate() {
+            s.pocket_add(p.id, *x, i as i64).unwrap();
+        }
+        s.pocket_reorder(p.id, &[c.id, a.id, b.id]).unwrap();
+        let ids: Vec<i64> = s
+            .pocket_entries(p.id)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, vec![c.id, a.id, b.id]);
+        s.pocket_remove(p.id, a.id).unwrap();
+        s.pocket_renormalize(p.id).unwrap();
+        let ids: Vec<i64> = s
+            .pocket_entries(p.id)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, vec![c.id, b.id]);
+    }
+
+    #[test]
+    fn removing_item_cascades_membership() {
+        let s = fresh();
+        let a = s.add("A", "C:/a.exe", "文件", "c").unwrap();
+        let p = s
+            .add_item_raw("p", "pocket://pending", "收纳格", "c")
+            .unwrap();
+        s.pocket_add(p.id, a.id, 0).unwrap();
+        s.remove(a.id).unwrap();
+        assert!(s.pocket_entries(p.id).unwrap().is_empty());
+    }
+}
