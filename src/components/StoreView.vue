@@ -15,7 +15,11 @@ import type { Catalog, CatalogEntry, InstalledPackage, InstallResult, DownloadPr
 const props = defineProps<{
   installed: InstalledPackage[];
   categories: string[];
+  /** Set by App.vue when a dropped .skpack needs fingerprint confirmation. */
+  pendingTrustPath?: string | null;
+  pendingTrustFp?: string;
 }>();
+void props.pendingTrustFp;
 const emit = defineEmits<{
   (e: "back"): void;
   (e: "changed"): void;
@@ -113,26 +117,6 @@ function toggleTool(id: string) {
   if (s.has(id)) s.delete(id);
   else s.add(id);
   selectedTools.value = s;
-}
-
-async function onDrop(e: DragEvent) {
-  const file = e.dataTransfer?.files?.[0];
-  if (!file || !file.name.endsWith(".skpack")) return;
-  e.preventDefault();
-  const path = await writeTemp(file);
-  if (path) await installFromPath(path, "import");
-}
-async function writeTemp(file: File): Promise<string | null> {
-  // Tauri drag-drop gives us the real path on `currentTarget.__path` in some
-  // builds; when only a File is available, ask Rust for a save location.
-  const anyEl = file as unknown as { path?: string };
-  if (anyEl.path) return anyEl.path;
-  try {
-    const picked = await api.pickSkpack();
-    return picked;
-  } catch {
-    return null;
-  }
 }
 
 async function installFromPath(path: string, source: string, trusted?: string) {
@@ -253,6 +237,14 @@ const toolsOfSelected = computed(() => {
 const isInstalledSelected = computed(() => !!selected.value && installedMap.value.has(selected.value.id));
 
 watch(tab, () => (selected.value = null));
+watch(
+  () => props.pendingTrustPath,
+  async (path) => {
+    if (!path) return;
+    trust.value = { fingerprint: props.pendingTrustFp ?? "", path, id: "", name: "" };
+  },
+  { immediate: true },
+);
 
 onMounted(async () => {
   await refreshCatalog(false);
@@ -266,7 +258,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="store-shell" @dragover.prevent @drop="onDrop">
+  <div class="store-shell">
     <header class="store-head">
       <button class="icon-button" :title="t.back" @click="emit('back')"><ArrowLeft /></button>
       <ShoppingBag /><strong>{{ t.store_title }}</strong>

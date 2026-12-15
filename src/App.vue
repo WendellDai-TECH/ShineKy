@@ -1351,6 +1351,25 @@ async function createPocketFromSelection(itemIds: number[]) {
 function isScreen(name: Screen): boolean {
   return (screen.value as Screen) === name;
 }
+async function installSkpackFromPath(path: string) {
+  try {
+    const result = await api.storeInstall(path, "import", null);
+    if (result.needs_trust) {
+      // Defer to the store view, which owns the trust dialog.
+      pendingTrustPath.value = path;
+      pendingTrustFp.value = result.fingerprint ?? "";
+      void refreshInstalled();
+      screen.value = "store";
+      return;
+    }
+    await refreshInstalled();
+    toast(`已安装 ${result.package.id}@${result.package.version}`);
+  } catch (e) {
+    notifyError(e);
+  }
+}
+const pendingTrustPath = ref<string | null>(null);
+const pendingTrustFp = ref("");
 function openStore() {
   void refreshInstalled();
   screen.value = "store";
@@ -4792,7 +4811,11 @@ onMounted(async () => {
             hoveredIndex !== null ? hoveredIndex : dropTargetCategoryIndex.value;
           dragOverActive.value = false;
           dragTargetCategoryIndex.value = null;
-          void handleDroppedPaths(event.payload.paths, targetIndex);
+          // `.skpack` files dropped anywhere are tool packages → install via the store.
+          const packs = (event.payload.paths as string[]).filter((p) => p.toLowerCase().endsWith(".skpack"));
+          const others = (event.payload.paths as string[]).filter((p) => !p.toLowerCase().endsWith(".skpack"));
+          for (const pack of packs) void installSkpackFromPath(pack);
+          if (others.length) void handleDroppedPaths(others, targetIndex);
         }
       });
     }
@@ -5553,6 +5576,8 @@ onUnmounted(() => {
       <StoreView
         :installed="installedPackages"
         :categories="userCategories"
+        :pending-trust-path="pendingTrustPath"
+        :pending-trust-fp="pendingTrustFp"
         @back="screen = 'home'"
         @changed="reload().then(refreshInstalled)"
         @launch-tool="launchTool"

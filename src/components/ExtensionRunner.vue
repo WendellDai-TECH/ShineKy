@@ -139,7 +139,15 @@ async function mount() {
 onMounted(mount);
 watch(() => props.target, mount);
 onBeforeUnmount(() => {
-  mounted?.unmount();
+  // A tool whose component tree is broken may throw from unmount(); the host
+  // must still tear down its own DOM so the next tool starts clean.
+  try {
+    mounted?.unmount();
+  } catch (e) {
+    console.warn("tool unmount failed", e);
+  }
+  mounted = null;
+  loadToken += 1;
   document.querySelectorAll(".skext-toast").forEach((n) => n.remove());
 });
 </script>
