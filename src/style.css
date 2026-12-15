@@ -100,21 +100,16 @@ html:root {
 }
 .settings-section {
   scroll-margin-top: 12px;
-  padding-bottom: 28px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 24px;
+  padding-bottom: 8px;
+  margin-bottom: 36px;
 }
 .settings-section:last-child {
   border-bottom: 0;
   margin-bottom: 0;
 }
 .settings-section > h1 {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 14px 0 10px;
+  padding: 4px 0 12px;
   margin: 0;
-  background: var(--paper);
 }
 .settings-nav button {
   position: relative;
