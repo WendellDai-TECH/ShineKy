@@ -8,7 +8,7 @@
 
 <p><strong>轻量、本地优先的 Windows 快速启动器，基于 Tauri 2 + Rust + Vue 3 构建</strong></p>
 
-<p>按下 <code>Alt+Space</code> 随时检索启动项、Everything 本地文件、网络搜索与终端命令，或通过左侧分类面板高效管理常用软件、文件夹与网址，单文件免安装运行。
+<p>按下 <code>Alt+Space</code> 随时检索启动项、Everything 本地文件、网络搜索与终端命令，或通过左侧分类面板高效管理常用软件、文件夹与网址；在资源管理器或桌面选中文件后连按两次 <code>Space</code>，即可秒开独立预览窗查看图片、文档、表格、压缩包与音视频，单文件免安装运行。
 
 <p>界面内置 <strong>简体中文、English、日本語、한국어、Deutsch、Español、Français</strong> 7 种语言，默认跟随系统语言，也可在「设置 → 常规」中手动固定；项目名称、分类与路径等个人数据始终保持原样。</p></p>
 
@@ -42,6 +42,7 @@
 - **本地优先、隐私透明** 所有启动项、分类顺序、自定义图标与偏好设置全部保存在本机 `%LOCALAPPDATA%\ShineKy\shineky.db`（SQLite WAL 模式），支持旧表自动无损迁移，无账号体系、无遥测上报。
 - **无损管理与安全备份** 移除启动项或本地图标目录仅解除软件内记录，绝不移动或删除硬盘上的原文件。导入备份恢复前会自动写入带时间戳的安全快照。
 - **双窗口互斥协同** 完整主面板与独立悬浮快速搜索窗互斥切换，既支持可视化分类整理，也满足键盘流毫秒唤起。
+- **全局极速文件预览** 在资源管理器或桌面选中文件/文件夹后默认双击 `Space`（可在设置中自由录制为任意组合键或双击键），弹出独立预览窗；支持图片、文本/代码高亮、Markdown、PDF、Office（docx/xlsx/pptx）、CSV 类 Excel 表格、压缩包列表明细、字体、音视频与文件夹，支持内容自适应窗口、图钉固定置顶与多窗隔离。
 - **零依赖 Everything 本地搜索** 直接通过 Windows 原生 `WM_COPYDATA` 协议与本机运行中的 [Everything](https://www.voidtools.com/) 服务通信，无需额外安装 `ES.exe`，支持 `/all`、`/f`、`/fo` 过滤语法。
 - **原生 Windows 壳层能力** 自动提取 `.exe`、`.dll`、`.lnk` 及文档关联默认应用的高清无箭头图标，完整集成管理员运行、打开方式、原生资源管理器右键菜单与创建桌面快捷方式。
 - **全场景自定义图标体系** 支持提取程序内嵌多图标、文件夹系统图标、网页标题与 Favicon 抓取、文字矢量徽章生成，并内置 360 个离线 Lobe Icons、40,800 个离线 WithIcons（1,200 图标 × 34 种风格按需 Brotli 解压）以及本机自定义图标目录扫描。
@@ -53,6 +54,7 @@
 | --- | --- |
 | **左侧可折叠分类栏与独立布局** | A 方案左侧分类导航，支持收起为仅图标、点击或悬停切换、长按拖动排序。右侧支持平铺、列表、封面三种独立布局，悬停面板按住 `Ctrl + 滚轮` 可等比例缩放平铺图标。 |
 | **快速搜索中心（`Alt+Space`）** | 内置「启动项 / Everything / 网络 / 命令行」四个选项卡，支持独立快捷键直达（`Alt+1`–`Alt+4`）、失焦自动隐藏开关以及与完整窗口的一键互切。 |
+| **全局快捷文件预览（默认双击 `Space`）** | 在资源管理器或桌面选中文件/文件夹后触发可自定义全局快捷键；独立预览窗支持图片、文本/代码高亮、Markdown、PDF、Office（docx/xlsx/pptx）、CSV 类 Excel 表格、压缩包列表明细（zip 原生；7z/rar/tar 通过本机 7-Zip）、字体、音视频与文件夹。窗口按内容自适应并限制在屏幕工作区 92% 内；图钉可固定置顶，固定后继续预览其它文件自动新建窗口；失焦自动隐藏可配置，每个预览窗拥有独立的安全访问白名单。 |
 | **Everything 本地文件检索** | 本机启动 Everything 后即时可用，支持 `F3` 展开最多 100 条结果、回车直接打开、右键在资源管理器中定位所在目录。 |
 | **网络搜索与浏览器选择** | 预置 Google、必应、百度、GitHub 搜索引擎并支持前缀触发（如 `bd 关键词`、`g 关键词`、`gh 关键词`），支持自定义引擎、代理测试与自动检测 Chrome / Edge。 |
 | **独立可见终端命令执行** | 通过 `CREATE_NEW_CONSOLE` 拉起可见的 CMD 或 PowerShell 窗口执行命令，支持切换「执行后保留窗口 / 自动关闭」并持久化命令历史。 |
@@ -70,6 +72,9 @@
 | --- | --- |
 | 显示 / 隐藏快速搜索窗口 | `Alt+Space` |
 | 显示 / 隐藏完整主窗口 | `Alt+Shift+Space`（可在设置中开启双击 `Ctrl` 或双击 `Alt`） |
+| 预览资源管理器 / 桌面选中项 | `Space` × 2（默认，可录制为任意组合键或双击键） |
+| 关闭预览窗 / 释放固定窗口 | `Esc`（或 `Space`） |
+| 预览窗切换同目录同类型文件 | `↑` / `↓` |
 | 直达快速搜索「启动项 / Everything / 网络 / 命令行」 | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` |
 | 切换快速搜索来源 | `Tab` / `Shift+Tab` |
 | 展开快速搜索结果 | `F3` |
@@ -84,6 +89,7 @@
 2. 程序常驻右下角系统托盘（双击打开主窗口，右键菜单包含「打开闪启」「设置」「退出」）。
 3. 将桌面快捷方式、程序、文件夹或 `.url` 直接拖进窗口即可添加，也可以点击顶部「添加」手动创建。
 4. 随时按 `Alt+Space` 呼出快速搜索，输入关键词回车启动。
+5. 在资源管理器选中文件后 400 ms 内连按两次 `Space` 即可预览；`Esc` 关闭，`↑`/`↓` 切换同类文件，标题栏图钉可固定并置顶窗口。
 
 ## 源码构建
 
@@ -136,3 +142,6 @@ ShineKy 基于 [GNU General Public License v3.0（GPL-3.0）](LICENSE) 开源，
 - [rusqlite](https://github.com/rusqlite/rusqlite) / SQLite（MIT / Public Domain）
 - [windows-sys](https://github.com/microsoft/windows-rs)、[serde](https://serde.rs/)、[png](https://github.com/image-rs/image-png)（MIT / Apache-2.0）
 - [rfd](https://github.com/PolyMeilex/rfd)（MIT）与 [brotli-decompressor](https://github.com/dropbox/rust-brotli-decompressor)（BSD-3-Clause / MIT）
+- [@vue-office/docx](https://github.com/501351981/vue-office) / [@vue-office/excel](https://github.com/501351981/vue-office) / [@vue-office/pptx](https://github.com/501351981/vue-office) 与 [vue-demi](https://github.com/vueuse/vue-demi)（MIT）
+- [markdown-it](https://github.com/markdown-it/markdown-it)（MIT）、[highlight.js](https://github.com/highlightjs/highlight.js)（BSD-3-Clause）与 [zip](https://crates.io/crates/zip)（MIT）
+- [7-Zip](https://www.7-zip.org/)（可选外部程序，仅在查看 `.7z` / `.rar` / `.tar` 等压缩包目录时调用本机已安装版本，不随本软件分发）

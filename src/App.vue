@@ -177,6 +177,7 @@ const defaultShortcuts = {
   moveSelectionDown: "ArrowDown",
   dialogJump: "Ctrl+G",
   dialogPanel: "Ctrl+Shift+G",
+  preview: "Double Space",
 };
 type ShortcutAction = Exclude<keyof typeof defaultShortcuts, "sources">;
 // Per-category interface preferences. Every field is optional: a category
@@ -255,6 +256,7 @@ const items = ref<LauncherItem[]>([]),
   dragTargetCategoryIndex = ref<number | null>(null),
   floatingSearch = ref(false),
   closeQuickOnBlur = ref(false),
+  previewCloseOnBlur = ref(true),
   quickVisible = ref(false),
   quickShownAt = ref(0),
   shortcuts = ref({ ...defaultShortcuts }),
@@ -3274,6 +3276,7 @@ function shortcutActionLabel(action: ShortcutAction): string {
     moveSelectionDown: t.value.sc_act_moveSelectionDown,
     dialogJump: t.value.sc_act_dialogJump,
     dialogPanel: t.value.sc_act_dialogPanel,
+    preview: t.value.sc_act_preview,
   };
   return map[action] ?? action;
 }
@@ -3829,10 +3832,10 @@ function recordShortcut(event: KeyboardEvent) {
     if (desktop) void invoke("set_shortcut_recording", { recording: false });
     return true;
   }
-  // A modifier pressed twice within 420ms is recorded as "Double <Mod>",
-  // which lets one action (e.g. show/hide the main window) be triggered by
-  // tapping Ctrl or Alt twice instead of holding a chord.
-  if (["Alt", "Control", "Shift", "Meta"].includes(event.key)) {
+  // A modifier or Space pressed twice within 420ms is recorded as
+  // "Double <Key>", which lets an action be triggered by tapping it twice
+  // instead of holding a chord.
+  if (["Alt", "Control", "Shift", "Meta", " "].includes(event.key)) {
     const now = performance.now();
     if (event.repeat) return true;
     if (modifierTapKey === event.key && now - modifierTapAt < 420) {
@@ -3841,7 +3844,9 @@ function recordShortcut(event: KeyboardEvent) {
           ? "Ctrl"
           : event.key === "Meta"
             ? "Win"
-            : event.key;
+            : event.key === " "
+              ? "Space"
+              : event.key;
       commitShortcut(`Double ${modName}`);
       modifierTapAt = 0;
       modifierTapKey = "";
@@ -3876,6 +3881,7 @@ function commitShortcut(value: string) {
     ["openSelected", shortcuts.value.openSelected],
     ["moveSelectionUp", shortcuts.value.moveSelectionUp],
     ["moveSelectionDown", shortcuts.value.moveSelectionDown],
+    ["preview", shortcuts.value.preview],
   ] as const;
   const existing = bindings
     .filter(([action]) => action !== shortcutRecording.value)
@@ -3912,6 +3918,10 @@ function onQuickWindowBlur() {
 function toggleCloseQuickOnBlur() {
   closeQuickOnBlur.value = !closeQuickOnBlur.value;
   void api.settingsSet("close_quick_on_blur", String(closeQuickOnBlur.value));
+}
+function togglePreviewCloseOnBlur() {
+  previewCloseOnBlur.value = !previewCloseOnBlur.value;
+  void api.settingsSet("preview_close_on_blur", String(previewCloseOnBlur.value));
 }
 function focusQuickInput() {
   window.setTimeout(
@@ -4207,6 +4217,7 @@ async function syncSettings() {
     conf.sidebar_switch_mode === "hover" ? "hover" : "click";
   openMode.value = conf.open_mode === "click" ? "click" : "dblclick";
   closeQuickOnBlur.value = conf.close_quick_on_blur === "true";
+  previewCloseOnBlur.value = conf.preview_close_on_blur !== "false";
   startHidden.value = conf.start_hidden === "true";
   autoCheckUpdates.value = conf.auto_check_updates !== "false";
   updateSource.value =
@@ -4303,6 +4314,7 @@ async function syncSettings() {
       moveSelectionDown: saved?.moveSelectionDown || defaultShortcuts.moveSelectionDown,
       dialogJump: saved?.dialogJump || defaultShortcuts.dialogJump,
       dialogPanel: saved?.dialogPanel || defaultShortcuts.dialogPanel,
+      preview: saved?.preview || defaultShortcuts.preview,
     };
   } catch {
     shortcuts.value = { ...defaultShortcuts };
@@ -6165,6 +6177,39 @@ onUnmounted(() => {
                       : shortcutLabel(shortcuts.dialogPanel)
                   }}
                 </button>
+              </div>
+            </div>
+            <h2>{{ t.sc_group_preview }}</h2>
+            <div class="setting-card">
+              <div class="setting-row">
+                <span
+                  ><strong>{{ t.sc_act_preview }}</strong
+                  ><small class="setting-hint">{{ t.sc_preview_hint }}</small></span
+                >
+                <button
+                  class="shortcut-button"
+                  @click="beginShortcutRecording('preview')"
+                  @keydown="recordShortcut"
+                >
+                  {{
+                    shortcutRecording === "preview"
+                      ? t.press_key
+                      : shortcutLabel(shortcuts.preview)
+                  }}
+                </button>
+              </div>
+              <div class="setting-row">
+                <span
+                  ><strong>{{ t.preview_close_on_blur }}</strong
+                  ><small class="setting-hint">{{ t.preview_close_on_blur_desc }}</small></span
+                >
+                <SpringSwitch
+                  :checked="previewCloseOnBlur"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.preview_close_on_blur"
+                  @toggle="togglePreviewCloseOnBlur"
+                />
               </div>
             </div>
             <p class="note">

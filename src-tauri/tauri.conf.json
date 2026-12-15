@@ -1,6 +1,6 @@
 {
   "productName": "ShineKy",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "identifier": "com.shineky.launcher",
   "bundle": {
     "active": false,
@@ -46,6 +46,24 @@
         "dragDropEnabled": false
       },
       {
+        "label": "preview",
+        "url": "preview.html",
+        "title": "ShineKy 预览",
+        "width": 860,
+        "height": 600,
+        "minWidth": 420,
+        "minHeight": 300,
+        "center": true,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": false,
+        "skipTaskbar": true,
+        "resizable": true,
+        "dragDropEnabled": false
+      },
+      {
         "label": "dialog_panel",
         "title": "ShineKy 文件夹跳转",
         "width": 560,
@@ -63,7 +81,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost 'self'",
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://preview-asset.localhost; media-src 'self' blob: http://preview-asset.localhost; font-src 'self' data: http://preview-asset.localhost; frame-src 'self' http://preview-asset.localhost; connect-src ipc: http://ipc.localhost 'self' http://preview-asset.localhost blob:;",
       "capabilities": ["launcher"]
     }
   }

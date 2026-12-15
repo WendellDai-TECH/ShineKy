@@ -6,6 +6,7 @@
 mod dialog_jump;
 mod everything;
 mod icon;
+mod preview;
 mod shell_actions;
 mod store;
 mod updater;
@@ -158,6 +159,17 @@ static QUICK_SEARCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static MAIN_AUTO_HIDE_ON_BLUR: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
+static PREVIEW_CLOSE_ON_BLUR: AtomicBool = AtomicBool::new(true);
+#[cfg(windows)]
+static LAST_AUTO_PREVIEW_SIZE: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, (u32, u32)>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+#[cfg(windows)]
+static PREVIEW_PINNED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+#[cfg(windows)]
+static PREVIEW_WINDOW_SEQ: AtomicUsize = AtomicUsize::new(0);
+#[cfg(windows)]
 static QUICK_SEARCH_SOURCE: AtomicUsize = AtomicUsize::new(0);
 #[cfg(windows)]
 static SHORTCUT_BINDINGS: OnceLock<std::sync::RwLock<ShortcutBindings>> = OnceLock::new();
@@ -205,13 +217,50 @@ const WM_DIALOG_DRAG_END: u32 = 0x8003;
 static LAST_CTRL_TAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(windows)]
 static LAST_ALT_TAP_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
+#[cfg(windows)]
+static DOUBLE_TAP_KEY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static DOUBLE_TAP_PENDING: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static DOUBLE_TAP_LAST_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(windows)]
 #[cfg(windows)]
 fn now_millis() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+/// Resolve a "Double <Key>" binding to the virtual-key code it watches.
+/// Returns `None` when the binding is not a double-tap form, so any chord
+/// (for example "Ctrl+P") is handled by `shortcut_matches` instead.
+#[cfg(windows)]
+fn double_tap_target(binding: &str) -> Option<u32> {
+    let rest = binding.trim().strip_prefix("Double ")?.trim();
+    if rest.is_empty() || rest.eq_ignore_ascii_case("ctrl") || rest.eq_ignore_ascii_case("alt") {
+        // Modifier double-taps keep their own dedicated path.
+        return None;
+    }
+    let code = match rest.to_ascii_uppercase().as_str() {
+        "SPACE" => 0x20,
+        "ENTER" => 0x0D,
+        "TAB" => 0x09,
+        "ESCAPE" => 0x1B,
+        "ARROWUP" => 0x26,
+        "ARROWDOWN" => 0x28,
+        "ARROWLEFT" => 0x25,
+        "ARROWRIGHT" => 0x27,
+        value if value.len() == 1 && value.as_bytes()[0].is_ascii_alphanumeric() => {
+            value.as_bytes()[0] as u32
+        }
+        value => value
+            .strip_prefix('F')
+            .and_then(|number| number.parse::<u32>().ok())
+            .filter(|number| (1..=24).contains(number))
+            .map(|number| 0x70 + number - 1)?,
+    };
+    Some(code)
 }
 
 #[cfg(windows)]
@@ -337,38 +386,213 @@ fn update_shortcut_bindings(_shortcuts: String) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-struct ShortcutHook(usize);
+const HOOK_HEARTBEAT_MS: u32 = 30_000;
+
+#[cfg(windows)]
+struct ShortcutHook {
+    thread_id: u32,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(windows)]
+fn install_keyboard_hook() -> Result<windows_sys::Win32::UI::WindowsAndMessaging::HHOOK, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_KEYBOARD_LL};
+
+    let hook =
+        unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), std::ptr::null_mut(), 0) };
+    if hook.is_null() {
+        return Err(format!(
+            "注册全局快捷键钩子失败：{}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(hook)
+}
+
+/// Own the low-level keyboard hook on a dedicated message-loop thread.
+///
+/// Windows silently removes a low-level hook when its callback exceeds
+/// [`LowLevelHooksTimeout`] ten times in a row, so the hook is rebuilt on a
+/// 30-second timer while the thread stays alive.
+#[cfg(windows)]
+fn run_hook_thread(ready: std::sync::mpsc::Sender<Result<u32, String>>) {
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, KillTimer, PeekMessageW, SetTimer, TranslateMessage, MSG,
+        PM_NOREMOVE, WM_TIMER,
+    };
+
+    unsafe {
+        let mut message = MSG::default();
+        PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
+    }
+    let thread_id = unsafe { GetCurrentThreadId() };
+    let mut hook = match install_keyboard_hook() {
+        Ok(hook) => hook,
+        Err(error) => {
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    let timer = unsafe { SetTimer(std::ptr::null_mut(), 0, HOOK_HEARTBEAT_MS, None) };
+    eprintln!("Global low-level keyboard hook registered");
+    if ready.send(Ok(thread_id)).is_err() {
+        unsafe {
+            if !hook.is_null() {
+                windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+            }
+        }
+        return;
+    }
+    loop {
+        let mut message = MSG::default();
+        let result = unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) };
+        if result <= 0 {
+            break;
+        }
+        if message.message == WM_TIMER {
+            unsafe {
+                if !hook.is_null() {
+                    windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+                }
+            }
+            match install_keyboard_hook() {
+                Ok(fresh) => {
+                    hook = fresh;
+                    #[cfg(debug_assertions)]
+                    eprintln!("Global keyboard hook heartbeat ok");
+                }
+                Err(error) => {
+                    eprintln!("Global keyboard hook heartbeat failed: {error}");
+                    hook = std::ptr::null_mut();
+                }
+            }
+            continue;
+        }
+        unsafe {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    unsafe {
+        if timer != 0 {
+            KillTimer(std::ptr::null_mut(), timer);
+        }
+        if !hook.is_null() {
+            windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
+        }
+    }
+}
 
 #[cfg(windows)]
 impl ShortcutHook {
     fn install(app: &tauri::AppHandle) -> Result<Self, String> {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_KEYBOARD_LL};
-
         SHORTCUT_APP
             .set(app.clone())
             .map_err(|_| "全局快捷键已经初始化".to_string())?;
-        let hook = unsafe {
-            SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), std::ptr::null_mut(), 0)
-        };
-        if hook.is_null() {
-            eprintln!(
-                "Alt+Space hook registration failed: {}",
-                std::io::Error::last_os_error()
-            );
-            return Err("注册 Alt+Space 全局快捷键失败".into());
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let join = std::thread::Builder::new()
+            .name("shineky-keyboard-hook".into())
+            .spawn(move || run_hook_thread(sender))
+            .map_err(|error| format!("无法启动全局快捷键线程：{error}"))?;
+        match receiver.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(Ok(thread_id)) => Ok(Self {
+                thread_id,
+                join: Some(join),
+            }),
+            Ok(Err(error)) => {
+                let _ = join.join();
+                Err(error)
+            }
+            Err(_) => Err("全局快捷键钩子启动超时".into()),
         }
-        eprintln!("Alt+Space low-level hook registered");
-        Ok(Self(hook as usize))
     }
 }
 
 #[cfg(windows)]
 impl Drop for ShortcutHook {
     fn drop(&mut self) {
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(self.0 as _);
+        let posted = unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                self.thread_id,
+                windows_sys::Win32::UI::WindowsAndMessaging::WM_QUIT,
+                0,
+                0,
+            )
+        };
+        if posted != 0 {
+            if let Some(join) = self.join.take() {
+                let _ = join.join();
+            }
         }
     }
+}
+
+/// Track double-taps for the configured preview key. Returns `true` when the
+/// second tap of a pair arrives inside the window, so the caller can act.
+#[cfg(windows)]
+fn handle_preview_double_tap(vk: u32) -> bool {
+    const DOUBLE_TAP_WINDOW_MS: u64 = 400;
+    let binding = SHORTCUT_BINDINGS
+        .get()
+        .and_then(|lock| lock.read().ok())
+        .map(|b| b.preview.clone())
+        .unwrap_or_default();
+    let Some(target) = double_tap_target(&binding) else {
+        return false;
+    };
+    if vk == target {
+        if !DOUBLE_TAP_PENDING.swap(false, Ordering::AcqRel) {
+            // First tap: arm and wait for the second one.
+            DOUBLE_TAP_PENDING.store(true, Ordering::Release);
+            DOUBLE_TAP_LAST_MS.store(now_millis(), Ordering::Release);
+            DOUBLE_TAP_KEY.store(vk, Ordering::Release);
+            return false;
+        }
+        let now = now_millis();
+        let prev = DOUBLE_TAP_LAST_MS.swap(now, Ordering::AcqRel);
+        if prev > 0 && now.saturating_sub(prev) <= DOUBLE_TAP_WINDOW_MS {
+            DOUBLE_TAP_PENDING.store(false, Ordering::Release);
+            DOUBLE_TAP_LAST_MS.store(0, Ordering::Release);
+            return true;
+        }
+        DOUBLE_TAP_PENDING.store(true, Ordering::Release);
+        DOUBLE_TAP_LAST_MS.store(now, Ordering::Release);
+        return false;
+    }
+    if vk != target {
+        // Any other key cancels the pending double-tap.
+        if DOUBLE_TAP_PENDING.swap(false, Ordering::AcqRel) {
+            DOUBLE_TAP_LAST_MS.store(0, Ordering::Release);
+        }
+    }
+    false
+}
+
+/// True when the foreground window belongs to File Explorer or the desktop,
+/// which are the only surfaces where "preview the selected item" makes sense.
+#[cfg(windows)]
+fn foreground_accepts_preview() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetAncestor, GetClassNameW, GetForegroundWindow, GA_ROOT,
+    };
+
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.is_null() {
+        return false;
+    }
+    let root = unsafe { GetAncestor(foreground, GA_ROOT) };
+    let target = if root.is_null() { foreground } else { root };
+    let mut class = [0u16; 64];
+    let len = unsafe { GetClassNameW(target, class.as_mut_ptr(), class.len() as i32) } as usize;
+    if len == 0 {
+        return false;
+    }
+    let name = String::from_utf16_lossy(&class[..len]);
+    matches!(
+        name.as_str(),
+        "CabinetWClass" | "ExploreWClass" | "ShellTabWindowClass" | "Progman" | "WorkerW"
+    )
 }
 
 #[cfg(windows)]
@@ -386,6 +610,31 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
         let is_key_down = message == WM_KEYDOWN as usize || message == WM_SYSKEYDOWN as usize;
         let key_up = message == WM_KEYUP as usize || message == WM_SYSKEYUP as usize;
         handle_double_modifier_tap(key.vkCode, is_key_down, key_up);
+        // Preview double-tap: only arm on Explorer / desktop, swallow the
+        // second tap so Explorer does not also act on it (Space toggles
+        // selection there).
+        let preview_binding = SHORTCUT_BINDINGS
+            .get()
+            .and_then(|lock| lock.read().ok())
+            .map(|b| b.preview.clone())
+            .unwrap_or_default();
+        if double_tap_target(&preview_binding) == Some(key.vkCode) && is_key_down {
+            let explorer_front = foreground_accepts_preview();
+            if explorer_front {
+                if handle_preview_double_tap(key.vkCode) {
+                    if let Some(app) = SHORTCUT_APP.get() {
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            dispatch_preview_request(handle);
+                        });
+                    }
+                    return 1;
+                }
+                // Swallow the first tap too while in Explorer so the key
+                // never reaches the shell's type-to-search box.
+                return 1;
+            }
+        }
         let foreground = foreground_is_shineky();
         let has_modifier = [0x11, 0x12, 0x10, 0x5B, 0x5C]
             .iter()
@@ -434,6 +683,10 @@ unsafe extern "system" fn keyboard_hook(code: i32, message: usize, data: isize) 
                                     GlobalShortcut::DialogJump => open_dialog_panel(&handle, true),
                                     GlobalShortcut::DialogPanel => {
                                         open_dialog_panel(&handle, false)
+                                    }
+                                    GlobalShortcut::Preview => {
+                                        dispatch_preview_request(handle.clone());
+                                        Ok(())
                                     }
                                     _ => Ok(()),
                                 };
@@ -1158,6 +1411,7 @@ enum GlobalShortcut {
     MoveSelectionDown,
     DialogJump,
     DialogPanel,
+    Preview,
 }
 
 #[cfg(windows)]
@@ -1176,6 +1430,7 @@ impl GlobalShortcut {
             Self::MoveSelectionDown => "move-selection-down".into(),
             Self::DialogJump => "dialog-jump".into(),
             Self::DialogPanel => "dialog-panel".into(),
+            Self::Preview => "preview".into(),
         }
     }
 }
@@ -1198,6 +1453,9 @@ fn matched_shortcut(key_code: u32) -> Option<GlobalShortcut> {
     }
     if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.main_window) {
         return Some(GlobalShortcut::MainWindow);
+    }
+    if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.preview) {
+        return Some(GlobalShortcut::Preview);
     }
     if shortcut_matches(key_code, ctrl, alt, shift, win, &bindings.dialog_panel) {
         return Some(GlobalShortcut::DialogPanel);
@@ -1256,6 +1514,7 @@ struct ShortcutBindings {
     move_selection_down: String,
     dialog_jump: String,
     dialog_panel: String,
+    preview: String,
 }
 
 #[cfg(windows)]
@@ -1276,6 +1535,7 @@ impl Default for ShortcutBindings {
             move_selection_down: "ArrowDown".into(),
             dialog_jump: "Ctrl+G".into(),
             dialog_panel: "Ctrl+Shift+G".into(),
+            preview: "Double Space".into(),
         }
     }
 }
@@ -1343,7 +1603,7 @@ fn shortcut_matches(
 
 #[cfg(all(test, windows))]
 mod shortcut_tests {
-    use super::shortcut_matches;
+    use super::{double_tap_target, shortcut_matches};
 
     #[test]
     fn ctrl_shift_s_does_not_match_ctrl_shift_g() {
@@ -1398,6 +1658,25 @@ mod shortcut_tests {
             0x26, false, false, false, false, "ArrowUp"
         ));
         assert!(shortcut_matches(0x2E, false, false, false, false, "Delete"));
+    }
+
+    #[test]
+    fn double_tap_bindings_resolve_to_virtual_keys() {
+        // The preview hotkey is user-configurable: any "Double <Key>" form is
+        // a double-tap, anything else is an ordinary chord handled by
+        // `shortcut_matches`.
+        assert_eq!(double_tap_target("Double Space"), Some(0x20));
+        assert_eq!(double_tap_target("Double  F4"), Some(0x73));
+        assert_eq!(double_tap_target("Double Q"), Some(b'Q' as u32));
+        assert_eq!(double_tap_target("Double ArrowDown"), Some(0x28));
+        // Modifier double-taps keep their dedicated handler.
+        assert_eq!(double_tap_target("Double Ctrl"), None);
+        assert_eq!(double_tap_target("Double Alt"), None);
+        // Chords are not double-taps.
+        assert_eq!(double_tap_target("Ctrl+P"), None);
+        assert_eq!(double_tap_target("Alt+Space"), None);
+        assert_eq!(double_tap_target("Double "), None);
+        assert_eq!(double_tap_target("Double F26"), None);
     }
 }
 
@@ -2488,6 +2767,7 @@ fn apply_window_appearance(
         app.get_webview_window("main"),
         app.get_webview_window("quick_search"),
         app.get_webview_window("dialog_panel"),
+        app.get_webview_window("preview"),
     ]
     .into_iter()
     .flatten()
@@ -2566,6 +2846,514 @@ fn choose_folder() -> Option<String> {
         .pick_folder()
         .map(|p| p.to_string_lossy().into_owned())
 }
+#[tauri::command]
+fn preview_open(
+    window: tauri::WebviewWindow,
+    path: String,
+    source: Option<String>,
+) -> Result<preview::OpenedPreview, String> {
+    let source: &'static str = match source.as_deref() {
+        Some("desktop") => "desktop",
+        _ => "explorer",
+    };
+    preview::open_for(window.label(), &path, source)
+}
+
+#[tauri::command]
+fn preview_list_dir(path: String) -> Result<preview::DirListing, String> {
+    preview::list_dir(&path)
+}
+
+#[tauri::command]
+async fn preview_list_archive(
+    path: String,
+    inner: Option<String>,
+) -> Result<preview::archive::ArchiveListing, String> {
+    tauri::async_runtime::spawn_blocking(move || preview::archive::list(&path, inner.as_deref()))
+        .await
+        .map_err(|error| format!("读取压缩包线程异常：{error}"))?
+}
+
+#[tauri::command]
+fn preview_read_text(
+    path: String,
+    offset: u64,
+    max_bytes: Option<u64>,
+) -> Result<preview::TextPage, String> {
+    preview::read_text(&path, offset, max_bytes.unwrap_or(256 * 1024))
+}
+
+#[tauri::command]
+fn preview_read_bytes(path: String) -> Result<Vec<u8>, String> {
+    preview::read_bytes(&path)
+}
+
+/// Size the preview window to its content. Called by the webview once it
+/// knows the file's kind and natural size, so the Rust side can consult the
+/// monitor under the cursor and the user's remembered window size.
+#[cfg(windows)]
+#[tauri::command]
+fn preview_resize(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    kind: String,
+    natural: Option<preview::natural_size::NaturalSize>,
+) -> Result<(), String> {
+    let label = window.label().to_string();
+    let scale = window.scale_factor().unwrap_or(1.0) as f32;
+    let area = monitor_work_area_under_cursor(&window);
+    let remembered = remembered_preview_size(&app);
+    let rect = preview::window_fit::fit(natural, remembered, &kind, scale, area);
+    window
+        .set_size(tauri::PhysicalSize::new(rect.width, rect.height))
+        .map_err(|error| format!("无法调整预览窗口尺寸：{error}"))?;
+    window
+        .set_position(tauri::PhysicalPosition::new(rect.x, rect.y))
+        .map_err(|error| format!("无法调整预览窗口位置：{error}"))?;
+    preview_auto_size_set(
+        &label,
+        (
+            (rect.width as f32 / scale).round() as u32,
+            (rect.height as f32 / scale).round() as u32,
+        ),
+    );
+    Ok(())
+}
+
+/// Work area of the monitor the cursor is on, falling back to the primary.
+#[cfg(windows)]
+fn monitor_work_area_under_cursor(window: &tauri::WebviewWindow) -> preview::window_fit::WorkArea {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut point = POINT { x: 0, y: 0 };
+    unsafe { GetCursorPos(&mut point) };
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..unsafe { std::mem::zeroed() }
+    };
+    let (left, top, width, height) = if unsafe { GetMonitorInfoW(monitor, &mut info) } != 0 {
+        let work = info.rcWork;
+        (
+            work.left,
+            work.top,
+            (work.right - work.left).max(1) as u32,
+            (work.bottom - work.top).max(1) as u32,
+        )
+    } else if let Ok(Some(found)) = window.current_monitor() {
+        let position = found.position();
+        let size = found.size();
+        (position.x, position.y, size.width, size.height)
+    } else {
+        (0, 0, 1920, 1080)
+    };
+    preview::window_fit::WorkArea {
+        left,
+        top,
+        width,
+        height,
+    }
+}
+
+/// The user's last preview window size, read from settings.
+#[cfg(windows)]
+fn remembered_preview_size(app: &tauri::AppHandle) -> (u32, u32) {
+    use tauri::Manager;
+    let store = app.state::<store::Store>();
+    let settings = store.settings().unwrap_or_default();
+    settings
+        .get("preview_window_size")
+        .and_then(|value| {
+            let (width, height) = value.split_once('x')?;
+            let width = width.parse::<u32>().ok()?;
+            let height = height.parse::<u32>().ok()?;
+            if width >= 320 && height >= 240 {
+                Some((width, height))
+            } else {
+                None
+            }
+        })
+        .unwrap_or((
+            preview::window_fit::DEFAULT_WIDTH,
+            preview::window_fit::DEFAULT_HEIGHT,
+        ))
+}
+
+/// Persist the preview window size so the next session opens the same way.
+#[cfg(windows)]
+fn remember_preview_size(app: &tauri::AppHandle, width: u32, height: u32) {
+    use tauri::Manager;
+    if width < 320 || height < 240 {
+        return;
+    }
+    let store = app.state::<store::Store>();
+    let _ = store.setting("preview_window_size", &format!("{width}x{height}"));
+}
+
+/// Hysteresis for window resizing: the webview asks before calling
+/// `preview_resize` so same-category walks do not make the window jump.
+#[tauri::command]
+fn preview_should_resize(
+    previous_kind: Option<String>,
+    next_kind: String,
+    previous_natural: Option<preview::natural_size::NaturalSize>,
+    next_natural: Option<preview::natural_size::NaturalSize>,
+) -> bool {
+    preview::window_fit::should_resize(
+        previous_kind.as_deref().unwrap_or(""),
+        &next_kind,
+        previous_natural,
+        next_natural,
+    )
+}
+
+#[cfg(windows)]
+fn preview_is_pinned(label: &str) -> bool {
+    PREVIEW_PINNED
+        .lock()
+        .map(|set| set.contains(label))
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn set_preview_pinned(label: &str, pinned: bool) {
+    if let Ok(mut set) = PREVIEW_PINNED.lock() {
+        if pinned {
+            set.insert(label.to_string());
+        } else {
+            set.remove(label);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn preview_auto_size_set(label: &str, size: (u32, u32)) {
+    if let Ok(mut map) = LAST_AUTO_PREVIEW_SIZE.lock() {
+        map.insert(label.to_string(), size);
+    }
+}
+
+#[cfg(windows)]
+fn preview_auto_size_take(label: &str) -> Option<(u32, u32)> {
+    LAST_AUTO_PREVIEW_SIZE
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(label))
+}
+
+/// Persist the window size, hide the preview and drop its asset allow-list.
+#[cfg(windows)]
+fn hide_preview_window(app: &tauri::AppHandle, label: &str) {
+    set_preview_pinned(label, false);
+    clear_pending_preview(label);
+    if let Some(window) = app.get_webview_window(label) {
+        if let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
+            if scale > 0.0 {
+                let width = (size.width as f64 / scale).round() as u32;
+                let height = (size.height as f64 / scale).round() as u32;
+                let remembered = remembered_preview_size(app);
+                let auto_size = preview_auto_size_take(label);
+                let manually_sized = match auto_size {
+                    Some((auto_w, auto_h)) => {
+                        width.abs_diff(auto_w) > 2 || height.abs_diff(auto_h) > 2
+                    }
+                    None => width != remembered.0 || height != remembered.1,
+                };
+                if manually_sized {
+                    remember_preview_size(app, width, height);
+                }
+            }
+        }
+        let _ = app.emit_to(label, "preview-hidden", ());
+        let _ = window.hide();
+    }
+    preview::protocol::reset(label);
+}
+
+#[tauri::command]
+fn preview_close(window: tauri::WebviewWindow, app: tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        let label = window.label().to_string();
+        set_preview_pinned(&label, false);
+        if label == "preview" {
+            hide_preview_window(&app, &label);
+        } else {
+            let _ = app.emit_to(&label, "preview-hidden", ());
+            preview::protocol::reset(&label);
+            preview_auto_size_take(&label);
+            clear_pending_preview(&label);
+            let _ = window.destroy();
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, app);
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn preview_set_pinned(window: tauri::WebviewWindow, pinned: bool) -> Result<bool, String> {
+    let label = window.label().to_string();
+    set_preview_pinned(&label, pinned);
+    window
+        .set_always_on_top(pinned)
+        .map_err(|error| format!("无法设置预览窗口置顶状态：{error}"))?;
+    if pinned {
+        let _ = window.set_focus();
+    }
+    Ok(pinned)
+}
+/// Resolve the Explorer selection and hand the result to the preview window
+/// (or to the main window until the preview window exists).
+#[cfg(windows)]
+/// Target waiting for the preview webview to finish mounting. The webview
+/// takes it via `preview_take_pending` once its event listener is attached,
+/// so a `--preview` launch never loses the request.
+#[cfg(windows)]
+static PENDING_PREVIEW: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, preview::PreviewTarget>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+#[cfg(windows)]
+fn set_pending_preview(label: &str, target: preview::PreviewTarget) {
+    if let Ok(mut map) = PENDING_PREVIEW.lock() {
+        map.insert(label.to_string(), target);
+    }
+}
+
+#[cfg(windows)]
+fn clear_pending_preview(label: &str) {
+    if let Ok(mut map) = PENDING_PREVIEW.lock() {
+        map.remove(label);
+    }
+}
+
+#[tauri::command]
+fn preview_take_pending(window: tauri::WebviewWindow) -> Option<preview::PreviewTarget> {
+    let label = window.label();
+    match PENDING_PREVIEW.lock() {
+        Ok(mut map) => map.remove(label),
+        Err(poisoned) => poisoned.into_inner().remove(label),
+    }
+}
+/// `--preview <path>` lets the app be driven from the command line (and
+/// gives us a way to test the preview window without stealing focus).
+#[cfg(windows)]
+fn preview_path_from_args() -> Option<String> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg.eq_ignore_ascii_case("--preview") {
+            return args
+                .next()
+                .filter(|value| std::path::Path::new(value).exists());
+        }
+    }
+    None
+}
+
+/// Resolve the Explorer selection and hand the result to the preview window.
+#[cfg(windows)]
+fn dispatch_preview_request(app: tauri::AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let foreground = unsafe { GetForegroundWindow() } as isize;
+    tauri::async_runtime::spawn(async move {
+        let target =
+            tauri::async_runtime::spawn_blocking(move || preview::resolve_target(foreground))
+                .await
+                .unwrap_or_else(|error| {
+                    eprintln!("Preview selection task failed: {error}");
+                    None
+                });
+        match &target {
+            Some(found) => eprintln!("Preview target: {} ({})", found.path, found.source),
+            None => eprintln!("Preview requested but nothing is selected"),
+        }
+        let Some(found) = target else {
+            // Nothing selected: if a preview window is already open, treat
+            // the hotkey as "close"; otherwise stay quiet.
+            for label in preview_window_labels(&app) {
+                if preview_is_pinned(&label) {
+                    continue;
+                }
+                if let Some(window) = app.get_webview_window(&label) {
+                    if window.is_visible().unwrap_or(false) {
+                        hide_preview_window(&app, &label);
+                    }
+                }
+            }
+            return;
+        };
+        if let Err(error) = show_preview_window(&app, &found) {
+            eprintln!("Preview window failed: {error}");
+        }
+    });
+}
+
+/// Bring the preview window up (or reuse it) and tell it what to show.
+#[cfg(windows)]
+fn show_preview_window(
+    app: &tauri::AppHandle,
+    target: &preview::PreviewTarget,
+) -> Result<(), String> {
+    let window = pick_preview_window(app)?;
+    let label = window.label().to_string();
+    let was_visible = window.is_visible().unwrap_or(false);
+    if !was_visible {
+        window
+            .show()
+            .map_err(|error| format!("无法显示预览窗口：{error}"))?;
+    }
+    set_preview_pinned(&label, false);
+    // Temporarily topmost so a fresh preview appears above any pinned window.
+    let _ = window.set_always_on_top(true);
+    set_pending_preview(&label, target.clone());
+    app.emit_to(
+        &label,
+        "preview-target",
+        serde_json::json!({ "path": target.path, "source": target.source }),
+    )
+    .map_err(|error| format!("无法通知预览窗口：{error}"))?;
+    window
+        .set_focus()
+        .map_err(|error| format!("无法聚焦预览窗口：{error}"))?;
+    #[cfg(debug_assertions)]
+    eprintln!("Preview window {label} shown and focused");
+    Ok(())
+}
+
+#[cfg(windows)]
+fn preview_window_labels(app: &tauri::AppHandle) -> Vec<String> {
+    use tauri::Manager;
+    let mut labels: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|label| label.as_str() == "preview" || label.starts_with("preview-"))
+        .cloned()
+        .collect();
+    labels.sort();
+    labels
+}
+
+/// Reuse a hidden/unpinned preview window; when every preview is pinned,
+/// create a new window so the pinned one stays untouched.
+#[cfg(windows)]
+fn pick_preview_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow, String> {
+    let mut hidden: Option<tauri::WebviewWindow> = None;
+    let mut visible: Option<tauri::WebviewWindow> = None;
+    for label in preview_window_labels(app) {
+        if preview_is_pinned(&label) {
+            continue;
+        }
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        if window.is_visible().unwrap_or(false) {
+            if visible.is_none() {
+                visible = Some(window);
+            }
+        } else if hidden.is_none() {
+            hidden = Some(window);
+        }
+    }
+    if let Some(window) = hidden.or(visible) {
+        return Ok(window);
+    }
+    let seq = PREVIEW_WINDOW_SEQ.fetch_add(1, Ordering::AcqRel) + 1;
+    let label = format!("preview-{seq}");
+    create_preview_window(app, &label)
+}
+
+#[cfg(windows)]
+fn create_preview_window(
+    app: &tauri::AppHandle,
+    label: &str,
+) -> Result<tauri::WebviewWindow, String> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App("preview.html".into()))
+        .title("ShineKy 预览")
+        .inner_size(860.0, 600.0)
+        .min_inner_size(420.0, 300.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(false)
+        .skip_taskbar(true)
+        .resizable(true)
+        .visible(false)
+        .build()
+        .map_err(|error| format!("无法创建预览窗口：{error}"))?;
+    attach_preview_window_handlers(&window, app);
+    apply_saved_surface(app, &window);
+    Ok(window)
+}
+
+#[cfg(windows)]
+fn apply_saved_surface(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    let saved = app.state::<store::Store>().settings().unwrap_or_default();
+    let frost = saved.get("frost").map(|v| v == "true").unwrap_or(false);
+    let dark = saved.get("theme").map(|v| v == "dark").unwrap_or(false);
+    let corner = saved
+        .get("corner")
+        .and_then(|v| v.parse::<u8>().ok())
+        .unwrap_or(65);
+    apply_windows_surface(window, frost, dark, corner);
+}
+
+#[cfg(windows)]
+fn attach_preview_window_handlers(window: &tauri::WebviewWindow, app: &tauri::AppHandle) {
+    let label = window.label().to_string();
+    let handle = app.clone();
+    let _ = window.on_window_event(move |event| {
+        if !matches!(event, tauri::WindowEvent::Focused(false)) {
+            return;
+        }
+        if preview_is_pinned(&label) {
+            return;
+        }
+        let label = label.clone();
+        let app = handle.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            if preview_is_pinned(&label) {
+                return;
+            }
+            if let Some(window) = app.get_webview_window(&label) {
+                if window_is_foreground(&window) {
+                    return;
+                }
+                let _ = window.set_always_on_top(false);
+                if PREVIEW_CLOSE_ON_BLUR.load(Ordering::Acquire)
+                    && window.is_visible().unwrap_or(false)
+                {
+                    #[cfg(debug_assertions)]
+                    eprintln!("Preview window {label} auto-hidden after focus loss");
+                    hide_preview_window(&app, &label);
+                }
+            }
+        });
+    });
+}
+
+/// Called from the low-level hook after the preview double-tap resolves.
+#[cfg(windows)]
+#[tauri::command]
+async fn preview_from_selection() -> Result<Option<preview::PreviewTarget>, String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let foreground = unsafe { GetForegroundWindow() } as isize;
+    let target = tauri::async_runtime::spawn_blocking(move || preview::resolve_target(foreground))
+        .await
+        .map_err(|error| format!("读取选中项线程异常：{error}"))?;
+    match &target {
+        Some(found) => eprintln!("Preview target: {} ({})", found.path, found.source),
+        None => eprintln!("Preview requested but nothing is selected"),
+    }
+    Ok(target)
+}
+
 #[tauri::command]
 fn open_dialog_panel_preview(app: tauri::AppHandle) {
     #[cfg(windows)]
@@ -2722,6 +3510,7 @@ fn settings_set(
         "main_auto_hide_on_blur" => {
             MAIN_AUTO_HIDE_ON_BLUR.store(value == "true", Ordering::Release)
         }
+        "preview_close_on_blur" => PREVIEW_CLOSE_ON_BLUR.store(value == "true", Ordering::Release),
         _ => {}
     }
     #[cfg(windows)]
@@ -2800,9 +3589,7 @@ fn restore(app: &tauri::AppHandle) {
 #[cfg(windows)]
 fn force_foreground(window: &tauri::WebviewWindow) {
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::System::Threading::{
-        AttachThreadInput, GetCurrentThreadId,
-    };
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
@@ -2856,12 +3643,22 @@ fn main() {
         MAIN_AUTO_HIDE_ON_BLUR.store(
             saved_settings
                 .get("main_auto_hide_on_blur")
- .map(|v| v == "true")
+                .map(|v| v == "true")
                 .unwrap_or(false),
+            Ordering::Release,
+        );
+        PREVIEW_CLOSE_ON_BLUR.store(
+            saved_settings
+                .get("preview_close_on_blur")
+                .map(|v| v == "true")
+                .unwrap_or(true),
             Ordering::Release,
         );
     }
     tauri::Builder::default()
+        .register_uri_scheme_protocol("preview-asset", |ctx, request| {
+            preview::protocol::handle(ctx.webview_label(), &request)
+        })
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             restore(app);
         }))
@@ -2890,7 +3687,7 @@ fn main() {
                             std::thread::sleep(std::time::Duration::from_millis(120));
                             if let Some(w) = app.get_webview_window("main") {
                                 if !window_is_foreground(&w) {
-                                     let _ = w.hide();
+                                    let _ = w.hide();
                                 }
                             }
                         });
@@ -2962,11 +3759,16 @@ fn main() {
                     app.get_webview_window("main"),
                     app.get_webview_window("quick_search"),
                     app.get_webview_window("dialog_panel"),
+                    app.get_webview_window("preview"),
                 ]
                 .into_iter()
                 .flatten()
                 {
                     apply_windows_surface(&window, frost, dark, corner);
+                }
+
+                if let Some(preview) = app.get_webview_window("preview") {
+                    attach_preview_window_handlers(&preview, app.handle());
                 }
             }
             #[cfg(windows)]
@@ -2981,6 +3783,21 @@ fn main() {
             }
             #[cfg(windows)]
             start_dialog_watcher(app.handle().clone());
+            #[cfg(windows)]
+            if let Some(preview_path) = preview_path_from_args() {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let target = preview::PreviewTarget {
+                        path: preview_path.clone(),
+                        folder: String::new(),
+                        is_dir: std::path::Path::new(&preview_path).is_dir(),
+                        source: "explorer",
+                    };
+                    if let Err(error) = show_preview_window(&handle, &target) {
+                        eprintln!("Preview window failed: {error}");
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -3032,6 +3849,17 @@ fn main() {
             list_dialog_quick_folders,
             get_dialog_info,
             jump_dialog_to_folder,
+            preview_from_selection,
+            preview_open,
+            preview_list_dir,
+            preview_list_archive,
+            preview_read_text,
+            preview_read_bytes,
+            preview_resize,
+            preview_should_resize,
+            preview_close,
+            preview_take_pending,
+            preview_set_pinned,
             open_dialog_panel_preview,
             refocus_dialog_window,
             close_dialog_panel,

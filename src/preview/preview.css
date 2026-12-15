@@ -1,0 +1,273 @@
+/* ShineKy (闪启) - Windows Quick Launcher
+ * Copyright (C) 2026 Wendell Dai
+ * SPDX-License-Identifier: GPL-3.0-only */
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: transparent;
+  overflow: hidden;
+}
+.preview-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--window-bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.preview-titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  cursor: default;
+}
+.preview-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.preview-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52vw;
+}
+.preview-title small {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.preview-actions {
+  display: flex;
+  gap: 4px;
+}
+.preview-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.preview-btn:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.preview-pin {
+  display: inline-grid;
+  place-items: center;
+}
+.preview-pin.is-active {
+  color: var(--accent);
+  background: var(--tint);
+}
+.preview-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.preview-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.preview-state {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 24px;
+  text-align: center;
+}
+.preview-state.is-error {
+  color: #b42318;
+}
+.preview-image-wrap {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  background: var(--soft);
+}
+.preview-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transform-origin: center;
+  transition: transform 80ms ease-out;
+  user-select: none;
+}
+.preview-text {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 14px 18px;
+  overflow: auto;
+  font-family: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--paper);
+  color: var(--ink);
+}
+.preview-caret {
+  opacity: 0.5;
+}
+.preview-frame-wrap {
+  flex: 1;
+  min-height: 0;
+}
+.preview-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #525659;
+}
+.preview-media {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+  background: #0d1117;
+}
+.preview-media audio {
+  width: min(520px, 90%);
+}
+.preview-media video {
+  max-width: 100%;
+  max-height: 100%;
+}
+.media-glyph {
+  font-size: 64px;
+  color: #6e7681;
+}
+.preview-folder {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+}
+.folder-up {
+  display: inline-block;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.folder-up:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+}
+.folder-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+.folder-entry:hover {
+  background: var(--soft);
+  border-color: var(--line);
+}
+.folder-icon {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  display: grid;
+  place-items: center;
+  font-size: 30px;
+}
+.folder-name {
+  font-size: 11.5px;
+  line-height: 1.3;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-height: 2.6em;
+}
+.folder-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.folder-more {
+  padding: 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preview-fallback {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.fallback-glyph {
+  font-size: 56px;
+}
+.preview-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+.footer-path {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.footer-hint {
+  flex: none;
+}

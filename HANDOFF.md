@@ -488,3 +488,14 @@ cargo test --manifest-path .\src-tauri\Cargo.toml
     - **分类转场**：`CategoryPrefs.transition` 支持 7 种模式，在「分类配置 → 行为」页签以 2 列按钮选择，名称按星象/神话对照表本地化（括号内意象说明作为 `title` 悬停提示）：静境承章 Calypso（无动画静切）、墨韵晕章 Nyx（`feDisplacementMap` 墨晕）、叶隙流晖 Eos（9 条错峰百叶）、叠境寻幽 Janus（`perspective` + `rotateX` 空间折进）、月轮舒明 Luna（从点击坐标扩散的圆形蒙版与光环）、碎漪融光 Naiad（噪波置换溶解）、素笺凝韵 Calliope（SVG 描边加粗铺满）。转场层 `.category-transition-layer` 按模式渲染，内容区加 `tr-c-<mode>` 类，`--tr-x`/`--tr-y` 由分类点击坐标注入；全部支持 `prefers-reduced-motion` 降级。
     - **验证**：`npm run build` 与 `cargo build --release` 通过；浏览器端到端确认 7 个转场按钮名称与悬停注释完全对应、切换后 `category_prefs.transition` 正确持久化；实测叶隙流晖触发后内容区带 `tr-c-blinds` 类、生成 9 条百叶、动画结束后层与类名完全清除无残留。
   - **产物**：`ShineKy-v0.1.1-windows-x64-portable.zip`（28.04 MB，SHA256 `ce0d59e1…4165`）、`ShineKy-v0.1.1-windows-x64.exe`（35.67 MB，SHA256 `9a2e7321…4286`）、`SHA256SUMS.txt`；PE 元数据 `FileVersion/ProductVersion=0.1.1`、`LegalCopyright=Copyright (C) 2026 Wendell Dai (GNU GPL-3.0)`；`cargo fmt --check`、`npm run build`、`cargo test` 28/28、`npm run desktop` 全通过，产物启动正常。
+
+## 2026-12-15 全局文件预览与 v0.2.0 发布
+
+- **全局快捷文件预览**：新增独立 `preview` 多窗口预览体系，可在「设置 → 快速搜索 → 文件预览」录制任意组合键或双击键（默认 `Space` × 2）；通过原生 Shell COM（`IShellWindows` + `IShellBrowser` + `IFolderView2::GetSelection`）读取资源管理器/桌面选中项，匹配 Win11 活动标签页。
+- **渲染能力**：图片、文本/代码（highlight.js）、Markdown（markdown-it，禁 HTML）、PDF（WebView2 内置）、音频/视频、字体（FontFace）、Office（`@vue-office/docx/excel/pptx`，xlsx 公式、旧版 xls 转换）、CSV（类 Excel 网格、引号字段与分隔符识别、GB18030/UTF-16/UTF-8 编码探测）、压缩包（ZIP 原生解析；7Z/RAR/TAR 等只读调用本机 7-Zip 列目录）与文件夹。
+- **窗口交互**：窗口按内容自然尺寸自适应（不小于记忆默认尺寸，不超过鼠标所在显示器工作区 92%）；图钉按钮固定并置顶，固定状态为当前窗口临时设置，固定窗口失焦保留；存在固定窗口时再预览其它文件新建窗口；固定窗口聚焦按 `Esc` 释放；失焦自动隐藏可配置（默认开）。
+- **安全**：`preview-asset://` 按预览窗口隔离只读白名单，支持 Range、魔数 MIME、拒绝可执行/脚本扩展名与严格 CSP；多窗口事件改为 `emit_to(window_label)` 定向发送。
+- **修复**：release CSP 阻止 `@vue-office/excel` 的 blob XHR 导致 xlsx 解析失败；UTF-8 中文被 4 字节探测误判 GBK；7-Zip 目录使用 `Attributes = D` 未识别；全局钩子改为独立消息线程 + 30 秒心跳重建。
+- **发布**：版本号统一升级至 `0.2.0`（`package.json` / `package-lock.json` / `Cargo.toml` / `Cargo.lock` / `tauri.conf.json`）；更新 `CHANGELOG.md`、双语 `README`、`site/index.html`（v0.2.0 下载链接、57 项单测、11+ 预览类型指标、3 张预览特性卡、预览交互演示与 7 语言词典 102 键对齐）。
+- **产物**：`ShineKy-v0.2.0-windows-x64-portable.zip`（31,024,005 字节 / 29.6 MB，SHA256 `320cb1c5…4d78`）、`ShineKy-v0.2.0-windows-x64.exe`（40,094,208 字节，SHA256 `2a7624de…f2f94`）、`SHA256SUMS.txt`；PE `FileVersion/ProductVersion=0.2.0`。
+- **验证**：`cargo fmt --check`、`cargo test` 57/57、`npx vue-tsc --noEmit`、`npm run desktop` 与官网词典完整性校验通过。
