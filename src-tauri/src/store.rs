@@ -960,22 +960,46 @@ impl Store {
     /// Remove launcher items and pocket entries belonging to a package. Returns item count.
     pub fn remove_extension_items(&self, pkg_id: &str) -> Result<usize, String> {
         let c = self.lock()?;
-        let pat = format!("skext://{pkg_id}/%");
-        let ids: Vec<i64> = {
+        let pat = format!("skext://{pkg_id}#%");
+        let rows: Vec<(i64, Option<i64>)> = {
             let mut q = c
-                .prepare("SELECT id FROM item WHERE kind='工具' AND target LIKE ?1")
+                .prepare(
+                    "SELECT i.id, (SELECT pocket_id FROM pocket_entry WHERE item_id = i.id)
+                     FROM item i WHERE i.kind='工具' AND i.target LIKE ?1",
+                )
                 .map_err(|e| e.to_string())?;
             let rows = q
-                .query_map([pat.as_str()], |r| r.get::<_, i64>(0))
+                .query_map([pat.as_str()], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?))
+                })
                 .map_err(|e| e.to_string())?;
-            rows.collect::<Result<Vec<i64>, _>>()
+            rows.collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?
         };
+        let ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
+        let pockets_touched: std::collections::HashSet<i64> =
+            rows.iter().filter_map(|(_, p)| *p).collect();
         for id in &ids {
             c.execute("DELETE FROM pocket_entry WHERE item_id=?1", [id])
                 .map_err(|e| e.to_string())?;
             c.execute("DELETE FROM item WHERE id=?1", [id])
                 .map_err(|e| e.to_string())?;
+        }
+        // One package = one pocket: a pocket that only held this package's
+        // tools is now empty and should go away with the package. Pockets the
+        // user filled with other things are left alone.
+        for pid in pockets_touched {
+            let left: i64 = c
+                .query_row(
+                    "SELECT COUNT(*) FROM pocket_entry WHERE pocket_id=?1",
+                    [pid],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            if left == 0 {
+                c.execute("DELETE FROM item WHERE id=?1 AND kind='收纳格'", [pid])
+                    .map_err(|e| e.to_string())?;
+            }
         }
         Ok(ids.len())
     }
@@ -997,7 +1021,7 @@ impl Store {
             std::collections::HashMap::new();
         for t in rows {
             if let Some(rest) = t.strip_prefix("skext://") {
-                if let Some((pkg, tool)) = rest.split_once('/') {
+                if let Some((pkg, tool)) = rest.split_once('#') {
                     out.entry(pkg.to_string())
                         .or_default()
                         .push(tool.to_string());

@@ -44,6 +44,7 @@ pub struct Manifest {
     pub permissions: Vec<String>,
     pub tools: Vec<ManifestTool>,
     /// file name → sha256 hex
+    #[serde(default)]
     pub files: BTreeMap<String, String>,
     #[serde(default, alias = "releaseNotes")]
     pub release_notes: Option<serde_json::Value>,

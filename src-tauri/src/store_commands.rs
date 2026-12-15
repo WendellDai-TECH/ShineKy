@@ -183,6 +183,9 @@ pub struct PlaceRequest {
     pub category: Option<String>,
     /// When Some, tools go into this pocket instead of the category grid.
     pub pocket_id: Option<i64>,
+    /// When Some (and `pocket_id` is None), create a new pocket with this name
+    /// in the target category and put every tool into it: one package = one pocket.
+    pub pocket_name: Option<String>,
 }
 
 #[tauri::command]
@@ -190,7 +193,15 @@ pub fn store_place_tools(
     req: PlaceRequest,
     state: State<'_, Store>,
 ) -> Result<Vec<crate::store::Item>, String> {
-    let pkgs = extensions::list_installed(&state)?;
+    place_tools(&state, &req)
+}
+
+/// Store-level implementation of [`store_place_tools`].
+pub fn place_tools(
+    state: &Store,
+    req: &PlaceRequest,
+) -> Result<Vec<crate::store::Item>, String> {
+    let pkgs = extensions::list_installed(state)?;
     let pkg = pkgs
         .iter()
         .find(|p| p.id == req.package_id)
@@ -202,6 +213,21 @@ pub fn store_place_tools(
         .category
         .clone()
         .unwrap_or_else(|| default_category_name(manifest));
+    let pocket_id = match (req.pocket_id, req.pocket_name.as_deref()) {
+        (Some(id), _) => Some(id),
+        (None, Some(name)) => {
+            let name = if name.trim().is_empty() {
+                localize(&manifest.name)
+            } else {
+                name.trim().to_string()
+            };
+            Some(
+                crate::pockets::pocket_create_in(state, &name, &category, &[])?
+                    .id,
+            )
+        }
+        (None, None) => None,
+    };
     let mut placed = Vec::new();
     for tool_id in &req.tool_ids {
         let Some(tool) = manifest.tools.iter().find(|t| &t.id == tool_id) else {
@@ -218,7 +244,7 @@ pub fn store_place_tools(
             icon.as_deref(),
             None,
         )?;
-        if let Some(pid) = req.pocket_id {
+        if let Some(pid) = pocket_id {
             let _ = state.pocket_add(pid, item.id, state.pocket_len(pid).unwrap_or(0) as i64);
         }
         placed.push(item);
@@ -345,5 +371,175 @@ mod live_tests {
             let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
             assert_eq!(&actual, expected, "package sha256 mismatch");
         }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn store_with_pkg(tools: &[&str]) -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        // `uninstall` touches the on-disk extensions dir; keep it inside the tempdir.
+        std::env::set_var("LOCALAPPDATA", dir.path());
+        let store = Store::at(dir.path().join("place.db")).unwrap();
+        let manifest = serde_json::json!({
+            "id": "app.test.place",
+            "version": "0.1.0",
+            "name": { "zh": "测试工具集", "en": "Test Set" },
+            "description": { "zh": "d", "en": "d" },
+            "tools": tools.iter().enumerate().map(|(i, id)| serde_json::json!({
+                "id": id,
+                "name": { "zh": format!("工具{i}"), "en": format!("Tool{i}") },
+                "description": { "zh": "", "en": "" }
+            })).collect::<Vec<_>>(),
+            "files": {}
+        });
+        store
+            .upsert_extension_record(&serde_json::json!({
+                "id": "app.test.place",
+                "version": "0.1.0",
+                "source": "store",
+                "state": "ok",
+                "manifest": manifest,
+            }))
+            .unwrap();
+        (dir, store)
+    }
+
+    /// One package = one pocket: every tool lands inside a new pocket named
+    /// after the package, and nothing is left loose on the category grid.
+    #[test]
+    fn placing_with_pocket_name_creates_one_pocket_with_all_tools() {
+        let (_dir, store) = store_with_pkg(&["a", "b", "c"]);
+        let placed = place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into(), "b".into(), "c".into()],
+                category: Some("开发工具".into()),
+                pocket_id: None,
+                pocket_name: Some(String::new()),
+            },
+        )
+        .unwrap();
+        assert_eq!(placed.len(), 3);
+
+        let pockets = store.list().unwrap().into_iter().filter(|i| i.category == "开发工具").collect::<Vec<_>>();
+        let pocket = pockets
+            .iter()
+            .find(|i| i.kind == "收纳格")
+            .expect("a pocket must exist in the category");
+        assert_eq!(pocket.name, "测试工具集", "pocket is named after the package");
+        assert_eq!(pocket.target, format!("pocket://{}", pocket.id));
+
+        let members = store.pocket_entries(pocket.id).unwrap();
+        let mut targets: Vec<_> = members.iter().map(|m| m.target.clone()).collect();
+        targets.sort();
+        assert_eq!(
+            targets,
+            vec!["skext://app.test.place#a", "skext://app.test.place#b", "skext://app.test.place#c"]
+        );
+        // Members keep their category but are hidden from the flat grid.
+        for m in &members {
+            assert_eq!(m.category, "开发工具");
+        }
+        assert_eq!(store.extension_placed_tools().unwrap()["app.test.place"].len(), 3);
+    }
+
+    /// Explicit pocket name wins over the package name.
+    #[test]
+    fn placing_with_explicit_pocket_name_uses_it() {
+        let (_dir, store) = store_with_pkg(&["a"]);
+        place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into()],
+                category: None,
+                pocket_id: None,
+                pocket_name: Some("  我的收纳  ".into()),
+            },
+        )
+        .unwrap();
+        let pocket = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|i| i.kind == "收纳格")
+            .unwrap();
+        assert_eq!(pocket.name, "我的收纳");
+    }
+
+    /// Grid placement (no pocket) keeps the old behaviour: loose items only.
+    #[test]
+    fn placing_without_pocket_puts_tools_on_the_grid() {
+        let (_dir, store) = store_with_pkg(&["a", "b"]);
+        place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into(), "b".into()],
+                category: Some("工具".into()),
+                pocket_id: None,
+                pocket_name: None,
+            },
+        )
+        .unwrap();
+        let items = store.list().unwrap().into_iter().filter(|i| i.category == "工具").collect::<Vec<_>>();
+        assert!(items.iter().all(|i| i.kind != "收纳格"));
+        assert_eq!(items.len(), 2);
+    }
+
+    /// Uninstalling removes the package's tools; a pocket that still holds the
+    /// user's own items survives, one that is left empty goes with the package.
+    #[test]
+    fn uninstall_removes_tools_and_only_empty_pockets() {
+        let (_dir, store) = store_with_pkg(&["a", "b"]);
+        place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into(), "b".into()],
+                category: Some("开发工具".into()),
+                pocket_id: None,
+                pocket_name: Some(String::new()),
+            },
+        )
+        .unwrap();
+        let pocket = store.list().unwrap().into_iter().find(|i| i.kind == "收纳格").unwrap();
+        // The user also drops an unrelated item into that pocket.
+        let loose = store.add("记事本", "C:/Windows/notepad.exe", "文件", "开发工具").unwrap();
+        store.pocket_add(pocket.id, loose.id, 0).unwrap();
+
+        crate::extensions::uninstall(&store, "app.test.place").unwrap();
+
+        // Pocket survives: it still holds the user's own item, tools are gone.
+        let left = store.pocket_entries(pocket.id).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, loose.id);
+        assert!(store.list().unwrap().iter().all(|i| !i.target.starts_with("skext://app.test.place")));
+        assert_eq!(store.extension_placed_tools().unwrap().get("app.test.place"), None);
+    }
+
+    #[test]
+    fn uninstall_removes_a_pocket_that_only_held_the_package() {
+        let (_dir, store) = store_with_pkg(&["a"]);
+        place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into()],
+                category: Some("开发工具".into()),
+                pocket_id: None,
+                pocket_name: Some(String::new()),
+            },
+        )
+        .unwrap();
+        assert!(store.list().unwrap().iter().any(|i| i.kind == "收纳格"));
+
+        crate::extensions::uninstall(&store, "app.test.place").unwrap();
+
+        assert!(store.list().unwrap().iter().all(|i| i.kind != "收纳格"));
     }
 }

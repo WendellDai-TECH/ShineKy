@@ -512,7 +512,7 @@ export const api = {
   async storeUninstall(id: string): Promise<number> {
     return isTauri() ? invoke<number>("store_uninstall", { id }) : 0;
   },
-  async storePlaceTools(req: { packageId: string; toolIds: string[]; category?: string | null; pocketId?: number | null }): Promise<LauncherItem[]> {
+  async storePlaceTools(req: { packageId: string; toolIds: string[]; category?: string | null; pocketId?: number | null; pocketName?: string | null }): Promise<LauncherItem[]> {
     return isTauri() ? invoke<LauncherItem[]>("store_place_tools", { req }) : [];
   },
   async storeVerifyAll(): Promise<string[]> {

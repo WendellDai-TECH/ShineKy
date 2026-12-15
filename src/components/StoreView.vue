@@ -32,10 +32,10 @@ const catalog = ref<Catalog | null>(null);
 const search = ref("");
 const selected = ref<CatalogEntry | InstalledPackage | null>(null);
 const selectedTools = ref<Set<string>>(new Set());
-const placeTarget = ref<"new" | "existing" | "pocket">("new");
+const placeTarget = ref<"pocket" | "grid">("pocket");
 const placeCategory = ref("");
-const placePocket = ref<number | null>(null);
-const pockets = ref<{ id: number; name: string }[]>([]);
+const placePocketName = ref("");
+const placedCount = ref(0);
 const busy = ref("");
 const progress = ref<DownloadProgress | null>(null);
 const error = ref("");
@@ -102,14 +102,22 @@ async function refreshCatalog(force = false) {
 function openEntry(e: CatalogEntry) {
   selected.value = e;
   selectedTools.value = new Set();
-  placeTarget.value = "new";
-  placeCategory.value = props.categories[0] ?? "";
-  placePocket.value = pockets.value[0]?.id ?? null;
+  initPlace(e.name);
 }
 function openInstalled(p: InstalledPackage) {
   selected.value = p;
+  initPlace(p.manifest?.name);
+  // Default: every not-yet-placed tool of the package is selected.
+  selectedTools.value = new Set(
+    (p.manifest?.tools ?? []).map((tool) => tool.id).filter((id) => !p.placed_tools.includes(id)),
+  );
+  placedCount.value = p.placed_tools.length;
+}
+function initPlace(name?: Record<string, string>) {
+  placeTarget.value = "pocket";
+  placeCategory.value = props.categories[0] ?? "";
+  placePocketName.value = name ? localize(name) : "";
   selectedTools.value = new Set();
-  placeTarget.value = "new";
 }
 
 function toggleTool(id: string) {
@@ -185,12 +193,16 @@ async function place() {
     await api.storePlaceTools({
       packageId: pkgId,
       toolIds: ids,
-      category: placeTarget.value === "existing" ? placeCategory.value : null,
-      pocketId: placeTarget.value === "pocket" ? placePocket.value : null,
+      category: placeCategory.value || null,
+      pocketName: placeTarget.value === "pocket" ? placePocketName.value : null,
     });
-    notice.value = formatMessage(t.value.store_tools_count, { count: ids.length });
+    notice.value =
+      placeTarget.value === "pocket"
+        ? formatMessage(t.value.store_placed_pocket, { count: ids.length, name: placePocketName.value || pkgId })
+        : formatMessage(t.value.store_tools_count, { count: ids.length });
     emit("changed");
     selectedTools.value = new Set();
+    placedCount.value += ids.length;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -255,12 +267,6 @@ watch(
 
 onMounted(async () => {
   await refreshCatalog(false);
-  try {
-    const list = await api.pocketList();
-    pockets.value = list.map((p) => ({ id: p.id, name: p.name }));
-  } catch {
-    pockets.value = [];
-  }
 });
 </script>
 
@@ -350,15 +356,19 @@ onMounted(async () => {
         <template v-if="isInstalledSelected">
           <button class="primary-button" :disabled="!selectedTools.size || busy === 'place'" @click="place"><Check />{{ t.store_place_tools }}</button>
           <div class="store-place">
-            <label><input v-model="placeTarget" type="radio" value="new" /> {{ t.store_new_category }}</label>
-            <label><input v-model="placeTarget" type="radio" value="existing" /> {{ t.store_existing_category }}</label>
-            <select v-if="placeTarget === 'existing'" v-model="placeCategory">
-              <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
-            </select>
-            <label><input v-model="placeTarget" type="radio" value="pocket" /> {{ t.store_into_pocket }}</label>
-            <select v-if="placeTarget === 'pocket'" v-model="placePocket">
-              <option v-for="p in pockets" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
+            <label class="store-place-row">
+              <input v-model="placeTarget" type="radio" value="pocket" /> {{ t.store_place_pocket }}
+              <input v-model="placePocketName" class="place-name" :placeholder="t.store_pocket_name" maxlength="60" :disabled="placeTarget !== 'pocket'" @click="placeTarget = 'pocket'" />
+            </label>
+            <label class="store-place-row">
+              <input v-model="placeTarget" type="radio" value="grid" /> {{ t.store_place_grid }}
+            </label>
+            <label class="store-place-row">
+              <span>{{ t.store_place_category }}</span>
+              <select v-model="placeCategory">
+                <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
+              </select>
+            </label>
           </div>
           <button class="text-button" @click="api.storeOpenDir(selected.id, selected.version)"><FolderOpen />{{ t.store_open_dir }}</button>
         </template>
@@ -678,6 +688,33 @@ onMounted(async () => {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+.store-place .store-place-row {
+  min-height: 28px;
+}
+.store-place .store-place-row > span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.store-place .store-place-row input[type="text"],
+.store-place .store-place-row input:not([type]) {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+.store-place .place-name:disabled {
+  opacity: 0.45;
+}
+.store-place .store-place-row select {
+  flex: 1;
+  min-width: 0;
 }
 .store-place select {
   height: 26px;

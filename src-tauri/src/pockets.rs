@@ -31,6 +31,17 @@ pub fn pocket_create(
     item_ids: Vec<i64>,
     state: State<'_, Store>,
 ) -> Result<Pocket, String> {
+    pocket_create_in(&state, &name, &category, &item_ids)
+}
+
+/// Store-level implementation of [`pocket_create`] (usable without a Tauri
+/// `State`, e.g. from tests and from the store's "place tools" command).
+pub fn pocket_create_in(
+    state: &Store,
+    name: &str,
+    category: &str,
+    item_ids: &[i64],
+) -> Result<Pocket, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err("收纳格名称不能为空，且需少于 60 字".into());
@@ -41,7 +52,7 @@ pub fn pocket_create(
         category.trim().to_string()
     };
     // A pocket must not contain another pocket (no nesting, by design).
-    for id in &item_ids {
+    for id in item_ids {
         let item = state.by_id(*id)?.ok_or("条目已不存在")?;
         if item.kind == "收纳格" {
             return Err("收纳格不能嵌套另一个收纳格".into());
@@ -51,11 +62,11 @@ pub fn pocket_create(
     let target = format!("pocket://{}", pocket.id);
     state.update_target_only(pocket.id, &target)?;
     let mut order = 0i64;
-    for id in &item_ids {
+    for id in item_ids {
         state.pocket_add(pocket.id, *id, order)?;
         order += 1;
     }
-    pocket_by_id(pocket.id, state)
+    pocket_by_id_in(state, pocket.id)
 }
 
 #[tauri::command]
@@ -174,7 +185,7 @@ fn ensure_pocket(id: i64, state: &Store) -> Result<store::Item, String> {
     Ok(item)
 }
 
-fn pocket_by_id(id: i64, state: State<'_, Store>) -> Result<Pocket, String> {
+fn pocket_by_id_in(state: &Store, id: i64) -> Result<Pocket, String> {
     let item = state.by_id(id)?.ok_or("收纳格已不存在")?;
     Ok(Pocket {
         entries: state.pocket_entries(id)?,
