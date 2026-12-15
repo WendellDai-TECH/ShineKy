@@ -51,12 +51,20 @@ pub fn store_fetch_catalog(force: Option<bool>) -> Result<Catalog, String> {
                     extensions::save_catalog(&c)?;
                     return Ok(c);
                 }
-                Err(e) => last = format!("商店目录格式无效：{e}"),
+                Err(e) => {
+                    // A 404 page is HTML; say so instead of "invalid JSON at 1:1".
+                    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]);
+                    last = if head.trim_start().starts_with('<') {
+                        "商店目录尚未发布（服务器返回了网页而非 JSON）".to_string()
+                    } else {
+                        format!("商店目录格式无效：{e}")
+                    };
+                }
             },
             Err(e) => last = e,
         }
     }
-    Err(format!("无法获取商店目录：{last}"))
+    Err(last)
 }
 
 #[tauri::command]

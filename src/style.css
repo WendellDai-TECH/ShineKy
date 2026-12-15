@@ -4842,11 +4842,8 @@ body[data-theme="dark"] .u013-sw {
 .tool-glyph {
   color: var(--accent);
 }
-.store-entry {
-  margin-top: 6px;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  padding-top: 8px;
+.footer-store.active {
+  color: var(--accent);
 }
 .store-window,
 .ext-window {

@@ -48,7 +48,6 @@ import {
   Command,
   AppWindow,
   Check,
-  PanelLeft,
   ArrowUpRight,
   Info,
   Keyboard,
@@ -5197,16 +5196,6 @@ onUnmounted(() => {
                   translateCategory(name)
                 }}</span>
               </button>
-              <button
-                class="category u417-it store-entry"
-                :class="{ selected: isScreen('store') }"
-                :data-nav-index="categories.length"
-                :title="collapsed ? t.store_title : ''"
-                @pointerdown.stop
-                @click="openStore"
-              >
-                <ShoppingBag /><span class="u417-lb">{{ t.store_title }}</span>
-              </button>
             </div>
           </aside>
           <button
@@ -5520,11 +5509,12 @@ onUnmounted(() => {
       </div>
       <footer>
         <button
-          class="footer-toggle"
-          :title="t.sidebar_collapse"
-          @click="collapsed = !collapsed"
+          class="footer-toggle footer-store"
+          :class="{ active: isScreen('store') }"
+          :title="t.store_title"
+          @click="openStore"
         >
-          <PanelLeft />{{ collapsed ? t.sidebar_expand : t.sidebar_collapse_label }}</button
+          <ShoppingBag />{{ t.store_title }}</button
         ><button class="footer-search" @click="showQuick">
           <Search />{{ t.quick_search }}<kbd>{{
             shortcutLabel(shortcuts.quickSearch)

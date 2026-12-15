@@ -93,7 +93,7 @@ async function refreshCatalog(force = false) {
   try {
     catalog.value = await api.storeFetchCatalog(force);
   } catch (e) {
-    error.value = formatMessage(t.value.store_catalog_failed, { error: e instanceof Error ? e.message : String(e) });
+    error.value = e instanceof Error ? e.message : String(e);
   } finally {
     busy.value = "";
   }
