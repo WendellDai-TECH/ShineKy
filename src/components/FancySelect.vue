@@ -3,39 +3,38 @@
 // Copyright (C) 2026 Wendell Dai
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Dropdown picker with a spring-animated list and a sliding highlight,
-// modelled on Lucian UX/UI Prompt #031 (MIT, Seokwoooo). Supports single
-// and multi select; the trigger shows a badge, a title and a subtitle.
+// Compact pill dropdown, modelled on Lucian UX/UI Prompt #448 (MIT,
+// Seokwoooo): globe icon that spins on change, label that slides up with a
+// blur, list that springs out of the trigger with staggered options.
+// Single and multi select share the same API.
 
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 export interface FancyOption {
   value: string;
   label: string;
-  /** Short badge text (2–3 chars) shown in the coloured square. */
+  /** Short code shown on the right of the option (e.g. "EN"). */
   badge?: string;
-  /** Secondary line under the label. */
+  /** Secondary line (unused in the pill layout; kept for API compatibility). */
   hint?: string;
-  /** CSS colour / gradient for the badge. */
+  /** Unused; kept so callers compiled against #031 keep working. */
   color?: string;
 }
 
 const props = withDefaults(
   defineProps<{
     options: FancyOption[];
-    /** Single mode: string. Multi mode: array of strings. */
     modelValue: string | string[];
     multi?: boolean;
     placeholder?: string;
-    /** Label shown above the trigger. */
     label?: string;
-    /** Text on the trigger when nothing is picked. */
     emptyText?: string;
     disabled?: boolean;
-    /** Max visible rows before the list scrolls. */
     maxRows?: number;
+    /** Stretch the trigger to the full width of its column. */
+    block?: boolean;
   }>(),
-  { multi: false, placeholder: "", label: "", emptyText: "", disabled: false, maxRows: 7 },
+  { multi: false, placeholder: "", label: "", emptyText: "", disabled: false, maxRows: 7, block: false },
 );
 
 const emit = defineEmits<{
@@ -45,13 +44,16 @@ const emit = defineEmits<{
 
 const open = ref(false);
 const active = ref(0);
+const spin = ref(false);
 const dropUp = ref(false);
 const typed = ref("");
 let typedTimer: number | undefined;
-const root = ref<HTMLElement | null>(null);
-const listEl = ref<HTMLElement | null>(null);
+const wrap = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
+const listEl = ref<HTMLElement | null>(null);
+const labelBox = ref<HTMLElement | null>(null);
 const listId = `fancy-${Math.random().toString(36).slice(2, 8)}`;
+const ROW = 38;
 
 const selected = computed<string[]>(() =>
   Array.isArray(props.modelValue) ? props.modelValue : props.modelValue ? [props.modelValue] : [],
@@ -60,39 +62,58 @@ const selectedSet = computed(() => new Set(selected.value));
 const byValue = computed(() => new Map(props.options.map((o) => [o.value, o])));
 const summary = computed(() => {
   const picked = selected.value.map((v) => byValue.value.get(v)?.label ?? v);
-  if (!picked.length) return props.emptyText;
-  return picked.length > 2 ? picked.slice(0, 2).join(" · ") + ` +${picked.length - 2}` : picked.join(" · ");
+  if (!picked.length) return props.emptyText || props.placeholder;
+  return picked.length > 2 ? `${picked[0]} +${picked.length - 1}` : picked.join(" · ");
 });
-const badge = computed(() => {
-  const first = selected.value[0];
-  const o = first !== undefined ? byValue.value.get(first) : undefined;
-  if (o) return { text: o.badge ?? o.label.slice(0, 2), color: o.color ?? "var(--accent)" };
-  return { text: "＋", color: "var(--accent)" };
-});
-const ROW = 46;
-const scrolls = computed(() => props.options.length > props.maxRows);
-const listHeight = computed(() => Math.min(props.options.length, props.maxRows) * ROW + 12);
+const maxH = computed(() => Math.min(props.options.length, props.maxRows) * ROW + 12);
 
-const focused = computed(() => props.options[active.value]);
-const showCheck = (v: string) => selectedSet.value.has(v);
+/** Stacked label spans: the outgoing one slides up & blurs, the new one rises in. */
+const labelPair = ref<{ key: number; text: string }[]>([]);
+let labelSeq = 0;
+watch(
+  summary,
+  (text, old) => {
+    const animating = old !== undefined && old !== text;
+    const prev = labelPair.value[labelPair.value.length - 1];
+    labelPair.value = animating && prev ? [prev, { key: ++labelSeq, text }] : [{ key: ++labelSeq, text }];
+    if (animating) {
+      spin.value = false;
+      requestAnimationFrame(() => (spin.value = true));
+      const stale = prev!.key;
+      window.setTimeout(() => {
+        labelPair.value = labelPair.value.filter((p) => p.key !== stale);
+        fit();
+      }, 420);
+    }
+    fit();
+  },
+  { immediate: true },
+);
 
-function isFocused(v: string) {
-  return focused.value?.value === v;
+/** The trigger hugs its label: measure so the width can animate between values. */
+function fit() {
+  const box = labelBox.value;
+  if (!box) return;
+  if (props.block) {
+    box.style.width = "";
+    return;
+  }
+  const cur = box.querySelector<HTMLElement>("span:not(.is-out)");
+  box.style.width = cur ? `${cur.offsetWidth}px` : "";
 }
 
 function toggle() {
-  if (open.value) close(true);
-  else openList();
+  open.value ? close(true) : openList();
 }
 function openList() {
   if (props.disabled) return;
-  // Flip upwards when there is not enough room below for the list.
   const rect = trigger.value?.getBoundingClientRect();
-  if (rect) dropUp.value = window.innerHeight - rect.bottom < listHeight.value + 24 && rect.top > listHeight.value + 24;
-  open.value = true;
+  if (rect) dropUp.value = window.innerHeight - rect.bottom < maxH.value + 24 && rect.top > maxH.value + 24;
   const first = props.options.findIndex((o) => selectedSet.value.has(o.value));
   active.value = first >= 0 ? first : 0;
+  open.value = true;
   nextTick(() => {
+    fit();
     listEl.value?.focus({ preventScroll: true });
     scrollActiveIntoView();
   });
@@ -104,15 +125,9 @@ function close(refocus: boolean) {
 function scrollActiveIntoView() {
   const el = listEl.value;
   if (!el) return;
-  highlightOffset.value = el.scrollTop;
   const top = active.value * ROW + 6;
   if (top < el.scrollTop) el.scrollTop = top;
   else if (top + ROW > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW - el.clientHeight;
-  highlightOffset.value = el.scrollTop;
-}
-const highlightOffset = ref(0);
-function onListScroll() {
-  highlightOffset.value = listEl.value?.scrollTop ?? 0;
 }
 function pick(v: string) {
   if (props.multi) {
@@ -137,106 +152,106 @@ function onTriggerKey(e: KeyboardEvent) {
   }
 }
 function onListKey(e: KeyboardEvent) {
-  if (e.key === "ArrowDown") {
-    e.preventDefault();
-    active.value = Math.min(props.options.length - 1, active.value + 1);
-    scrollActiveIntoView();
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    active.value = Math.max(0, active.value - 1);
-    scrollActiveIntoView();
-  } else if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    const o = props.options[active.value];
-    if (o) pick(o.value);
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    close(true);
-  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-    // Type-ahead.
+  const n = props.options.length;
+  if (e.key === "ArrowDown") { e.preventDefault(); active.value = (active.value + 1) % n; scrollActiveIntoView(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); active.value = (active.value - 1 + n) % n; scrollActiveIntoView(); }
+  else if (e.key === "Home") { e.preventDefault(); active.value = 0; scrollActiveIntoView(); }
+  else if (e.key === "End") { e.preventDefault(); active.value = n - 1; scrollActiveIntoView(); }
+  else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); const o = props.options[active.value]; if (o) pick(o.value); }
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
+  else if (e.key === "Tab") close(false);
+  else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
     typed.value += e.key.toLowerCase();
     window.clearTimeout(typedTimer);
     typedTimer = window.setTimeout(() => (typed.value = ""), 600);
     const i = props.options.findIndex((o) => o.label.toLowerCase().startsWith(typed.value));
-    if (i >= 0) {
-      active.value = i;
-      scrollActiveIntoView();
-    }
+    if (i >= 0) { active.value = i; scrollActiveIntoView(); }
   }
 }
-function onPointer(e: PointerEvent) {
-  if (!open.value) return;
-  if (root.value?.contains(e.target as Node)) return;
-  close(false);
+function onOutside(e: PointerEvent) {
+  if (open.value && !wrap.value?.contains(e.target as Node)) close(false);
 }
 watch(open, (v) => {
-  if (v) document.addEventListener("pointerdown", onPointer, true);
-  else document.removeEventListener("pointerdown", onPointer, true);
+  if (v) document.addEventListener("pointerdown", onOutside, true);
+  else document.removeEventListener("pointerdown", onOutside, true);
 });
-onMounted(() => document.addEventListener("pointerdown", onPointer, true));
 onBeforeUnmount(() => {
-  document.removeEventListener("pointerdown", onPointer, true);
+  document.removeEventListener("pointerdown", onOutside, true);
   window.clearTimeout(typedTimer);
 });
 </script>
 
 <template>
-  <div ref="root" class="fancy" :class="{ 'is-open': open, 'is-multi': multi }">
+  <div class="fancy" :class="{ 'is-open': open, 'is-multi': multi, 'is-block': block }">
     <span v-if="label" class="fancy-label">{{ label }}</span>
-    <button
-      ref="trigger"
-      type="button"
-      class="fancy-btn"
-      :disabled="disabled"
-      aria-haspopup="listbox"
-      :aria-expanded="open"
-      :aria-controls="listId"
-      @click="toggle"
-      @keydown="onTriggerKey"
-    >
-      <span class="fancy-badge" :style="{ background: badge.color }" aria-hidden="true">{{ badge.text }}</span>
-      <span class="fancy-v">
-        <b>{{ summary }}</b>
-        <small v-if="multi && selected.length">{{ selected.length }} / {{ options.length }}</small>
-        <small v-else-if="!selected.length">{{ placeholder }}</small>
-      </span>
-      <svg class="fancy-car" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 7l4.5 4.5L13.5 7" /></svg>
-    </button>
-    <ul
-      v-show="open"
-      :id="listId"
-      ref="listEl"
-      class="fancy-list"
-      :class="{ 'is-open': open, 'drop-up': dropUp }"
-      role="listbox"
-      :aria-multiselectable="multi"
-      tabindex="-1"
-      :style="{ maxHeight: listHeight + 'px' }"
-      @keydown="onListKey"
-      @scroll.passive="onListScroll"
-    >
-      <li
-        class="fancy-hl"
-        :style="{ transform: `translateY(${active * ROW - highlightOffset}px)` }"
-        aria-hidden="true"
-      />
-      <li
-        v-for="(o, i) in options"
-        :key="o.value"
-        class="fancy-o"
-        :class="{ 'is-focused': isFocused(o.value), 'is-selected': showCheck(o.value) }"
-        role="option"
-        :aria-selected="showCheck(o.value)"
-        @pointermove="active = i"
-        @click.stop="pick(o.value)"
+    <div ref="wrap" class="fancy-w">
+      <button
+        ref="trigger"
+        type="button"
+        class="fancy-b"
+        :disabled="disabled"
+        aria-haspopup="listbox"
+        :aria-expanded="open"
+        :aria-controls="listId"
+        @click="toggle"
+        @keydown="onTriggerKey"
       >
-        <span class="fancy-badge sm" :style="{ background: o.color ?? 'var(--accent)' }" aria-hidden="true">{{ o.badge ?? o.label.slice(0, 2) }}</span>
-        <span class="fancy-o-label">{{ o.label }}</span>
-        <small v-if="o.hint">{{ o.hint }}</small>
-        <svg class="fancy-ck" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9.5l3.5 3.5L14 6" /></svg>
-      </li>
-      <li v-if="!options.length" class="fancy-empty">{{ placeholder }}</li>
-    </ul>
+        <span class="fancy-g" :class="{ 'is-spin': spin }" aria-hidden="true">
+          <svg viewBox="0 0 22 22">
+            <defs>
+              <clipPath :id="listId + 'c'"><circle cx="11" cy="11" r="8.6" /></clipPath>
+            </defs>
+            <circle cx="11" cy="11" r="8.6" />
+            <g :clip-path="`url(#${listId}c)`">
+              <g class="mer">
+                <path d="M-13 2.4c-4.2 2.6-4.2 14.6 0 17.2M-13 2.4c4.2 2.6 4.2 14.6 0 17.2M-5 2.4c-4.2 2.6-4.2 14.6 0 17.2M-5 2.4c4.2 2.6 4.2 14.6 0 17.2M3 2.4c-4.2 2.6-4.2 14.6 0 17.2M3 2.4c4.2 2.6 4.2 14.6 0 17.2M11 2.4c-4.2 2.6-4.2 14.6 0 17.2M11 2.4c4.2 2.6 4.2 14.6 0 17.2M19 2.4c-4.2 2.6-4.2 14.6 0 17.2M19 2.4c4.2 2.6 4.2 14.6 0 17.2M27 2.4c-4.2 2.6-4.2 14.6 0 17.2M27 2.4c4.2 2.6 4.2 14.6 0 17.2" />
+              </g>
+              <path d="M2.6 8.2h16.8M2.6 13.8h16.8" />
+            </g>
+          </svg>
+        </span>
+        <span ref="labelBox" class="fancy-lb">
+          <span
+            v-for="(p, i) in labelPair"
+            :key="p.key"
+            :class="{ 'is-out': labelPair.length > 1 && i === 0, 'is-in': labelPair.length > 1 && i === 1 }"
+          >{{ p.text }}</span>
+        </span>
+        <svg class="fancy-cv" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.6 6 7.6l3-3" /></svg>
+      </button>
+      <ul
+        :id="listId"
+        v-show="open"
+        ref="listEl"
+        class="fancy-p"
+        :class="{ 'is-open': open, 'drop-up': dropUp }"
+        role="listbox"
+        :aria-multiselectable="multi"
+        :aria-activedescendant="options[active] ? listId + 'o' + active : undefined"
+        tabindex="-1"
+        :style="{ maxHeight: maxH + 'px' }"
+        @keydown="onListKey"
+      >
+        <li
+          v-for="(o, i) in options"
+          :id="listId + 'o' + i"
+          :key="o.value"
+          class="fancy-o"
+          :class="{ 'is-act': i === active }"
+          role="option"
+          :aria-selected="selectedSet.has(o.value)"
+          :style="{ '--i': i }"
+          @pointerenter="active = i"
+          @click.stop="pick(o.value)"
+        >
+          <span>{{ o.label }}</span>
+          <em v-if="o.badge">{{ o.badge }}</em>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" /></svg>
+        </li>
+        <li v-if="!options.length" class="fancy-empty">{{ emptyText || placeholder }}</li>
+      </ul>
+    </div>
+    <span class="fancy-live" role="status">{{ summary }}</span>
   </div>
 </template>
 
@@ -245,6 +260,8 @@ onBeforeUnmount(() => {
   position: relative;
   display: grid;
   gap: 6px;
+  justify-items: start;
+  min-width: 0;
 }
 .fancy-label {
   margin: 0 2px;
@@ -252,184 +269,234 @@ onBeforeUnmount(() => {
   font-weight: 700;
   color: var(--muted);
 }
-.fancy-btn {
+.fancy-w {
+  position: relative;
+  max-width: 100%;
+}
+.fancy-b {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  height: 52px;
-  padding: 0 14px;
+  gap: 8px;
+  height: 44px;
+  max-width: 100%;
+  padding: 0 12px 0 10px;
   border: 0;
-  border-radius: 16px;
-  background: var(--soft);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-  box-shadow: inset 0 0 0 1.5px transparent;
-  transition: box-shadow 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.25s;
-}
-.fancy-btn:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1.5px var(--line);
-}
-.fancy.is-open .fancy-btn,
-.fancy-btn:focus-visible {
-  outline: 0;
+  border-radius: 22px;
   background: var(--paper);
-  box-shadow: inset 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--line), 0 6px 16px -10px rgba(7, 20, 41, 0.3);
+  transition: box-shadow 0.2s, transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
-.fancy-btn:disabled {
+.fancy-b:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--muted), 0 8px 18px -10px rgba(7, 20, 41, 0.3);
+}
+.fancy-b:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.fancy-b:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.fancy-b:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.fancy-badge {
-  width: 30px;
-  height: 30px;
+.fancy-g {
+  width: 22px;
+  height: 22px;
   flex: none;
+  color: var(--accent);
+}
+.fancy-g svg {
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.fancy-g .mer {
+  transform: translateX(0);
+}
+.fancy-g.is-spin .mer {
+  animation: fancy-roll 0.9s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.fancy-g.is-spin svg {
+  animation: fancy-tilt 0.9s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+@keyframes fancy-roll {
+  from { transform: translateX(-16px); }
+}
+@keyframes fancy-tilt {
+  30% { transform: rotate(-24deg) scale(1.12); }
+}
+.fancy-lb {
   display: grid;
-  place-items: center;
-  border-radius: 9px;
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: #fff;
-}
-.fancy-badge.sm {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  font-size: 9.5px;
-}
-.fancy-v {
-  flex: 1;
-  min-width: 0;
-}
-.fancy-v b {
-  display: block;
-  font-size: 14.5px;
-  font-weight: 650;
-  white-space: nowrap;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
-  text-overflow: ellipsis;
+  transition: width 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
-.fancy-v small {
-  display: block;
-  font-size: 11.5px;
-  color: var(--muted);
+.fancy-lb > span {
+  grid-area: 1 / 1;
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
+  white-space: nowrap;
+  transition: opacity 0.2s, transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1), filter 0.2s;
 }
-.fancy-car {
-  width: 18px;
-  height: 18px;
+.fancy-lb > span.is-out {
+  opacity: 0;
+  transform: translateY(-10px);
+  filter: blur(2px);
+}
+.fancy-lb > span.is-in {
+  animation: fancy-in 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+@keyframes fancy-in {
+  from { opacity: 0; transform: translateY(10px); filter: blur(2px); }
+}
+.fancy-cv {
+  width: 12px;
+  height: 12px;
+  flex: none;
   fill: none;
   stroke: var(--muted);
-  stroke-width: 2.2;
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: transform 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+  transition: transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
-.fancy.is-open .fancy-car {
+.fancy-b[aria-expanded="true"] .fancy-cv {
   transform: rotate(180deg);
 }
-.fancy-list {
+.fancy-p {
   position: absolute;
   z-index: 50;
   left: 0;
   right: 0;
-  top: calc(100% + 8px);
+  top: 54px;
   margin: 0;
   padding: 6px;
   list-style: none;
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--paper);
-  box-shadow: 0 0 0 1px var(--line), 0 28px 56px -24px rgba(7, 20, 41, 0.35);
+  box-shadow: inset 0 0 0 1px var(--line), 0 22px 44px -18px rgba(7, 20, 41, 0.35), 0 4px 12px -6px rgba(7, 20, 41, 0.2);
+  transform-origin: 50% -32px;
+  transform: scale(0.3) translateY(-8px);
+  opacity: 0;
+  visibility: hidden;
+  outline: none;
   overflow: auto;
   overflow-x: hidden;
-  transform-origin: 50% 0;
-  outline: none;
-  opacity: 0;
-  transform: translateY(-6px) scaleY(0.92);
-  visibility: hidden;
-  transition: opacity 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.45s cubic-bezier(0.34, 1.45, 0.64, 1), visibility 0s 0.45s;
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s, visibility 0s 0.25s;
 }
-.fancy-list.is-open {
+.fancy-p.is-open {
+  transform: none;
   opacity: 1;
-  transform: none;
   visibility: visible;
-  transition: opacity 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+  transition: transform 0.55s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.15s, visibility 0s;
 }
-.fancy-list.drop-up {
+.fancy-p.drop-up {
   top: auto;
-  bottom: calc(100% + 8px);
-  transform-origin: 50% 100%;
-  transform: translateY(6px) scaleY(0.92);
-}
-.fancy-list.drop-up.is-open {
-  transform: none;
-}
-.fancy-hl {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  height: 40px;
-  top: 6px;
-  pointer-events: none;
-  border-radius: 12px;
-  background: var(--soft);
-  transition: transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1);
+  bottom: 54px;
+  transform-origin: 50% calc(100% + 32px);
 }
 .fancy-o {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 46px;
+  gap: 10px;
+  height: 38px;
   padding: 0 10px;
-  border-radius: 12px;
-  cursor: pointer;
+  border-radius: 10px;
   font-size: 14px;
-  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
   user-select: none;
+  opacity: 0;
+  transform: translateY(-6px);
+  transition: background 0.15s, opacity 0.15s, transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
-.fancy-o-label {
+.fancy.is-open .fancy-o {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s, calc(60ms + var(--i) * 30ms), calc(60ms + var(--i) * 30ms);
+}
+.fancy-o:hover,
+.fancy-o.is-act {
+  background: var(--soft);
+}
+.fancy-o > span {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.fancy-o small {
-  font-size: 11.5px;
-  font-weight: 500;
+.fancy-o em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--muted);
 }
-.fancy-ck {
+.fancy-o svg {
+  width: 16px;
+  height: 16px;
   flex: none;
-  width: 18px;
-  height: 18px;
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2.6;
+  stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0;
   transform: scale(0.4);
-  transition: opacity 0.2s, transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1);
+  transition: opacity 0.2s, transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
-.fancy-o.is-selected .fancy-ck {
+.fancy-o[aria-selected="true"] {
+  font-weight: 600;
+}
+.fancy-o[aria-selected="true"] svg {
   opacity: 1;
   transform: none;
 }
 .fancy-empty {
-  padding: 14px 12px;
+  padding: 12px;
   font-size: 12px;
   color: var(--muted);
 }
+.fancy-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* Full-width variant: trigger and list span the column. */
+.fancy.is-block,
+.fancy.is-block .fancy-w,
+.fancy.is-block .fancy-b,
+.fancy.is-block .fancy-lb {
+  width: 100%;
+}
+.fancy.is-block .fancy-lb {
+  justify-items: start;
+}
 @media (prefers-reduced-motion: reduce) {
-  .fancy-list,
-  .fancy-hl,
-  .fancy-car,
-  .fancy-ck,
-  .fancy-btn {
+  .fancy-b,
+  .fancy-lb,
+  .fancy-lb > span,
+  .fancy-cv,
+  .fancy-p,
+  .fancy-o,
+  .fancy-o svg {
     transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
   }
 }
 </style>

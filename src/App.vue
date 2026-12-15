@@ -114,22 +114,22 @@ const defaultUserCategories = [
   "文件目录",
 ];
 const languagePref = ref<UiLanguage | "system">("system");
-const LANG_STYLES: Record<string, [string, string]> = {
-  zh: ["中", "linear-gradient(140deg,#E5484D,#F59E0B)"],
-  en: ["EN", "linear-gradient(140deg,#3D6BFF,#FF6B6B)"],
-  ja: ["日", "linear-gradient(140deg,#FF7A93,#F0264D)"],
-  ko: ["한", "linear-gradient(140deg,#5B8CFF,#E5484D)"],
-  de: ["DE", "linear-gradient(140deg,#F59E0B,#EF4444)"],
-  es: ["ES", "linear-gradient(140deg,#FFB547,#E5484D)"],
-  fr: ["FR", "linear-gradient(140deg,#5B8CFF,#8B6CFF)"],
+/** ISO code shown on the right of each option (the lucian #448 layout). */
+const LANG_CODES: Record<string, string> = {
+  zh: "ZH",
+  en: "EN",
+  ja: "JA",
+  ko: "KO",
+  de: "DE",
+  es: "ES",
+  fr: "FR",
 };
 const languageOptions = computed<FancyOption[]>(() => [
-  { value: "system", label: t.value.lang_system, badge: "OS", color: "linear-gradient(140deg,#22C3A6,#0EA5E9)" },
+  { value: "system", label: t.value.lang_system, badge: "OS" },
   ...LANGUAGE_OPTIONS.map((lang) => ({
     value: lang.code,
     label: lang.label,
-    badge: LANG_STYLES[lang.code]?.[0] ?? lang.code.slice(0, 2).toUpperCase(),
-    color: LANG_STYLES[lang.code]?.[1],
+    badge: LANG_CODES[lang.code] ?? lang.code.slice(0, 2).toUpperCase(),
   })),
 ]);
 const currentLang = computed(() =>
@@ -5673,6 +5673,7 @@ onUnmounted(() => {
                   class="language-select"
                   :options="languageOptions"
                   :model-value="languagePref"
+                  block
                   @update:model-value="changeLanguage($event as UiLanguage | 'system')"
                 />
               </div>

@@ -14,24 +14,6 @@ import { formatMessage, t, uiLanguage } from "../i18n";
 import type { Catalog, CatalogEntry, InstalledPackage, InstallResult, DownloadProgress } from "../types";
 import FancySelect, { type FancyOption } from "./FancySelect.vue";
 
-const CAT_COLORS = [
-  "linear-gradient(140deg,#3D6BFF,#FF6B6B)",
-  "linear-gradient(140deg,#22C3A6,#0EA5E9)",
-  "linear-gradient(140deg,#FF7A93,#F0264D)",
-  "linear-gradient(140deg,#FFB547,#E5484D)",
-  "linear-gradient(140deg,#5B8CFF,#8B6CFF)",
-  "linear-gradient(140deg,#F472B6,#FB7185)",
-  "linear-gradient(140deg,#34D399,#0EA5E9)",
-];
-const catOptions = computed<FancyOption[]>(() =>
-  props.categories.map((c, i) => ({
-    value: c,
-    label: c,
-    badge: c === "常用收藏" ? "★" : c.slice(0, 2),
-    color: c === '常用收藏' ? 'linear-gradient(140deg,#F59E0B,#EF4444)' : CAT_COLORS[i % CAT_COLORS.length],
-  })),
-);
-
 const props = defineProps<{
   installed: InstalledPackage[];
   categories: string[];
@@ -66,6 +48,9 @@ const confirmUninstall = ref<InstalledPackage | null>(null);
 const entries = computed(() => catalog.value?.packages ?? []);
 const installedMap = computed(() => new Map(props.installed.map((p) => [p.id, p])));
 const updates = computed(() => props.installed.filter((p) => p.has_update));
+const catOptions = computed<FancyOption[]>(() =>
+  props.categories.map((c) => ({ value: c, label: c, badge: c === "常用收藏" ? "★" : undefined })),
+);
 
 const featured = computed(() => {
   const q = search.value.trim().toLowerCase();
@@ -393,6 +378,7 @@ onMounted(async () => {
             :options="catOptions"
             :model-value="[...pocketCategories]"
             multi
+            block
             :label="t.store_add_to_category"
             :empty-text="t.store_pick_categories"
             :max-rows="9"
@@ -442,6 +428,7 @@ onMounted(async () => {
               :options="catOptions"
               v-model="addSheetPick"
               multi
+              block
               :label="t.store_add_to_category"
               :empty-text="t.store_pick_categories"
               :max-rows="9"
@@ -748,9 +735,6 @@ onMounted(async () => {
   flex-basis: 100%;
   color: var(--muted);
   font-weight: 500;
-}
-.store-cat-select {
-  width: 100%;
 }
 /* Add-to-category sheet (teleported to body so nothing in the store view can
    clip or cover it). */

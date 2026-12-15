@@ -4548,15 +4548,6 @@ body[data-theme="dark"] .u013-sw {
   flex: none;
   min-width: 168px;
   max-width: 100%;
-  min-height: 34px;
-  padding: 5px 30px 5px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
 }
 .shortcut-button,
 .switch-button {
