@@ -975,8 +975,17 @@ async function startDownloadAndApplyUpdate() {
     updateDownloading.value = false;
   }
 }
-function closeTitlebarMenus() {
+function closeTitlebarMenus(event?: Event) {
   closeContextMenu();
+  // Clicking inside the overflow menu must not close it before the item's own
+  // click handler runs; otherwise the menu unmounts on pointerdown and the
+  // click lands on whatever is underneath.
+  if (
+    event?.target instanceof Element &&
+    event.target.closest(".titlebar-more-menu, .titlebar-more-wrap")
+  ) {
+    return;
+  }
   moreMenuOpen.value = false;
 }
 function splitShortcutKeys(shortcut: string) {
