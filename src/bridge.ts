@@ -42,6 +42,7 @@ export const api = {
     category = "常用收藏",
     customIcon?: string | null,
     coverImage?: string | null,
+    runAsAdmin?: boolean,
   ): Promise<LauncherItem> {
     if (isTauri())
       return invoke<LauncherItem>("add_item", {
@@ -51,6 +52,7 @@ export const api = {
         category,
         customIcon: customIcon ?? null,
         coverImage: coverImage ?? null,
+        runAsAdmin: runAsAdmin ?? false,
       });
     const items = loadDemo();
     const row = {
@@ -62,6 +64,7 @@ export const api = {
       icon: customIcon || undefined,
       custom_icon: customIcon || undefined,
       cover_image: coverImage || undefined,
+      run_as_admin: runAsAdmin ?? false,
       created_at: Date.now(),
       last_launched: null,
     };
@@ -78,6 +81,7 @@ export const api = {
     customIcon?: string | null,
     coverImage?: string | null,
     clearCover = false,
+    runAsAdmin?: boolean,
   ): Promise<LauncherItem> {
     if (isTauri())
       return invoke<LauncherItem>("update_item", {
@@ -89,6 +93,7 @@ export const api = {
         customIcon: customIcon === undefined ? null : customIcon,
         coverImage: coverImage === undefined ? null : coverImage,
         clearCover,
+        runAsAdmin: runAsAdmin ?? false,
       });
     const items = loadDemo();
     const idx = items.findIndex((x) => x.id === id);
@@ -111,6 +116,7 @@ export const api = {
       icon: nextIcon,
       custom_icon: nextIcon,
       cover_image: nextCover,
+      run_as_admin: runAsAdmin ?? items[idx].run_as_admin ?? false,
     };
     items[idx] = updated;
     localStorage.setItem(demoKey, JSON.stringify(items));

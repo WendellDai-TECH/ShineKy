@@ -22,6 +22,8 @@ pub struct Item {
     pub custom_icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_image: Option<String>,
+    #[serde(default)]
+    pub run_as_admin: bool,
     pub created_at: i64,
     pub last_launched: Option<i64>,
 }
@@ -319,6 +321,13 @@ impl Store {
             conn.execute("ALTER TABLE item ADD COLUMN cover_image TEXT", [])
                 .map_err(|e| format!("升级本地数据失败：{e}"))?;
         }
+        if !has_column("run_as_admin")? {
+            conn.execute(
+                "ALTER TABLE item ADD COLUMN run_as_admin INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| format!("升级本地数据失败：{e}"))?;
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -338,13 +347,14 @@ impl Store {
             icon: None,
             custom_icon: r.get(7)?,
             cover_image: r.get(8)?,
+            run_as_admin: r.get::<_, i64>(9)? != 0,
             created_at: r.get(5)?,
             last_launched: r.get(6)?,
         })
     }
     pub fn list(&self) -> Result<Vec<Item>, String> {
         let c = self.lock()?;
-        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched,custom_icon,cover_image FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
+        let mut q=c.prepare("SELECT id,name,target,category,kind,created_at,last_launched,custom_icon,cover_image,run_as_admin FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC").map_err(|e|e.to_string())?;
         let result = q
             .query_map([], Self::decode)
             .map_err(|e| e.to_string())?
@@ -403,6 +413,7 @@ impl Store {
             category,
             custom_icon,
             None,
+            false,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -415,6 +426,7 @@ impl Store {
         category: &str,
         custom_icon: Option<&str>,
         cover_image: Option<&str>,
+        run_as_admin: bool,
     ) -> Result<Item, String> {
         let c = self.lock()?;
         if name.trim().is_empty()
@@ -434,8 +446,8 @@ impl Store {
         let normalized_icon = normalize_custom_icon(custom_icon)?;
         let normalized_cover = normalize_cover_image(cover_image)?;
         c.execute(
-            "INSERT INTO item(name,target,category,kind,created_at,custom_icon,cover_image) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-            params![name, target, category, kind, now(), normalized_icon, normalized_cover],
+            "INSERT INTO item(name,target,category,kind,created_at,custom_icon,cover_image,run_as_admin) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![name, target, category, kind, now(), normalized_icon, normalized_cover, run_as_admin],
         )
         .map_err(|e| {
             if e.to_string().contains("UNIQUE") {
@@ -497,6 +509,7 @@ impl Store {
             custom_icon,
             None,
             false,
+            false,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -511,6 +524,7 @@ impl Store {
         custom_icon: Option<&str>,
         cover_image: Option<&str>,
         clear_cover: bool,
+        run_as_admin: bool,
     ) -> Result<Item, String> {
         let c = self.lock()?;
         if name.trim().is_empty()
@@ -532,35 +546,35 @@ impl Store {
             let normalized_icon = normalize_custom_icon(Some(icon_raw))?;
             if clear_cover {
                 c.execute(
-                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, cover_image=NULL WHERE id=?6",
-                    params![name, target, kind, category, normalized_icon, id],
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, cover_image=NULL, run_as_admin=?7 WHERE id=?6",
+                    params![name, target, kind, category, normalized_icon, id, run_as_admin],
                 )
             } else if let Some(cover) = normalized_cover {
                 c.execute(
-                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, cover_image=?6 WHERE id=?7",
-                    params![name, target, kind, category, normalized_icon, cover, id],
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, cover_image=?6, run_as_admin=?8 WHERE id=?7",
+                    params![name, target, kind, category, normalized_icon, cover, id, run_as_admin],
                 )
             } else {
                 c.execute(
-                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5 WHERE id=?6",
-                    params![name, target, kind, category, normalized_icon, id],
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, custom_icon=?5, run_as_admin=?7 WHERE id=?6",
+                    params![name, target, kind, category, normalized_icon, id, run_as_admin],
                 )
             }
         } else {
             if clear_cover {
                 c.execute(
-                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, cover_image=NULL WHERE id=?5",
-                    params![name, target, kind, category, id],
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, cover_image=NULL, run_as_admin=?6 WHERE id=?5",
+                    params![name, target, kind, category, id, run_as_admin],
                 )
             } else if let Some(cover) = normalized_cover {
                 c.execute(
-                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, cover_image=?5 WHERE id=?6",
-                    params![name, target, kind, category, cover, id],
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, cover_image=?5, run_as_admin=?7 WHERE id=?6",
+                    params![name, target, kind, category, cover, id, run_as_admin],
                 )
             } else {
                 c.execute(
-                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4 WHERE id=?5",
-                    params![name, target, kind, category, id],
+                    "UPDATE item SET name=?1, target=?2, kind=?3, category=?4, run_as_admin=?6 WHERE id=?5",
+                    params![name, target, kind, category, id, run_as_admin],
                 )
             }
         }
@@ -581,7 +595,7 @@ impl Store {
     }
     fn get(c: &Connection, id: i64) -> Result<Option<Item>, String> {
         c.query_row(
-            "SELECT id,name,target,category,kind,created_at,last_launched,custom_icon,cover_image FROM item WHERE id=?1",
+            "SELECT id,name,target,category,kind,created_at,last_launched,custom_icon,cover_image,run_as_admin FROM item WHERE id=?1",
             [id],
             Self::decode,
         )
@@ -674,7 +688,7 @@ impl Store {
                 continue;
             }
             match c.execute(
-                "INSERT INTO item(name,target,category,kind,created_at,last_launched,custom_icon,cover_image) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                "INSERT INTO item(name,target,category,kind,created_at,last_launched,custom_icon,cover_image,run_as_admin) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
                 params![
                     name,
                     target,
@@ -683,7 +697,8 @@ impl Store {
                     if item.created_at > 0 { item.created_at } else { now() },
                     item.last_launched,
                     normalize_custom_icon(item.custom_icon.as_deref()).ok().flatten(),
-                    normalize_cover_image(item.cover_image.as_deref()).ok().flatten()
+                    normalize_cover_image(item.cover_image.as_deref()).ok().flatten(),
+                    item.run_as_admin
                 ],
             ) {
                 Ok(_) => restored_items += 1,

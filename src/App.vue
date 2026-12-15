@@ -1233,6 +1233,7 @@ const addDialogOpen = ref(false),
   addCustomIcon = ref<string | null>(null),
   addCoverImage = ref<string | null>(null),
   addCoverCleared = ref(false),
+  addRunAsAdmin = ref(false),
   addOriginalIcon = ref<string | null>(null),
   iconCandidates = ref<IconCandidate[]>([]),
   pickedIconCandidates = ref<IconCandidate[]>([]),
@@ -1930,6 +1931,7 @@ async function add() {
   resetIconPickerState(null, null);
   addCoverImage.value = null;
   addCoverCleared.value = false;
+  addRunAsAdmin.value = false;
   addDialogOpen.value = true;
 }
 function editItem(x: LauncherItem) {
@@ -1944,6 +1946,7 @@ function editItem(x: LauncherItem) {
   resetIconPickerState(x.custom_icon || null, x.icon || null);
   addCoverImage.value = x.cover_image || null;
   addCoverCleared.value = false;
+  addRunAsAdmin.value = Boolean(x.run_as_admin);
   addDialogOpen.value = true;
 }
 async function pickCoverImageFile() {
@@ -1975,10 +1978,15 @@ async function addBrowse() {
   }
 }
 function closeAdd() {
+  // Only ask when the user actually typed or picked something.
+  if (addName.value.trim() || addTarget.value.trim() || addCoverImage.value) {
+    if (!window.confirm(t.value.discard_changes)) return;
+  }
   editingItemId.value = null;
   addType.value = desktop ? "文件" : "网址";
   addCoverImage.value = null;
   addCoverCleared.value = false;
+  addRunAsAdmin.value = false;
   addDialogOpen.value = false;
 }
 async function saveItem() {
@@ -2005,6 +2013,7 @@ async function saveItem() {
         addCustomIcon.value ?? "",
         addCoverImage.value ?? "",
         addCoverCleared.value,
+        addRunAsAdmin.value,
       );
       toast(t.value.toast_item_updated);
     } else {
@@ -2015,6 +2024,7 @@ async function saveItem() {
         itemCategory.value,
         addCustomIcon.value,
         addCoverImage.value,
+        addRunAsAdmin.value,
       );
       toast(t.value.toast_item_added);
     }
@@ -2024,6 +2034,7 @@ async function saveItem() {
     resetIconPickerState(null, null);
     addCoverImage.value = null;
     addCoverCleared.value = false;
+    addRunAsAdmin.value = false;
     addDialogOpen.value = false;
   } catch (e) {
     notifyError(e);
@@ -6786,7 +6797,7 @@ onUnmounted(() => {
       </footer>
       </div>
     </div>
-    <div v-if="addDialogOpen" class="modal-backdrop" @click.self="closeAdd">
+    <div v-if="addDialogOpen" class="modal-backdrop">
       <section
         class="sheet item-editor-sheet"
         role="dialog"
@@ -7405,6 +7416,19 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
+          <div v-if="addType === '文件'" class="setting-row run-admin-row">
+            <span class="stack-cell"
+              >{{ t.run_as_admin_label
+              }}<small>{{ t.run_as_admin_desc }}</small></span
+            >
+            <SpringSwitch
+              :checked="addRunAsAdmin"
+              :on-label="t.on"
+              :off-label="t.off"
+              :aria-label="t.run_as_admin_label"
+              @toggle="addRunAsAdmin = $event"
+            />
+          </div>
           <p>{{ t.remove_safe_note }}</p>
           </div>
           <div class="sheet-foot">
@@ -7865,13 +7889,13 @@ onUnmounted(() => {
     <div
       v-if="categoryConfigOpen"
       class="modal-backdrop"
-      @click.self="closeCategoryConfig"
     >
       <section
         class="sheet category-config-sheet"
         role="dialog"
         aria-modal="true"
         :aria-label="t.catcfg_cfg"
+        @keydown.esc="closeCategoryConfig"
       >
         <header class="sheet-head">
           <strong

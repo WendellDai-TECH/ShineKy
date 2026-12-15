@@ -1483,6 +1483,7 @@ fn add_item(
     category: String,
     custom_icon: Option<String>,
     cover_image: Option<String>,
+    run_as_admin: Option<bool>,
     state: tauri::State<'_, store::Store>,
 ) -> Result<store::Item, String> {
     let n = name.trim();
@@ -1518,6 +1519,7 @@ fn add_item(
         category.trim(),
         custom_icon.as_deref(),
         cover_image.as_deref(),
+        run_as_admin.unwrap_or(false),
     )?;
     item.icon = item
         .custom_icon
@@ -1535,6 +1537,7 @@ fn update_item(
     custom_icon: Option<String>,
     cover_image: Option<String>,
     clear_cover: Option<bool>,
+    run_as_admin: Option<bool>,
     state: tauri::State<'_, store::Store>,
 ) -> Result<store::Item, String> {
     let n = name.trim();
@@ -1572,6 +1575,7 @@ fn update_item(
         custom_icon.as_deref(),
         cover_image.as_deref(),
         clear_cover.unwrap_or(false),
+        run_as_admin.unwrap_or(false),
     )?;
     item.icon = item
         .custom_icon
@@ -2472,6 +2476,9 @@ fn launch_item(id: i64, state: tauri::State<'_, store::Store>) -> Result<(), Str
     let resolved = resolve_target_path(&item.target, &state);
     if resolved.starts_with("https://") || resolved.starts_with("http://") {
         launch_url_with_preference(&resolved, &state)?;
+    } else if item.run_as_admin {
+        // Persisted per-item preference: always elevate on launch.
+        shell_actions::run_as_admin(&resolved)?;
     } else {
         launch(&resolved)?;
     }

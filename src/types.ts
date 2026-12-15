@@ -12,6 +12,7 @@ export interface LauncherItem {
   icon?: string;
   custom_icon?: string;
   cover_image?: string;
+  run_as_admin?: boolean;
   created_at: number;
   last_launched: number | null;
 }
