@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod backup;
+mod backup_commands;
 mod dialog_jump;
 mod everything;
 mod icon;
@@ -2092,43 +2094,6 @@ fn check_invalid_items(state: tauri::State<'_, store::Store>) -> Result<Vec<stor
     Ok(invalid)
 }
 #[tauri::command]
-fn backup_export(state: tauri::State<'_, store::Store>) -> Result<Option<String>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .set_file_name("shineky-backup.json")
-        .add_filter("ShineKy 备份文件", &["json"])
-        .save_file()
-    else {
-        return Ok(None);
-    };
-    let json = state.export_backup_json()?;
-    std::fs::write(&path, json).map_err(|e| format!("写入备份文件失败：{e}"))?;
-    Ok(Some(path.to_string_lossy().into_owned()))
-}
-#[tauri::command]
-fn backup_restore(
-    state: tauri::State<'_, store::Store>,
-) -> Result<Option<store::BackupRestoreSummary>, String> {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("ShineKy 备份文件", &["json"])
-        .pick_file()
-    else {
-        return Ok(None);
-    };
-    let raw = std::fs::read_to_string(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
-    let backup_dir = store::Store::data_dir()?.join("backups");
-    std::fs::create_dir_all(&backup_dir).map_err(|e| format!("无法创建安全备份目录：{e}"))?;
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let safety_path = backup_dir.join(format!("pre-restore-{ts}.json"));
-    let current_json = state.export_backup_json()?;
-    std::fs::write(&safety_path, current_json)
-        .map_err(|e| format!("写入恢复前安全备份失败：{e}"))?;
-    let summary = state.import_backup_json(&raw, safety_path.to_string_lossy().into_owned())?;
-    Ok(Some(summary))
-}
-#[tauri::command]
 fn detect_browsers() -> Vec<DetectedBrowser> {
     let mut found = Vec::new();
     let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
@@ -3822,8 +3787,9 @@ fn main() {
             reassign_category,
             reorder_items,
             check_invalid_items,
-            backup_export,
-            backup_restore,
+            backup_commands::backup_export,
+            backup_commands::backup_probe,
+            backup_commands::backup_restore,
             detect_browsers,
             open_web_url,
             search_everything,

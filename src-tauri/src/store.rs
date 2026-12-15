@@ -328,6 +328,18 @@ impl Store {
             )
             .map_err(|e| format!("升级本地数据失败：{e}"))?;
         }
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS extension(
+                id TEXT PRIMARY KEY,
+                version TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'store',
+                fingerprint TEXT,
+                state TEXT NOT NULL DEFAULT 'ok',
+                installed_at INTEGER NOT NULL,
+                manifest_json TEXT
+            );",
+        )
+        .map_err(|e| format!("初始化扩展表失败：{e}"))?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -653,6 +665,71 @@ impl Store {
             )
             .map_err(|e| format!("更新分类失败：{e}"))
     }
+    /// Items only, serialised as JSON (the container stores items and settings separately).
+    pub fn export_items_json(&self) -> Result<Vec<Item>, String> {
+        self.list()
+    }
+
+    pub fn list_extensions(&self) -> Result<Vec<serde_json::Value>, String> {
+        let c = self.lock()?;
+        let mut q = c
+            .prepare("SELECT id,version,source,fingerprint,state,installed_at,manifest_json FROM extension ORDER BY installed_at")
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([], |r| {
+                Ok(serde_json::json!({
+                    "id": r.get::<_, String>(0)?,
+                    "version": r.get::<_, String>(1)?,
+                    "source": r.get::<_, String>(2)?,
+                    "fingerprint": r.get::<_, Option<String>>(3)?,
+                    "state": r.get::<_, String>(4)?,
+                    "installed_at": r.get::<_, i64>(5)?,
+                    "manifest": r.get::<_, Option<String>>(6)?.and_then(|m| serde_json::from_str::<serde_json::Value>(&m).ok()),
+                }))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        Ok(rows)
+    }
+
+    pub fn extension_record_exists(&self, id: &str) -> bool {
+        self.lock()
+            .and_then(|c| {
+                let mut q = c
+                    .prepare("SELECT 1 FROM extension WHERE id=?1 AND state='ok'")
+                    .map_err(|e| e.to_string())?;
+                q.query_row([id], |_| Ok(()))
+                    .optional()
+                    .map_err(|e| e.to_string())
+            })
+            .map(|o| o.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Insert or update an extension record from a JSON object with id/version.
+    pub fn upsert_extension_record(&self, entry: &serde_json::Value) -> Result<(), String> {
+        let id = entry["id"].as_str().ok_or("扩展记录缺少 id")?;
+        let version = entry["version"].as_str().unwrap_or("0.0.0");
+        let source = entry["source"].as_str().unwrap_or("store");
+        let fingerprint = entry["fingerprint"].as_str();
+        let state = entry["state"].as_str().unwrap_or("ok");
+        let installed_at = entry["installed_at"].as_i64().unwrap_or_else(now);
+        let manifest_json = entry
+            .get("manifest")
+            .filter(|m| m.is_object())
+            .map(|m| m.to_string());
+        let c = self.lock()?;
+        c.execute(
+            "INSERT INTO extension(id,version,source,fingerprint,state,installed_at,manifest_json) VALUES(?1,?2,?3,?4,?5,?6,?7)
+             ON CONFLICT(id) DO UPDATE SET version=excluded.version, source=excluded.source, fingerprint=excluded.fingerprint,
+             state=excluded.state, manifest_json=COALESCE(excluded.manifest_json, extension.manifest_json)",
+            params![id, version, source, fingerprint, state, installed_at, manifest_json],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn export_backup_json(&self) -> Result<String, String> {
         let payload = BackupPayload {
             version: 1,
