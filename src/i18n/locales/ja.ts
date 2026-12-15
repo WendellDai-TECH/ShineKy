@@ -101,6 +101,7 @@ export const JA: MessageTable = {
   sec_launch_tray: "起動とトレイ",
   autostart: "スタートアップで起動",
   start_hidden: "起動時にメインウインドウを隠す",
+  start_hidden_hint: "起動時はトレイのみ表示。トレイアイコンのダブルクリックかショートカットで表示します",
   sec_show_hide: "表示 / 非表示",
   toggle_main: "メインウインドウの表示 / 非表示",
   press_key: "ショートカットを押してください…",

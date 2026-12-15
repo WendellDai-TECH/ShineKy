@@ -98,6 +98,7 @@ export const ZH = {
   sec_launch_tray: "启动与托盘",
   autostart: "开机启动",
   start_hidden: "启动时隐藏主窗口",
+  start_hidden_hint: "开启后启动时只在托盘显示，双击托盘图标或按快捷键打开窗口",
   sec_show_hide: "显示 / 隐藏",
   toggle_main: "显示 / 隐藏主窗口",
   press_key: "请按下快捷键…",

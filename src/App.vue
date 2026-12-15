@@ -5318,7 +5318,10 @@ onUnmounted(() => {
                 />
               </div>
               <div class="setting-row">
-                <span>{{ t.start_hidden }}</span>
+                <span class="stack-cell"
+                  >{{ t.start_hidden
+                  }}<small>{{ t.start_hidden_hint }}</small></span
+                >
                 <SpringSwitch
                   :checked="startHidden"
                   :on-label="t.on"

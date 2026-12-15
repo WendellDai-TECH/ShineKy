@@ -101,6 +101,7 @@ export const DE: MessageTable = {
   sec_launch_tray: "Start und Infobereich",
   autostart: "Mit Windows starten",
   start_hidden: "Hauptfenster beim Start verbergen",
+  start_hidden_hint: "Startet nur im Tray; Doppelklick auf das Tray-Symbol oder Hotkey zeigt das Fenster",
   sec_show_hide: "Anzeigen / Verbergen",
   toggle_main: "Hauptfenster anzeigen / verbergen",
   press_key: "Tastenkürzel drücken…",

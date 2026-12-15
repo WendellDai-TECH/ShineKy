@@ -101,6 +101,7 @@ export const EN: MessageTable = {
   sec_launch_tray: "Startup & tray",
   autostart: "Launch at startup",
   start_hidden: "Hide main window at startup",
+  start_hidden_hint: "Starts in the tray only; double-click the tray icon or press the hotkey to show",
   sec_show_hide: "Show / hide",
   toggle_main: "Show / hide main window",
   press_key: "Press a shortcut…",

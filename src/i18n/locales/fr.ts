@@ -101,6 +101,7 @@ export const FR: MessageTable = {
   sec_launch_tray: "Démarrage et zone de notification",
   autostart: "Lancer au démarrage de Windows",
   start_hidden: "Masquer la fenêtre principale au démarrage",
+  start_hidden_hint: "Démarre uniquement dans la zone de notification ; double-clic sur l'icône ou raccourci pour afficher",
   sec_show_hide: "Afficher / masquer",
   toggle_main: "Afficher / masquer la fenêtre principale",
   press_key: "Appuyez sur un raccourci…",

@@ -101,6 +101,7 @@ export const ES: MessageTable = {
   sec_launch_tray: "Inicio y bandeja",
   autostart: "Iniciar con Windows",
   start_hidden: "Ocultar ventana principal al iniciar",
+  start_hidden_hint: "Inicia solo en la bandeja; doble clic en el icono o atajo para mostrar",
   sec_show_hide: "Mostrar / ocultar",
   toggle_main: "Mostrar / ocultar ventana principal",
   press_key: "Pulse un atajo…",

@@ -101,6 +101,7 @@ export const KO: MessageTable = {
   sec_launch_tray: "시작 및 트레이",
   autostart: "시작 시 자동 실행",
   start_hidden: "시작 시 기본 창 숨기기",
+  start_hidden_hint: "시작 시 트레이에만 표시됩니다. 트레이 아이콘을 두 번 클릭하거나 단축키로 표시하세요",
   sec_show_hide: "표시 / 숨기기",
   toggle_main: "기본 창 표시 / 숨기기",
   press_key: "단축키를 누르세요…",
