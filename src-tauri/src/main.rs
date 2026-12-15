@@ -1086,7 +1086,7 @@ fn toggle_between_main_and_quick(app: &tauri::AppHandle) -> Result<(), Box<dyn s
             if let Some(main) = app.get_webview_window("main") {
                 main.unminimize()?;
                 main.show()?;
-                main.set_focus()?;
+                force_foreground(&main);
             }
             QUICK_SEARCH_ACTIVE.store(false, Ordering::Release);
             return Ok(());
@@ -1100,7 +1100,7 @@ fn toggle_between_main_and_quick(app: &tauri::AppHandle) -> Result<(), Box<dyn s
         } else {
             main.unminimize()?;
             main.show()?;
-            main.set_focus()?;
+            force_foreground(&main);
         }
     }
     Ok(())
@@ -2759,8 +2759,47 @@ fn restore(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
-        let _ = w.set_focus();
+        force_foreground(&w);
     }
+}
+#[cfg(windows)]
+fn force_foreground(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::System::Threading::{
+        AttachThreadInput, GetCurrentThreadId,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    };
+
+    let Ok(hwnd) = window.hwnd() else {
+        let _ = window.set_focus();
+        return;
+    };
+    let hwnd = hwnd.0 as HWND;
+    unsafe {
+        let fg = GetForegroundWindow();
+        // Attach to the current foreground thread's input queue so Windows
+        // allows a background process to bring its window to the front.
+        if !fg.is_null() && fg != hwnd {
+            let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
+            let cur_thread = GetCurrentThreadId();
+            if fg_thread != 0 && fg_thread != cur_thread {
+                let _ = GetAsyncKeyState(0x10);
+                if AttachThreadInput(cur_thread, fg_thread, 1) != 0 {
+                    let _ = SetForegroundWindow(hwnd);
+                    let _ = AttachThreadInput(cur_thread, fg_thread, 0);
+                }
+            }
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+    let _ = window.set_focus();
+}
+#[cfg(not(windows))]
+fn force_foreground(window: &tauri::WebviewWindow) {
+    let _ = window.set_focus();
 }
 fn main() {
     let db = store::Store::open().expect("无法初始化 ShineKy 本地数据库");
