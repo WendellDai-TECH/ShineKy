@@ -45,7 +45,9 @@ const emit = defineEmits<{
 const open = ref(false);
 const active = ref(0);
 const spin = ref(false);
-const dropUp = ref(false);
+/** Fixed-position list rect (teleported to body so no ancestor can clip it). */
+const listPos = ref<{ left: number; top: number; bottom: number; width: number; up: boolean } | null>(null);
+const viewportH = ref(typeof window === "undefined" ? 0 : window.innerHeight);
 const typed = ref("");
 let typedTimer: number | undefined;
 const wrap = ref<HTMLElement | null>(null);
@@ -65,7 +67,7 @@ const summary = computed(() => {
   if (!picked.length) return props.emptyText || props.placeholder;
   return picked.length > 2 ? `${picked[0]} +${picked.length - 1}` : picked.join(" · ");
 });
-const maxH = computed(() => Math.min(props.options.length, props.maxRows) * ROW + 12);
+const listMaxH = ref(0);
 
 /** Stacked label spans: the outgoing one slides up & blurs, the new one rises in. */
 const labelPair = ref<{ key: number; text: string }[]>([]);
@@ -108,18 +110,49 @@ function toggle() {
 function openList() {
   if (props.disabled) return;
   const rect = trigger.value?.getBoundingClientRect();
-  if (rect) dropUp.value = window.innerHeight - rect.bottom < maxH.value + 24 && rect.top > maxH.value + 24;
+  if (rect) {
+    const wanted = Math.min(props.options.length, props.maxRows) * ROW + 12;
+    viewportH.value = window.innerHeight;
+    const roomBelow = viewportH.value - rect.bottom - 24;
+    const roomAbove = rect.top - 24;
+    const up = roomBelow < wanted && roomAbove > roomBelow;
+    // Fit inside the window: never taller than the room on the chosen side.
+    listMaxH.value = Math.max(ROW + 12, Math.min(wanted, up ? roomAbove : roomBelow));
+    const wrapRect = wrap.value?.getBoundingClientRect();
+    const width = props.block ? rect.width : Math.max(rect.width, wrapRect?.width ?? 0, 160);
+    listPos.value = {
+      left: rect.left,
+      top: up ? rect.top - 8 : rect.bottom + 8,
+      bottom: up ? viewportH.value - rect.top + 8 : 0,
+      width,
+      up,
+    };
+  }
   const first = props.options.findIndex((o) => selectedSet.value.has(o.value));
   active.value = first >= 0 ? first : 0;
   open.value = true;
+  reposition();
   nextTick(() => {
     fit();
     listEl.value?.focus({ preventScroll: true });
     scrollActiveIntoView();
   });
 }
+function reposition() {
+  const rect = trigger.value?.getBoundingClientRect();
+  const p = listPos.value;
+  if (!rect || !p) return;
+  viewportH.value = window.innerHeight;
+  listPos.value = {
+    ...p,
+    left: rect.left,
+    top: p.up ? rect.top - 8 : rect.bottom + 8,
+    bottom: p.up ? viewportH.value - rect.top + 8 : 0,
+  };
+}
 function close(refocus: boolean) {
   open.value = false;
+  listPos.value = null;
   if (refocus) trigger.value?.focus({ preventScroll: true });
 }
 function scrollActiveIntoView() {
@@ -169,14 +202,20 @@ function onListKey(e: KeyboardEvent) {
   }
 }
 function onOutside(e: PointerEvent) {
-  if (open.value && !wrap.value?.contains(e.target as Node)) close(false);
+  const t = e.target as Node;
+  if (open.value && !wrap.value?.contains(t) && !listEl.value?.contains(t)) close(false);
 }
 watch(open, (v) => {
   if (v) document.addEventListener("pointerdown", onOutside, true);
   else document.removeEventListener("pointerdown", onOutside, true);
 });
+watch(listPos, (p) => {
+  if (p) window.addEventListener("resize", reposition);
+  else window.removeEventListener("resize", reposition);
+});
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onOutside, true);
+  window.removeEventListener("resize", reposition);
   window.clearTimeout(typedTimer);
 });
 </script>
@@ -219,17 +258,19 @@ onBeforeUnmount(() => {
         </span>
         <svg class="fancy-cv" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.6 6 7.6l3-3" /></svg>
       </button>
+    </div>
+    <Teleport to="body">
       <ul
+        v-if="open && listPos"
         :id="listId"
-        v-show="open"
         ref="listEl"
         class="fancy-p"
-        :class="{ 'is-open': open, 'drop-up': dropUp }"
+        :class="{ 'is-open': open, 'drop-up': listPos.up }"
         role="listbox"
         :aria-multiselectable="multi"
         :aria-activedescendant="options[active] ? listId + 'o' + active : undefined"
         tabindex="-1"
-        :style="{ maxHeight: maxH + 'px' }"
+        :style="{ maxHeight: listMaxH + 'px', left: listPos.left + 'px', top: listPos.up ? 'auto' : listPos.top + 'px', bottom: listPos.up ? listPos.bottom + 'px' : 'auto', width: listPos.width + 'px' }"
         @keydown="onListKey"
       >
         <li
@@ -250,7 +291,7 @@ onBeforeUnmount(() => {
         </li>
         <li v-if="!options.length" class="fancy-empty">{{ emptyText || placeholder }}</li>
       </ul>
-    </div>
+    </Teleport>
     <span class="fancy-live" role="status">{{ summary }}</span>
   </div>
 </template>
@@ -375,11 +416,9 @@ onBeforeUnmount(() => {
   transform: rotate(180deg);
 }
 .fancy-p {
-  position: absolute;
-  z-index: 50;
-  left: 0;
-  right: 0;
-  top: 54px;
+  position: fixed;
+  /* Above every sheet/backdrop in the app so a picker inside a dialog works. */
+  z-index: 100;
   margin: 0;
   padding: 6px;
   list-style: none;
@@ -402,8 +441,6 @@ onBeforeUnmount(() => {
   transition: transform 0.55s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.15s, visibility 0s;
 }
 .fancy-p.drop-up {
-  top: auto;
-  bottom: 54px;
   transform-origin: 50% calc(100% + 32px);
 }
 .fancy-o {
@@ -421,7 +458,8 @@ onBeforeUnmount(() => {
   transform: translateY(-6px);
   transition: background 0.15s, opacity 0.15s, transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1);
 }
-.fancy.is-open .fancy-o {
+/* The list is teleported to <body>, so scope the open state on the list itself. */
+.fancy-p.is-open .fancy-o {
   opacity: 1;
   transform: none;
   transition-delay: 0s, calc(60ms + var(--i) * 30ms), calc(60ms + var(--i) * 30ms);
