@@ -153,6 +153,24 @@ fn valid_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
 }
 
+/// A relative path inside a package must be a plain, single-tree relative path.
+/// Rejects traversal (`..`), separators at the root, back-slashes, and Windows
+/// drive/UNC prefixes (`C:`, `\\?\`, `\\server`), which `Path::join` would
+/// otherwise treat as absolute and escape the package directory.
+fn safe_rel_path(rel: &str) -> bool {
+    if rel.is_empty() || rel.len() > 512 {
+        return false;
+    }
+    if rel.starts_with('/') || rel.starts_with('\\') || rel.contains('\\') {
+        return false;
+    }
+    if rel.contains("..") || rel.contains(':') || rel.contains('\0') {
+        return false;
+    }
+    rel.split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
 fn valid_version(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 40
@@ -183,6 +201,18 @@ fn canonical_json(v: &serde_json::Value) -> String {
             "[{}]",
             a.iter().map(canonical_json).collect::<Vec<_>>().join(",")
         ),
+        // serde_json renders `29.0` where JS `JSON.stringify` renders `29`;
+        // signatures are produced by the JS SDK, so match its number format.
+        serde_json::Value::Number(n) => {
+            if let Some(f) = n.as_f64() {
+                if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e21 {
+                    return format!("{}", f as i64);
+                }
+                format!("{f}")
+            } else {
+                n.to_string()
+            }
+        }
         other => serde_json::to_string(other).unwrap(),
     }
 }
@@ -252,6 +282,10 @@ pub fn inspect(
         Err(_) => None,
     };
     let mut files = BTreeMap::new();
+    let mut total_bytes: u64 = 0;
+    if zip.len() > 4096 {
+        return Err("扩展包内文件数量过多".into());
+    }
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         let name = entry.name().to_string();
@@ -262,11 +296,26 @@ pub fn inspect(
         {
             continue;
         }
-        if name.contains("..") || name.starts_with('/') || name.contains('\\') {
+        if !safe_rel_path(&name) {
             return Err(format!("扩展包含不安全的路径：{name}"));
         }
+        // Zip-bomb guard: inspect() runs before signature verification, so an
+        // untrusted archive must never be able to exhaust memory.
+        const MAX_TOTAL: u64 = 64 * 1024 * 1024;
+        const MAX_ENTRY: u64 = 32 * 1024 * 1024;
+        if entry.compressed_size() > MAX_ENTRY {
+            return Err(format!("扩展文件 {name} 过大"));
+        }
         let mut buf = Vec::new();
-        entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        let mut limited = (&mut entry).take(MAX_ENTRY + 1);
+        limited.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        if buf.len() as u64 > MAX_ENTRY {
+            return Err(format!("扩展文件 {name} 过大"));
+        }
+        total_bytes += buf.len() as u64;
+        if total_bytes > MAX_TOTAL {
+            return Err("扩展包解压后体积过大".into());
+        }
         files.insert(name, buf);
     }
     for (name, expected) in &manifest.files {
@@ -470,7 +519,7 @@ pub fn uninstall(state: &Store, id: &str) -> Result<usize, String> {
 /// Serve a file from an installed package. Resolves `<pkgDir>/<rel>` after
 /// verifying the hash still matches (detects on-disk tampering).
 pub fn serve(pkg_id: &str, version: &str, rel: &str) -> Result<(Vec<u8>, &'static str), String> {
-    if rel.contains("..") || rel.starts_with('/') || rel.contains('\\') || rel.is_empty() {
+    if !safe_rel_path(rel) {
         return Err("非法路径".into());
     }
     let dir = pkg_dir(pkg_id, version)?;
@@ -651,6 +700,28 @@ mod tests {
             canonical_json(&v),
             r#"{"a":{"c":[3,1],"d":2},"b":1,"z":"s"}"#
         );
+    }
+
+    #[test]
+    fn rejects_windows_drive_and_unescaping_paths() {
+        assert!(safe_rel_path("index.js"));
+        assert!(safe_rel_path("assets/icon-x.svg"));
+        assert!(!safe_rel_path("C:foo"));
+        assert!(!safe_rel_path("C:\\Windows\\x"));
+        assert!(!safe_rel_path("\\\\?\\C:\\x"));
+        assert!(!safe_rel_path("//server/share"));
+        assert!(!safe_rel_path("a/../b"));
+        assert!(!safe_rel_path("./a"));
+        assert!(!safe_rel_path("a//b"));
+        assert!(!safe_rel_path(""));
+        assert!(!safe_rel_path("a/"));
+    }
+
+    #[test]
+    fn canonical_numbers_match_js_json_stringify() {
+        let v: serde_json::Value =
+            serde_json::from_str(r#"{"a":29.0,"b":1.5,"c":1e2,"d":-0.0}"#).unwrap();
+        assert_eq!(canonical_json(&v), r#"{"a":29,"b":1.5,"c":100,"d":0}"#);
     }
 
     #[test]
