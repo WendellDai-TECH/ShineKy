@@ -3183,6 +3183,9 @@ const djStrategyRows = computed(() => [
   { label: t.value.dj_s_custom, desc: t.value.dj_s_custom_d },
 ]);
 const isDialogPanelWindow = currentWindow.label === "dialog_panel";
+// Nothing renders until settings and items are loaded, so the window never
+// flashes in the default light theme or without content.
+const appReady = ref(false);
 const dialogPanelOpen = ref(false);
 const dialogPanelJumpMode = ref(false);
 const dialogPanelInfo = ref<DialogInfo | null>(null);
@@ -4477,6 +4480,12 @@ onMounted(async () => {
   await syncSettings();
   updateSidebarPill(false);
   syncItemGridTileOffsets();
+  // Honour "start in tray" now that the theme and items are loaded, so the
+  // window is never hidden before it is ready to be shown.
+  if (desktop && !isQuickWindow && !isDialogPanelWindow && startHidden.value) {
+    await invoke("hide_main_window");
+  }
+  appReady.value = true;
   if (!isQuickWindow) {
     api
       .getDataDir()
@@ -4700,6 +4709,7 @@ onUnmounted(() => {
 </script>
 <template>
   <div
+    v-if="appReady"
     class="shell"
     :class="{
       'top-layout': false,

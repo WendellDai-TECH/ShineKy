@@ -2001,6 +2001,16 @@ fn hide_main_window(app: tauri::AppHandle) {
         }
     }
 }
+#[tauri::command]
+fn reveal_main_window(app: tauri::AppHandle) {
+    // Called by the frontend once settings and items are loaded, so the
+    // window never appears in an unstyled or empty state.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        force_foreground(&window);
+    }
+}
 fn load_proxy_setting(state: &store::Store) -> Option<updater::ProxySetting> {
     let raw = state.settings().ok()?.get("network_proxy")?.clone();
     serde_json::from_str::<updater::ProxySetting>(&raw).ok()
@@ -2958,15 +2968,6 @@ fn main() {
                 {
                     apply_windows_surface(&window, frost, dark, corner);
                 }
-                if saved
-                    .get("start_hidden")
-                    .map(|v| v == "true")
-                    .unwrap_or(false)
-                {
-                    if let Some(main) = app.get_webview_window("main") {
-                        let _ = main.hide();
-                    }
-                }
             }
             #[cfg(windows)]
             match ShortcutHook::install(app.handle()) {
@@ -3016,6 +3017,7 @@ fn main() {
             create_desktop_shortcut,
             exit_app,
             hide_main_window,
+            reveal_main_window,
             run_terminal_command,
             test_proxy_connection,
             get_autostart,
