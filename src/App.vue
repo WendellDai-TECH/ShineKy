@@ -6795,6 +6795,7 @@ onUnmounted(() => {
         @keydown.esc="closeAdd"
       >
         <form @submit.prevent="saveItem">
+          <div class="sheet-body">
           <header class="sheet-head">
             <strong id="add-title">{{
               editingItemId !== null ? t.editor_edit : t.editor_add
@@ -7405,11 +7406,16 @@ onUnmounted(() => {
             </div>
           </div>
           <p>{{ t.remove_safe_note }}</p>
-          <div class="actions">
-            <button type="button" @click="closeAdd">{{ t.cancel }}</button
-            ><button class="primary-button" type="submit">
+          </div>
+          <div class="sheet-foot">
+            <div class="foot-left">
+              <button type="button" @click="closeAdd">{{ t.cancel }}</button>
+            </div>
+            <div class="foot-right">
+            <button class="primary-button" type="submit">
               {{ editingItemId !== null ? t.save_changes : t.save_item }}
             </button>
+            </div>
           </div>
         </form>
       </section>
@@ -8304,13 +8310,16 @@ onUnmounted(() => {
             </div>
           </template>
         </div>
-        <div class="actions">
-          <button
-            type="button"
-            @click="resetCategoryPrefs(categoryConfigOpen)"
-          >
-            {{ t.catcfg_reset }}
-          </button>
+        <div class="sheet-foot">
+          <div class="foot-left">
+            <button
+              type="button"
+              @click="resetCategoryPrefs(categoryConfigOpen)"
+            >
+              {{ t.catcfg_reset }}
+            </button>
+          </div>
+          <div class="foot-right">
           <button
             class="primary-button"
             type="button"
@@ -8318,6 +8327,7 @@ onUnmounted(() => {
           >
             {{ t.save }}
           </button>
+          </div>
         </div>
       </section>
     </div>
@@ -8345,15 +8355,19 @@ onUnmounted(() => {
         <p class="confirm-copy">
           {{ formatMessage(t.remove_confirm_body, { name: removingItem.name }) }}
         </p>
-        <div class="actions">
-          <button type="button" @click="cancelRemoveItem">{{ t.cancel }}</button
-          ><button
+        <div class="sheet-foot">
+          <div class="foot-left">
+            <button type="button" @click="cancelRemoveItem">{{ t.cancel }}</button>
+          </div>
+          <div class="foot-right">
+          <button
             class="danger-button"
             type="button"
             @click="confirmRemoveItem"
           >
             {{ t.confirm_remove }}
           </button>
+          </div>
         </div>
       </section>
     </div>
@@ -8381,15 +8395,19 @@ onUnmounted(() => {
         <p class="confirm-copy">
           {{ formatMessage(t.delete_cat_body, { name: translateCategory(deletingCategory), favorites: t.category_favorites }) }}
         </p>
-        <div class="actions">
-          <button type="button" @click="cancelDeleteCategory">{{ t.cancel }}</button
-          ><button
+        <div class="sheet-foot">
+          <div class="foot-left">
+            <button type="button" @click="cancelDeleteCategory">{{ t.cancel }}</button>
+          </div>
+          <div class="foot-right">
+          <button
             class="danger-button"
             type="button"
             @click="confirmDeleteCategory"
           >
             {{ t.confirm_delete }}
           </button>
+          </div>
         </div>
       </section>
     </div>

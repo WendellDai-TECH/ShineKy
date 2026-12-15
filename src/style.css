@@ -20,8 +20,44 @@ html:root {
 }
 .sheet {
   max-height: calc(100vh - 36px);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 24px 70px #07142955;
+}
+.sheet > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.sheet > form > .sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+.sheet > .sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+.sheet-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 14px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.sheet-foot .foot-left,
+.sheet-foot .foot-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .sheet-head {
   display: flex;
