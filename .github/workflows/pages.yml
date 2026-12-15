@@ -40,6 +40,9 @@ jobs:
 
   deploy-cloudflare:
     runs-on: ubuntu-latest
+    # Mirror deploy. Without the two secrets the job is a no-op that reports
+    # success, which hides the fact that nothing was mirrored. Keep it an
+    # explicit opt-in so the Actions summary is honest.
     steps:
       - name: Check Cloudflare Pages secrets
         id: check
@@ -49,7 +52,7 @@ jobs:
         run: |
           if [ -z "$CF_TOKEN" ] || [ -z "$CF_ACCOUNT" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "Cloudflare Pages secrets are not set; skipping Cloudflare deployment."
+            echo "::notice title=Cloudflare mirror skipped::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; store mirror was not deployed (shineky.pages.dev still serves the old project)."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
