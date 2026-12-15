@@ -2487,6 +2487,10 @@ body[data-theme="dark"] .cover-liquid-glass {
   width: 100%;
   max-width: 300px;
 }
+.transition-pick-grid.is-full {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 100%;
+}
 .transition-pick {
   padding: 8px 10px;
   border: 1px solid var(--line);

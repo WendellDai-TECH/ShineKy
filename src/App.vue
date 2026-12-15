@@ -201,7 +201,6 @@ interface CategoryPrefs {
   autoHideOnLaunch?: boolean;
   dblclickSpeed?: number;
   background?: string | null;
-  transition?: CategoryTransition;
 }
 type CategoryTransition =
   | "none"
@@ -233,7 +232,6 @@ const defaultCategoryPrefs: CategoryPrefsResolved = {
   autoHideOnLaunch: false,
   dblclickSpeed: 500,
   background: null,
-  transition: "ink",
 };
 const items = ref<LauncherItem[]>([]),
   selected = ref(0),
@@ -316,7 +314,7 @@ let inkSeq = 0;
 let inkTimer = 0;
 
 function triggerCategoryInkTransition(index: number) {
-  const mode = currentPrefs.value.transition;
+  const mode = categoryTransition.value;
   triggerCategoryTransition(index, mode);
 }
 function triggerCategoryTransition(
@@ -1140,6 +1138,7 @@ const initialTheme = ref<UiTheme>("system"),
   perCategoryLayout = ref(false),
   coverFallbackStyle = ref<"classic" | "liquid">("liquid"),
   coverClassicColor = ref("#4365ed"),
+  categoryTransition = ref<CategoryTransition>("ink"),
   appBackgroundImage = ref<string | null>(null),
   quickSearchBackgroundImage = ref<string | null>(null),
   categoryConfigOpen = ref<string | null>(null),
@@ -2374,7 +2373,7 @@ function selectCategory(index: number, origin?: { x: number; y: number }) {
   selected.value = index;
   if (changed) applyCategoryLayoutPreference();
   if (changed) {
-    triggerCategoryTransition(index, currentPrefs.value.transition, origin);
+    triggerCategoryTransition(index, categoryTransition.value, origin);
   }
   if (rememberLastCategory.value) {
     void api.settingsSet(
@@ -3418,6 +3417,10 @@ function setCoverClassicColor(color: string) {
   coverClassicColor.value = color;
   void api.settingsSet("cover_classic_color", color);
 }
+function setCategoryTransition(mode: CategoryTransition) {
+  categoryTransition.value = mode;
+  void api.settingsSet("category_transition", mode);
+}
 async function pickAppBackground() {
   try {
     const picked = await api.pickCoverImage();
@@ -4275,6 +4278,18 @@ async function syncSettings() {
   coverFallbackStyle.value =
     conf.cover_fallback_style === "classic" ? "classic" : "liquid";
   coverClassicColor.value = conf.cover_classic_color || "#4365ed";
+  const savedTransition = conf.category_transition as CategoryTransition | undefined;
+  categoryTransition.value = [
+    "none",
+    "ink",
+    "blinds",
+    "fold",
+    "iris",
+    "dissolve",
+    "stroke",
+  ].includes(savedTransition ?? "")
+    ? (savedTransition as CategoryTransition)
+    : "ink";
   appBackgroundImage.value = conf.app_background || null;
   quickSearchBackgroundImage.value = conf.quick_background || null;
   try {
@@ -5503,6 +5518,35 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span>{{ t.custom_titlebar }}</span><span>{{ t.custom_titlebar_desc }}</span>
+              </div>
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.cat_transition_label
+                  }}<small>{{ t.cat_transition_desc }}</small></span
+                >
+              </div>
+              <div class="setting-row">
+                <div class="transition-pick-grid is-full">
+                  <button
+                    v-for="opt in [
+                      { v: 'none', label: t.cat_transition_none, tip: t.cat_transition_none_tip },
+                      { v: 'ink', label: t.cat_transition_ink, tip: t.cat_transition_ink_tip },
+                      { v: 'blinds', label: t.cat_transition_blinds, tip: t.cat_transition_blinds_tip },
+                      { v: 'fold', label: t.cat_transition_fold, tip: t.cat_transition_fold_tip },
+                      { v: 'iris', label: t.cat_transition_iris, tip: t.cat_transition_iris_tip },
+                      { v: 'dissolve', label: t.cat_transition_dissolve, tip: t.cat_transition_dissolve_tip },
+                      { v: 'stroke', label: t.cat_transition_stroke, tip: t.cat_transition_stroke_tip },
+                    ]"
+                    :key="opt.v"
+                    type="button"
+                    class="transition-pick"
+                    :class="{ active: categoryTransition === opt.v }"
+                    :title="opt.tip"
+                    @click="setCategoryTransition(opt.v as CategoryTransition)"
+                  >
+                    {{ opt.label }}
+                  </button>
+                </div>
               </div>
               <div class="setting-row">
                 <span class="stack-cell"
@@ -8236,42 +8280,6 @@ onUnmounted(() => {
                   )
                 "
               />
-            </div>
-            <div class="setting-row">
-              <span class="stack-cell"
-                >{{ t.cat_transition_label
-                }}<small>{{ t.cat_transition_desc }}</small></span
-              >
-              <div class="transition-pick-grid">
-                <button
-                  v-for="opt in [
-                    { v: 'none', label: t.cat_transition_none, tip: t.cat_transition_none_tip },
-                    { v: 'ink', label: t.cat_transition_ink, tip: t.cat_transition_ink_tip },
-                    { v: 'blinds', label: t.cat_transition_blinds, tip: t.cat_transition_blinds_tip },
-                    { v: 'fold', label: t.cat_transition_fold, tip: t.cat_transition_fold_tip },
-                    { v: 'iris', label: t.cat_transition_iris, tip: t.cat_transition_iris_tip },
-                    { v: 'dissolve', label: t.cat_transition_dissolve, tip: t.cat_transition_dissolve_tip },
-                    { v: 'stroke', label: t.cat_transition_stroke, tip: t.cat_transition_stroke_tip },
-                  ]"
-                  :key="opt.v"
-                  type="button"
-                  class="transition-pick"
-                  :class="{
-                    active:
-                      effectivePrefs(categoryConfigOpen).transition === opt.v,
-                  }"
-                  :title="opt.tip"
-                  @click="
-                    setCategoryPref(
-                      categoryConfigOpen,
-                      'transition',
-                      opt.v as CategoryTransition,
-                    )
-                  "
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
             </div>
             <div class="setting-row">
               <span>{{ t.catcfg_dblclick }}</span>
