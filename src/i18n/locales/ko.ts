@@ -778,6 +778,7 @@ export const KO: MessageTable = {
   pocket_remove_from: "Remove from pocket",
   pocket_move_to_category: "Move to category…",
   pocket_created: "Created pocket \"{name}\"",
+  pocket_created_in: "포켓이 «{name}» 카테고리에 생성됩니다. 이후 항목을 끌어다 넣을 수 있습니다.",
   pocket_dissolved: "Pocket dissolved, {count} items returned",
   // ---- Tools ----
   tool_loading: "Loading tool…",

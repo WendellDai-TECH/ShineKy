@@ -774,6 +774,7 @@ export const ZH = {
   pocket_remove_from: "从收纳格移出",
   pocket_move_to_category: "移到分类…",
   pocket_created: "已创建收纳格「{name}」",
+  pocket_created_in: "收纳格会创建在「{name}」分类中，之后可以把条目拖进去。",
   pocket_dissolved: "已解除收纳格，{count} 项已放回",
   // ---- 工具 ----
   tool_loading: "正在加载工具…",

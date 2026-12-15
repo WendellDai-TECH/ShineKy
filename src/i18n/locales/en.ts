@@ -777,6 +777,7 @@ export const EN: MessageTable = {
   pocket_remove_from: "Remove from pocket",
   pocket_move_to_category: "Move to category…",
   pocket_created: "Created pocket \"{name}\"",
+  pocket_created_in: "The pocket is created in “{name}”. Drag items into it afterwards.",
   pocket_dissolved: "Pocket dissolved, {count} items returned",
   // ---- Tools ----
   tool_loading: "Loading tool…",

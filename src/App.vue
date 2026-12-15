@@ -62,6 +62,7 @@ import {
   Download,
   RefreshCw,
   ShoppingBag,
+  FolderArchive,
 } from "lucide-vue-next";
 import { api } from "./bridge";
 import {
@@ -247,6 +248,10 @@ const activeToolTarget = ref<string | null>(null);
 const pocketDrawerRef = ref<InstanceType<typeof PocketDrawer> | null>(null);
 const pocketCategoryIndex = ref<number | null>(null);
 const drawerPocket = ref<Pocket | null>(null);
+const pocketDialogOpen = ref(false);
+const pocketDialogName = ref("");
+const pocketDialogInput = ref<HTMLInputElement | null>(null);
+const pocketDialogBusy = ref(false);
 type Screen = "home" | "settings" | "quick" | "store" | "ext";
 
 const items = ref<LauncherItem[]>([]),
@@ -1345,6 +1350,30 @@ async function createPocketFromSelection(itemIds: number[]) {
     toast(formatMessage(t.value.pocket_created, { name: name.trim() }));
   } catch (e) {
     notifyError(e);
+  }
+}
+function openPocketDialog() {
+  pocketDialogName.value = "";
+  pocketDialogOpen.value = true;
+  nextTick(() => pocketDialogInput.value?.focus());
+}
+async function confirmPocketCreate() {
+  const name = pocketDialogName.value.trim();
+  if (!name || pocketDialogBusy.value) return;
+  pocketDialogBusy.value = true;
+  try {
+    await api.pocketCreate(
+      name,
+      categories.value[selected.value] ?? "常用收藏",
+      [],
+    );
+    pocketDialogOpen.value = false;
+    await reload();
+    toast(formatMessage(t.value.pocket_created, { name }));
+  } catch (e) {
+    notifyError(e);
+  } finally {
+    pocketDialogBusy.value = false;
   }
 }
 function isScreen(name: Screen): boolean {
@@ -5315,6 +5344,11 @@ onUnmounted(() => {
               >
                 <Settings /></button
               ><button
+                :title="t.pocket_new"
+                @click="openPocketDialog"
+              >
+                <FolderArchive /></button
+              ><button
                 class="primary-button liquid-glass-btn"
                 @pointermove="onLiquidGlassMove"
                 @pointerleave="onLiquidGlassLeave"
@@ -7816,6 +7850,54 @@ onUnmounted(() => {
       >
         <Trash2 />{{ t.delete }}
       </button>
+    </div>
+    <div
+      v-if="pocketDialogOpen"
+      class="modal-backdrop"
+      @click.self="pocketDialogOpen = false"
+    >
+      <form
+        class="sheet pocket-sheet"
+        role="dialog"
+        aria-modal="true"
+        @submit.prevent="confirmPocketCreate"
+        @keydown.esc="pocketDialogOpen = false"
+      >
+        <header class="sheet-head">
+          <strong>{{ t.pocket_new }}</strong>
+          <button
+            class="icon-button"
+            type="button"
+            @click="pocketDialogOpen = false"
+          >
+            <X />
+          </button>
+        </header>
+        <div class="sheet-body">
+          <label>
+            <span>{{ t.pocket_name }}</span>
+            <input
+              ref="pocketDialogInput"
+              v-model="pocketDialogName"
+              maxlength="40"
+              :placeholder="t.pocket_name_placeholder"
+            />
+          </label>
+          <p class="pocket-sheet-hint">
+            {{ formatMessage(t.pocket_created_in, { name: translateCategory(categories[selected]) }) }}
+          </p>
+        </div>
+        <footer class="sheet-foot">
+          <div class="foot-right">
+            <button type="button" class="ghost-button" @click="pocketDialogOpen = false">
+              {{ t.cancel }}
+            </button>
+            <button type="submit" class="primary-button" :disabled="!pocketDialogName.trim() || pocketDialogBusy">
+              {{ t.pocket_create }}
+            </button>
+          </div>
+        </footer>
+      </form>
     </div>
     <div
       v-if="aboutDialogOpen"

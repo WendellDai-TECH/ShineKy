@@ -91,6 +91,28 @@ html:root {
   flex: 1;
   min-width: 0;
 }
+.pocket-sheet {
+  width: min(420px, 100%);
+}
+.pocket-sheet .sheet-body > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pocket-sheet .sheet-body > label input {
+  width: 100%;
+  color: var(--ink);
+  font-size: 14px;
+}
+.pocket-sheet-hint {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
 .settings-nav {
   overflow: auto;
 }
