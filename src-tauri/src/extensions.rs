@@ -297,6 +297,17 @@ fn read_zip_entry<R: std::io::Read + std::io::Seek>(
 
 /// Install from a `.skpack` file. Extracts into `extensions/<id>-<version>/`.
 /// Rejects unsigned packages and signatures that do not verify.
+/// The manifest exactly as stored in the archive. Signatures are verified over
+/// this value's canonical form — never over a re-serialised struct, whose field
+/// order / renames would differ from what the signing tool produced.
+pub fn manifest_raw(path: &Path) -> Result<serde_json::Value, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("读取扩展包失败：{e}"))?;
+    let file = std::io::Cursor::new(bytes);
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let raw = read_zip_entry(&mut zip, "manifest.json")?;
+    serde_json::from_slice(&raw).map_err(|e| format!("manifest.json 无效：{e}"))
+}
+
 pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, String> {
     let path = Path::new(&req.path);
     let (manifest, signature, files) = inspect(path)?;
@@ -305,8 +316,7 @@ pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, Str
             "扩展包没有签名，无法安装。请用官方商店或让开发者用 @shineky/tool-sdk 签名".into(),
         );
     };
-    let manifest_value: serde_json::Value =
-        serde_json::to_value(&manifest).map_err(|e| e.to_string())?;
+    let manifest_value = manifest_raw(path)?;
     if !verify_signature(&manifest_value, &sig)? {
         return Err("签名校验失败：扩展包被篡改或不是该开发者的版本".into());
     }
@@ -361,6 +371,13 @@ pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, Str
         std::fs::write(&target, bytes).map_err(|e| format!("写入扩展文件失败：{e}"))?;
         total += bytes.len();
     }
+    // manifest.json is excluded from `files` (it is the hash table itself) but
+    // `serve()` needs it on disk to detect tampering, so write it explicitly.
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest_value).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("写入 manifest.json 失败：{e}"))?;
     // Keep the original archive next to the extracted files so backups can re-bundle it.
     let archive = dir.with_extension("skpack");
     if path != archive {
@@ -368,16 +385,17 @@ pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, Str
     }
 
     // Remove other installed versions of the same id (one version per id).
-    for e in std::fs::read_dir(extensions_dir()?)
-        .map_err(|e| e.to_string())?
-        .flatten()
-    {
-        let p = e.path();
-        let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if let Some(rest) = stem.strip_prefix(&format!("{}-", manifest.id)) {
-            if rest != manifest.version && p.is_dir() {
-                let _ = std::fs::remove_dir_all(&p);
-            }
+    let current_dir = format!("{}-{}", manifest.id, manifest.version);
+    let current_archive = format!("{current_dir}.skpack");
+    for p in paths_of(&manifest.id)? {
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if name == current_dir || name == current_archive {
+            continue;
+        }
+        if p.is_dir() {
+            let _ = std::fs::remove_dir_all(&p);
+        } else {
+            let _ = std::fs::remove_file(&p);
         }
     }
 
@@ -412,29 +430,37 @@ pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, Str
     })
 }
 
+/// Paths under `extensions/` that belong to `id`: the current/other version
+/// directories and their `.skpack` archives. Compares full file names so a
+/// version like `0.1.0` is not split at the last `.0`.
+fn paths_of(id: &str) -> Result<Vec<PathBuf>, String> {
+    let prefix = format!("{id}-");
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(extensions_dir()?)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
+        let p = e.path();
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if name == id || name.starts_with(&prefix) {
+            out.push(p);
+        }
+    }
+    Ok(out)
+}
+
 pub fn uninstall(state: &Store, id: &str) -> Result<usize, String> {
     if !valid_id(id) {
         return Err("扩展 id 无效".into());
     }
     let removed = state.remove_extension_items(id)?;
     let mut dirs = 0;
-    for e in std::fs::read_dir(extensions_dir()?)
-        .map_err(|e| e.to_string())?
-        .flatten()
-    {
-        let p = e.path();
-        let stem = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
-        if stem == id || stem.starts_with(&format!("{id}-")) {
-            if p.is_dir() {
-                std::fs::remove_dir_all(&p).map_err(|e| format!("删除扩展目录失败：{e}"))?;
-                dirs += 1;
-            } else if p.extension().and_then(|x| x.to_str()) == Some("skpack") {
-                let _ = std::fs::remove_file(&p);
-            }
+    for p in paths_of(id)? {
+        if p.is_dir() {
+            std::fs::remove_dir_all(&p).map_err(|e| format!("删除扩展目录失败：{e}"))?;
+            dirs += 1;
+        } else {
+            let _ = std::fs::remove_file(&p);
         }
     }
     state.delete_extension_record(id)?;
@@ -674,18 +700,105 @@ mod tests {
         };
         assert!(!verify_signature(&manifest, &wrong).unwrap());
     }
-}
-#[test]
-fn verifies_a_signature_made_by_the_node_sdk() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/cross-sign.json");
-    let Ok(bytes) = std::fs::read(&path) else {
-        return;
-    };
-    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    let manifest = v["manifest"].clone();
-    let sig: SignatureFile = serde_json::from_value(v["sig"].clone()).unwrap();
-    assert!(
-        verify_signature(&manifest, &sig).unwrap(),
-        "Rust must accept what the Node SDK signed"
-    );
+
+    /// Full install path against a real signed `.skpack` built by the Node SDK.
+    #[test]
+    fn installs_a_real_signed_package_end_to_end() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/e2e.skpack");
+        if std::fs::read(&path).is_err() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("e2e.db")).unwrap();
+        let (manifest, sig, files) = inspect(&path).expect("inspect e2e package");
+        assert_eq!(manifest.id, "app.test.e2e");
+        assert_eq!(manifest.version, "0.1.0");
+        assert_eq!(manifest.tools.len(), 1);
+        assert!(sig.is_some(), "package must carry a signature");
+        assert_eq!(files.len(), 1);
+        let path_s = path.to_string_lossy().into_owned();
+        // install()/pkg_dir() read LOCALAPPDATA; pin it to the temp dir for every call.
+        std::env::set_var("LOCALAPPDATA", dir.path());
+
+        // Third-party key with no trust yet: ask, don't install.
+        let r1 = install(
+            &store,
+            &InstallRequest {
+                path: path_s.clone(),
+                source: Some("import".into()),
+                trusted_fingerprint: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            r1.needs_trust,
+            "first install of a third-party package must ask for trust"
+        );
+
+        // Confirming the fingerprint installs it.
+        let fp = r1.fingerprint.clone().unwrap();
+        let r2 = install(
+            &store,
+            &InstallRequest {
+                path: path_s.clone(),
+                source: Some("import".into()),
+                trusted_fingerprint: Some(fp),
+            },
+        )
+        .unwrap();
+        assert!(!r2.needs_trust);
+        assert_eq!(r2.package.state, "ok");
+        let written = std::path::Path::new(&r2.package.directory).join("index.js");
+        assert!(
+            written.exists(),
+            "index.js should exist at {} (LOCALAPPDATA={})",
+            written.display(),
+            std::env::var("LOCALAPPDATA").unwrap_or_default()
+        );
+
+        // Served through the ext-asset path with the right MIME.
+        let dir_path = r2.package.directory.clone();
+        std::env::set_var("LOCALAPPDATA", dir.path());
+        let (bytes, mime) = serve("app.test.e2e", "0.1.0", "index.js").unwrap();
+        assert_eq!(mime, "application/javascript; charset=utf-8");
+        assert!(String::from_utf8_lossy(&bytes).contains("app.test.e2e"));
+
+        // Tamper: serve refuses.
+        std::env::set_var("LOCALAPPDATA", dir.path());
+        std::fs::write(std::path::Path::new(&dir_path).join("index.js"), b"evil").unwrap();
+        assert!(serve("app.test.e2e", "0.1.0", "index.js").is_err());
+
+        // Pinned fingerprint allows reinstall without re-confirming.
+        let _ = std::fs::remove_dir_all(&dir_path);
+        let r3 = install(
+            &store,
+            &InstallRequest {
+                path: path_s.clone(),
+                source: Some("import".into()),
+                trusted_fingerprint: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            !r3.needs_trust,
+            "pinned fingerprint should be trusted on reinstall"
+        );
+        assert_eq!(uninstall(&store, "app.test.e2e").unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&dir_path);
+    }
+
+    #[test]
+    fn verifies_a_signature_made_by_the_node_sdk() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/cross-sign.json");
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let manifest = v["manifest"].clone();
+        let sig: SignatureFile = serde_json::from_value(v["sig"].clone()).unwrap();
+        assert!(
+            verify_signature(&manifest, &sig).unwrap(),
+            "Rust must accept what the Node SDK signed"
+        );
+    }
 }

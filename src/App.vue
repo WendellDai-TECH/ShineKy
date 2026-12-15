@@ -62,6 +62,7 @@ import {
   Link2,
   Download,
   RefreshCw,
+  ShoppingBag,
 } from "lucide-vue-next";
 import { api } from "./bridge";
 import {
@@ -76,6 +77,9 @@ import {
   type UiLanguage,
 } from "./i18n";
 import SpringSwitch from "./components/SpringSwitch.vue";
+import StoreView from "./components/StoreView.vue";
+import PocketDrawer from "./components/PocketDrawer.vue";
+import ExtensionRunner from "./components/ExtensionRunner.vue";
 import type {
   DetectedBrowser,
   DialogInfo,
@@ -92,6 +96,8 @@ import type {
   UpdateProgressEvent,
   UpdateSource,
   WebSearchEngine,
+  Pocket,
+  InstalledPackage,
   WithIconsCatalogInfo,
   WithIconsItem,
 } from "./types";
@@ -234,6 +240,12 @@ const defaultCategoryPrefs: CategoryPrefsResolved = {
   dblclickSpeed: 500,
   background: null,
 };
+const installedPackages = ref<InstalledPackage[]>([]);
+const pockets = ref<Pocket[]>([]);
+const pocketMemberIds = ref<Set<number>>(new Set());
+const activeToolTarget = ref<string | null>(null);
+const pocketDrawerRef = ref<InstanceType<typeof PocketDrawer> | null>(null);
+const pocketCategoryIndex = ref<number | null>(null);
 const items = ref<LauncherItem[]>([]),
   selected = ref(0),
   quickIndex = ref(0),
@@ -241,7 +253,7 @@ const items = ref<LauncherItem[]>([]),
   panelSearch = ref(""),
   quickSource = ref(0),
   quickExpanded = ref(false),
-  screen = ref<"home" | "settings" | "quick">(
+  screen = ref<"home" | "settings" | "quick" | "store" | "ext">(
     desktop && getCurrentWindow().label === "quick_search" ? "quick" : "home",
   ),
   settingsTab = ref<number | null>(null),
@@ -1212,6 +1224,7 @@ function skinLabel(name: string): string {
 const activeItem = computed(() =>
   items.value.filter(
     (x) =>
+      !pocketMemberIds.value.has(x.id) &&
       (x.category === categories.value[selected.value] ||
         (categories.value[selected.value] === "最近使用" &&
           x.last_launched !== null)) &&
@@ -1249,9 +1262,90 @@ const dropTargetCategoryName = computed(
 async function reload() {
   try {
     items.value = await api.listItems();
+    await refreshPockets();
   } catch (e) {
     toast(formatMessage(t.value.toast_read_failed, { error: String(e) }));
   }
+}
+async function refreshPockets() {
+  if (!desktop) return;
+  try {
+    pockets.value = await api.pocketList();
+    const members = await api.pocketMemberIds();
+    pocketMemberIds.value = new Set(members);
+  } catch {
+    pockets.value = [];
+    pocketMemberIds.value = new Set();
+  }
+}
+async function refreshInstalled() {
+  if (!desktop) return;
+  try {
+    installedPackages.value = await api.storeInstalled();
+  } catch {
+    installedPackages.value = [];
+  }
+}
+function isPocket(x: LauncherItem) {
+  return x.kind === "收纳格";
+}
+function isTool(x: LauncherItem) {
+  return x.kind === "工具" && x.target.startsWith("skext://");
+}
+async function openPocket(x: LauncherItem) {
+  const id = Number(x.target.replace("pocket://", ""));
+  const pocket = pockets.value.find((p) => p.id === id);
+  if (!pocket) {
+    notifyError("收纳格不存在");
+    return;
+  }
+  pocketCategoryIndex.value = selected.value;
+  pocketDrawerRef.value?.openDrawer(pocket);
+}
+function closePocketDrawer() {
+  pocketCategoryIndex.value = null;
+}
+function onPocketLaunch(item: LauncherItem) {
+  triggerLaunch(item);
+}
+async function onPocketChanged() {
+  await reload();
+}
+async function onPocketAddFromDialog(pocketId: number) {
+  // Reuse the item editor; after it saves, move the new item into the pocket.
+  addDialogOpen.value = true;
+  addType.value = desktop ? "文件" : "网址";
+  pendingPocketId.value = pocketId;
+}
+const pendingPocketId = ref<number | null>(null);
+async function onPocketDissolve(pocketId: number, mode: "keep" | "delete") {
+  try {
+    const n = await api.pocketDissolve(pocketId, mode);
+    pocketDrawerRef.value?.close();
+    await reload();
+    toast(formatMessage(t.value.pocket_dissolved, { count: n }));
+  } catch (e) {
+    notifyError(e);
+  }
+}
+async function createPocketFromSelection(itemIds: number[]) {
+  const name = window.prompt(t.value.pocket_name, t.value.pocket_name_placeholder);
+  if (!name) return;
+  try {
+    await api.pocketCreate(name.trim(), categories.value[selected.value] ?? "常用收藏", itemIds);
+    await reload();
+    toast(formatMessage(t.value.pocket_created, { name: name.trim() }));
+  } catch (e) {
+    notifyError(e);
+  }
+}
+function openStore() {
+  void refreshInstalled();
+  screen.value = "store";
+}
+function launchTool(target: string) {
+  activeToolTarget.value = target;
+  screen.value = "ext";
 }
 async function seedDemo() {
   if (!window.confirm(t.value.demo_confirm)) return;
@@ -2063,7 +2157,7 @@ async function saveItem() {
       );
       toast(t.value.toast_item_updated);
     } else {
-      await api.addItem(
+      const created = await api.addItem(
         name,
         target,
         addType.value,
@@ -2072,6 +2166,10 @@ async function saveItem() {
         addCoverImage.value,
         addRunAsAdmin.value,
       );
+      if (pendingPocketId.value != null) {
+        await api.pocketAdd(pendingPocketId.value, created.id);
+        pendingPocketId.value = null;
+      }
       toast(t.value.toast_item_added);
     }
     await reload();
@@ -2221,6 +2319,17 @@ function hitTestUserCategoryIndex(clientX: number, clientY: number): number | nu
   }
   return null;
 }
+function hitTestPocketTile(clientX: number, clientY: number): number | null {
+  const tiles = document.querySelectorAll<HTMLElement>(".item-grid button.item-tile[data-pocket-id]");
+  for (const tile of tiles) {
+    const r = tile.getBoundingClientRect();
+    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+      const id = Number(tile.dataset.pocketId);
+      if (Number.isFinite(id)) return id;
+    }
+  }
+  return null;
+}
 function hitTestItemTile(
   clientX: number,
   clientY: number,
@@ -2334,6 +2443,9 @@ function onItemPointerMove(event: PointerEvent) {
   if (catIdx !== null) {
     draggingItemOverId.value = null;
     draggingItemOverIndex.value = null;
+  } else if (hitTestPocketTile(event.clientX, event.clientY) !== null) {
+    draggingItemOverId.value = null;
+    draggingItemOverIndex.value = null;
   } else {
     const tileHit = hitTestItemTile(event.clientX, event.clientY);
     draggingItemOverId.value = tileHit ? tileHit.id : null;
@@ -2361,6 +2473,14 @@ function onItemPointerUp(event: PointerEvent) {
     suppressClickTimer = window.setTimeout(() => {
       suppressNextItemClick = false;
     }, 100);
+    const pocketHit = targetIdx === null ? hitTestPocketTile(event.clientX, event.clientY) : null;
+    if (pocketHit !== null && !isPocket(active)) {
+      void api
+        .pocketAdd(pocketHit, active.id)
+        .then(reload)
+        .catch(notifyError);
+      return;
+    }
     if (targetIdx !== null) {
       const targetCategory = userCategories.value[targetIdx];
       if (targetCategory && targetCategory !== active.category) {
@@ -2409,6 +2529,14 @@ function triggerLaunch(x: LauncherItem) {
   void launch(x);
 }
 async function launch(x: LauncherItem) {
+  if (isTool(x)) {
+    launchTool(x.target);
+    return;
+  }
+  if (isPocket(x)) {
+    openPocket(x);
+    return;
+  }
   try {
     await api.launchItem(x.id);
     if (screen.value === "quick") {
@@ -3018,6 +3146,8 @@ function selectedQuick() {
 }
 function makeIcon(x: LauncherItem) {
   const ext = x.target.split(/[?#]/)[0].split(".").pop()?.toLowerCase();
+  if (x.kind === "收纳格") return "收纳格";
+  if (x.kind === "工具") return "工具";
   if (x.kind === "网址") return "网址";
   if (x.kind === "文件夹") return "文件夹";
   if (["exe", "lnk", "app", "msi"].includes(ext || "")) return "应用";
@@ -4478,7 +4608,25 @@ watch(
   { flush: "post" },
 );
 
+let unlistenExt: (() => void) | null = null;
+let unlistenPocket: (() => void) | null = null;
 onMounted(async () => {
+  if (desktop) {
+    listen<string>("ext-launch", ({ payload }) => launchTool(payload))
+      .then((un) => (unlistenExt = un))
+      .catch(() => {});
+    listen<string>("pocket-open", ({ payload }) => {
+      const id = Number(payload.replace("pocket://", ""));
+      const x = items.value.find((i) => i.target === `pocket://${id}`);
+      if (x) {
+        screen.value = "home";
+        void openPocket(x);
+      }
+    })
+      .then((un) => (unlistenPocket = un))
+      .catch(() => {});
+    void refreshInstalled();
+  }
   if (isDialogPanelWindow) {
     try {
       await syncSettings();

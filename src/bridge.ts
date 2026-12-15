@@ -4,7 +4,13 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  Catalog,
+  CatalogEntry,
   DialogInfo,
+  DownloadProgress,
+  InstallResult,
+  InstalledPackage,
+  Pocket,
   DialogJumpResult,
   BackupRestoreSummary,
   DetectedBrowser,
@@ -486,6 +492,97 @@ export const api = {
       localStorage.setItem("shineky.settings.v1", JSON.stringify(s));
     });
     await settingsWriteChain;
+  },
+  // ---- 应用商店 ----
+  async storeInstalled(): Promise<InstalledPackage[]> {
+    return isTauri() ? invoke<InstalledPackage[]>("store_installed") : [];
+  },
+  async storeFetchCatalog(force = false): Promise<Catalog> {
+    if (!isTauri()) throw new Error("应用商店需要在 ShineKy 桌面客户端中使用");
+    return invoke<Catalog>("store_fetch_catalog", { force });
+  },
+  async storeDownload(params: { id: string; version: string; url: string; sha256?: string | null; size?: number | null }): Promise<string> {
+    if (!isTauri()) throw new Error("下载扩展需要在 ShineKy 桌面客户端中使用");
+    return invoke<string>("store_download", params);
+  },
+  async storeInstall(path: string, source: string, trustedFingerprint?: string | null): Promise<InstallResult> {
+    if (!isTauri()) throw new Error("安装扩展需要在 ShineKy 桌面客户端中使用");
+    return invoke<InstallResult>("store_install", { path, source, trustedFingerprint });
+  },
+  async storeUninstall(id: string): Promise<number> {
+    return isTauri() ? invoke<number>("store_uninstall", { id }) : 0;
+  },
+  async storePlaceTools(req: { packageId: string; toolIds: string[]; category?: string | null; pocketId?: number | null }): Promise<LauncherItem[]> {
+    return isTauri() ? invoke<LauncherItem[]>("store_place_tools", { req }) : [];
+  },
+  async storeVerifyAll(): Promise<string[]> {
+    return isTauri() ? invoke<string[]>("store_verify_all") : [];
+  },
+  async storeOpenDir(id: string, version: string): Promise<void> {
+    if (isTauri()) await invoke("store_open_dir", { id, version });
+  },
+  async pickSkpack(): Promise<string | null> {
+    return isTauri() ? invoke<string | null>("pick_skpack") : null;
+  },
+  // ---- 收纳格 ----
+  async pocketList(): Promise<Pocket[]> {
+    return isTauri() ? invoke<Pocket[]>("pocket_list") : [];
+  },
+  async pocketCreate(name: string, category: string, itemIds: number[]): Promise<Pocket> {
+    return isTauri() ? invoke<Pocket>("pocket_create", { name, category, itemIds }) : { id: 0, name, category, entries: [] };
+  },
+  async pocketAdd(pocketId: number, itemId: number, position?: number | null): Promise<LauncherItem[]> {
+    return isTauri() ? invoke<LauncherItem[]>("pocket_add", { pocketId, itemId, position }) : [];
+  },
+  async pocketRemove(pocketId: number, itemId: number): Promise<LauncherItem[]> {
+    return isTauri() ? invoke<LauncherItem[]>("pocket_remove", { pocketId, itemId }) : [];
+  },
+  async pocketReorder(pocketId: number, itemIds: number[]): Promise<void> {
+    if (isTauri()) await invoke("pocket_reorder", { pocketId, itemIds });
+  },
+  async pocketDissolve(pocketId: number, mode: "keep" | "delete"): Promise<number> {
+    return isTauri() ? invoke<number>("pocket_dissolve", { pocketId, mode }) : 0;
+  },
+  async pocketMoveOut(pocketId: number, itemId: number, category: string): Promise<void> {
+    if (isTauri()) await invoke("pocket_move_out", { pocketId, itemId, category });
+  },
+  async pocketMemberIds(): Promise<number[]> {
+    return isTauri() ? invoke<number[]>("pocket_member_ids") : [];
+  },
+  // ---- 备份（加密 / WebDAV）----
+  async backupExportEncrypted(password?: string | null, includePackages = true): Promise<{ path: string; encrypted: boolean; bytes: number; packages: number } | null> {
+    if (!isTauri()) return null;
+    return invoke("backup_export", { password: password ?? null, includePackages });
+  },
+  async backupProbe(path: string): Promise<{ is_backup: boolean; encrypted: boolean; needs_password: boolean; created_at: number | null; app_version: string | null; packages: number | null; message: string | null }> {
+    return isTauri() ? invoke("backup_probe", { path }) : { is_backup: false, encrypted: false, needs_password: false, created_at: null, app_version: null, packages: null, message: null };
+  },
+  async backupRestoreFrom(path: string, password?: string | null): Promise<unknown | null> {
+    return isTauri() ? invoke("backup_restore", { path, password: password ?? null }) : null;
+  },
+  async webdavStatus(): Promise<{ configured: boolean; settings: { url: string; username: string; folder: string; has_password: boolean } | null }> {
+    return isTauri() ? invoke("webdav_status") : { configured: false, settings: null };
+  },
+  async webdavSave(params: { url: string; username: string; password?: string | null; folder: string; clearPassword?: boolean; test?: boolean }): Promise<string> {
+    if (!isTauri()) throw new Error("WebDAV 需要在 ShineKy 桌面客户端中使用");
+    return invoke<string>("webdav_save", { url: params.url, username: params.username, password: params.password ?? null, folder: params.folder, clearPassword: params.clearPassword ?? false, test: params.test ?? true });
+  },
+  async webdavTest(): Promise<string> {
+    return isTauri() ? invoke<string>("webdav_test") : "";
+  },
+  async webdavList(): Promise<{ name: string; is_dir: boolean; size: number; modified: string }[]> {
+    return isTauri() ? invoke("webdav_list") : [];
+  },
+  async webdavUploadBackup(password?: string | null): Promise<{ url: string; bytes: number; sha256: string }> {
+    if (!isTauri()) throw new Error("WebDAV 需要在 ShineKy 桌面客户端中使用");
+    return invoke("webdav_upload_backup", { password: password ?? null });
+  },
+  async webdavDownloadRestore(file: string, password?: string | null): Promise<unknown | null> {
+    if (!isTauri()) throw new Error("WebDAV 需要在 ShineKy 桌面客户端中使用");
+    return invoke("webdav_download_restore", { file, password: password ?? null });
+  },
+  async webdavDelete(file: string): Promise<void> {
+    if (isTauri()) await invoke("webdav_delete", { file });
   },
   desktop: isTauri(),
 };

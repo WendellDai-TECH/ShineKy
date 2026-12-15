@@ -116,6 +116,15 @@ pub async fn store_download(
     Ok(target.to_string_lossy().into_owned())
 }
 
+/// File picker for importing a user's own `.skpack`.
+#[tauri::command]
+pub fn pick_skpack() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("ShineKy 扩展包", &["skpack"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Install a downloaded/imported package. When the package is from a third party
 /// the first call returns `needs_trust`; the UI shows the fingerprint and calls
 /// again with `trusted_fingerprint`.

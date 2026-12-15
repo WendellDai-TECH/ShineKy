@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Wendell Dai
 // SPDX-License-Identifier: GPL-3.0-only
 
-export type LauncherKind = "文件" | "文件夹" | "网址" | "文本" | "多项目";
+export type LauncherKind = "文件" | "文件夹" | "网址" | "文本" | "多项目" | "工具" | "收纳格";
 export interface LauncherItem {
   id: number;
   name: string;
@@ -193,4 +193,71 @@ export interface DialogJumpResult {
   windowTitle: string;
   appliedPath: string;
   requiresConfirmation: boolean;
+}
+
+// ---- 应用商店 / 扩展 ----
+export interface ManifestTool {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  keywords?: string[];
+}
+export interface InstalledPackage {
+  id: string;
+  version: string;
+  source: string;
+  state: string;
+  fingerprint: string | null;
+  manifest: {
+    name?: Record<string, string>;
+    description?: Record<string, string>;
+    tools: ManifestTool[];
+    permissions?: string[];
+    releaseNotes?: Record<string, string>;
+    builtAt?: string;
+  } | null;
+  installed_at: number;
+  placed_tools: string[];
+  directory: string;
+  bytes: number;
+  has_update: boolean;
+  latest_version: string | null;
+  release_notes: Record<string, string> | null;
+}
+export interface CatalogEntry {
+  id: string;
+  version: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  license?: string;
+  price?: number;
+  size?: number;
+  url?: string;
+  sha256?: string;
+  categories?: string[];
+}
+export interface Catalog {
+  version: number;
+  updated_at?: string;
+  packages: CatalogEntry[];
+}
+export interface InstallResult {
+  package: InstalledPackage;
+  needs_trust: boolean;
+  fingerprint: string | null;
+}
+export interface DownloadProgress {
+  package: string;
+  stage: string;
+  downloaded: number;
+  total: number;
+  percent: number;
+}
+// ---- 收纳格 ----
+export interface Pocket {
+  id: number;
+  name: string;
+  category: string;
+  icon?: string | null;
+  entries: LauncherItem[];
 }

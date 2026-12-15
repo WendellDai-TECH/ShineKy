@@ -3870,6 +3870,7 @@ fn main() {
             store_commands::store_place_tools,
             store_commands::store_verify_all,
             store_commands::store_open_dir,
+            store_commands::pick_skpack,
             pockets::pocket_create,
             pockets::pocket_list,
             pockets::pocket_entries,
