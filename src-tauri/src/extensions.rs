@@ -22,9 +22,11 @@ use sha2::{Digest, Sha256};
 use crate::store::Store;
 
 /// Ed25519 public key of the official ShineKy publisher (raw 32 bytes, hex).
-/// TODO(publish): replace with the real key before the first store release.
+/// The matching private key lives only on the publisher's machine
+/// (`~/.shineky/publisher.pem`); it is never committed. Fingerprint:
+/// SHA256:BNlfRdGHhFQcEd3PMpWLUTCCsI4t8maTRFUUuFa640g
 pub const OFFICIAL_PUBLISHER_KEY: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+    "02e08197895ae399fe862305dc1bc069fb431cc389a9714cd988f78a41b95467";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
@@ -788,47 +790,27 @@ mod tests {
         assert!(sig.is_some(), "package must carry a signature");
         assert_eq!(files.len(), 1);
         let path_s = path.to_string_lossy().into_owned();
-        // install()/pkg_dir() read LOCALAPPDATA; pin it to the temp dir for every call.
         std::env::set_var("LOCALAPPDATA", dir.path());
 
-        // Third-party key with no trust yet: ask, don't install.
+        // Official key: installed immediately, no fingerprint prompt.
         let r1 = install(
             &store,
             &InstallRequest {
                 path: path_s.clone(),
-                source: Some("import".into()),
+                source: Some("store".into()),
                 trusted_fingerprint: None,
             },
         )
         .unwrap();
         assert!(
-            r1.needs_trust,
-            "first install of a third-party package must ask for trust"
+            !r1.needs_trust,
+            "official-key packages must not prompt for trust"
         );
-
-        // Confirming the fingerprint installs it.
-        let fp = r1.fingerprint.clone().unwrap();
-        let r2 = install(
-            &store,
-            &InstallRequest {
-                path: path_s.clone(),
-                source: Some("import".into()),
-                trusted_fingerprint: Some(fp),
-            },
-        )
-        .unwrap();
-        assert!(!r2.needs_trust);
-        assert_eq!(r2.package.state, "ok");
-        let written = std::path::Path::new(&r2.package.directory).join("index.js");
-        assert!(
-            written.exists(),
-            "index.js should exist at {} (LOCALAPPDATA={})",
-            written.display(),
-            std::env::var("LOCALAPPDATA").unwrap_or_default()
-        );
+        assert_eq!(r1.package.state, "ok");
+        let dir_path = r1.package.directory.clone();
+        assert!(std::path::Path::new(&dir_path).join("index.js").exists());
 
         // Served through the ext-asset path with the right MIME.
-        let dir_path = r2.package.directory.clone();
         std::env::set_var("LOCALAPPDATA", dir.path());
         let (bytes, mime) = serve("app.test.e2e", "0.1.0", "index.js").unwrap();
         assert_eq!(mime, "application/javascript; charset=utf-8");
@@ -839,21 +821,19 @@ mod tests {
         std::fs::write(std::path::Path::new(&dir_path).join("index.js"), b"evil").unwrap();
         assert!(serve("app.test.e2e", "0.1.0", "index.js").is_err());
 
-        // Pinned fingerprint allows reinstall without re-confirming.
+        // Reinstall after tamper still trusts the official key.
         let _ = std::fs::remove_dir_all(&dir_path);
+        std::env::set_var("LOCALAPPDATA", dir.path());
         let r3 = install(
             &store,
             &InstallRequest {
                 path: path_s.clone(),
-                source: Some("import".into()),
+                source: Some("store".into()),
                 trusted_fingerprint: None,
             },
         )
         .unwrap();
-        assert!(
-            !r3.needs_trust,
-            "pinned fingerprint should be trusted on reinstall"
-        );
+        assert!(!r3.needs_trust);
         assert_eq!(uninstall(&store, "app.test.e2e").unwrap(), 1);
         let _ = std::fs::remove_dir_all(&dir_path);
     }

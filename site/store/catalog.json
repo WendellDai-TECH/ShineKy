@@ -1,0 +1,332 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-15T15:28:18.948Z",
+  "packages": [
+    {
+      "id": "app.shineky.barcode",
+      "version": "0.1.0",
+      "name": {
+        "zh": "二维码与条码",
+        "en": "QR & Barcode"
+      },
+      "description": {
+        "zh": "二维码生成与解析，六种制式的条形码生成。",
+        "en": "QR generation and scanning, plus six barcode symbologies."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 96691,
+      "sha256": "7eff9d62002e083d9e49027a890f7cfe25f4e9a7cd5280fdb1ad5d7a5264de37",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.barcode-0.1.0.skpack",
+      "categories": [
+        "barcode",
+        "image"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 3 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:03.707Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.crypto",
+      "version": "0.1.0",
+      "name": {
+        "zh": "加密工具集",
+        "en": "Cryptography Toolkit"
+      },
+      "description": {
+        "zh": "哈希、HMAC、PBKDF2、AES/DES/3DES/RC4/Rabbit、国密 SM2/SM3/SM4、RSA。",
+        "en": "Hashes, HMAC, PBKDF2, AES/DES/3DES/RC4/Rabbit, Chinese SM2/SM3/SM4 and RSA."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 25662,
+      "sha256": "3896f96c2466f10b869c922ae5f6d2bfd68372bf0ec5a0fa5c8ee93431f105d4",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.crypto-0.1.0.skpack",
+      "categories": [
+        "crypto"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 14 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:03.915Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.css",
+      "version": "0.1.0",
+      "name": {
+        "zh": "CSS 工具集",
+        "en": "CSS Toolkit"
+      },
+      "description": {
+        "zh": "格式化、压缩、LESS/SASS 编译、CSS ⇄ JS 对象、嵌套、色阶、统计。",
+        "en": "Format, minify, LESS/SASS, CSS ⇄ JS object, nesting, shades and stats."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 1037166,
+      "sha256": "d8f3e694547441389e0af9f0958419f05df9200877af00f0324685869e12a858",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.css-0.1.0.skpack",
+      "categories": [
+        "css"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 16 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:09.725Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.datetime",
+      "version": "0.1.0",
+      "name": {
+        "zh": "日期时间工具集",
+        "en": "Date & Time Toolkit"
+      },
+      "description": {
+        "zh": "时间戳转换、日期差、加减、时长、周数、相对时间与时区。",
+        "en": "Timestamps, date diff, add/subtract, durations, weeks, relative time and time zones."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 6950,
+      "sha256": "3f671e0be817ff6f1b76b435dd63ad8c297c2a2918096d9213183c31f82fb19e",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.datetime-0.1.0.skpack",
+      "categories": [
+        "datetime"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:09.961Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.encode",
+      "version": "0.1.0",
+      "name": {
+        "zh": "编解码工具集",
+        "en": "Encoding Toolkit"
+      },
+      "description": {
+        "zh": "Base64、URL、HTML、Hex、Unicode、JS/JSON 转义与摩斯电码。",
+        "en": "Base64, URL, HTML, Hex, Unicode, JS/JSON escaping and Morse."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 8478,
+      "sha256": "6df6771b65ab2b3da69129b4472fd52fded99b332763240eb56a210ab8fc357c",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.encode-0.1.0.skpack",
+      "categories": [
+        "encode",
+        "text"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 22 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:10.017Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.image",
+      "version": "0.1.0",
+      "name": {
+        "zh": "图片工具集",
+        "en": "Image Toolkit"
+      },
+      "description": {
+        "zh": "颜色拾取、图片转图标 / Base64、取色。",
+        "en": "Colour picker, image to icons / Base64, and palette extraction."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 50758,
+      "sha256": "0e18ac30fd77502938b80edc7d95fe11d0199ef1ddb0b0c0a8dde077078c43ab",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.image-0.1.0.skpack",
+      "categories": [
+        "image"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 4 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:10.253Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.js",
+      "version": "0.1.0",
+      "name": {
+        "zh": "JavaScript 工具集",
+        "en": "JavaScript Toolkit"
+      },
+      "description": {
+        "zh": "格式化、压缩、TypeScript 转译与声明、正则测试、JS 对象转 JSON。",
+        "en": "Format, minify, TypeScript transpile and declarations, regex testing, JS object to JSON."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 191740,
+      "sha256": "bc36b4d5751ade8f482151264997c42c8db30fe36e0f5a3ca5972d915d4d005a",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.js-0.1.0.skpack",
+      "categories": [
+        "js"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 6 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:11.014Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.json",
+      "version": "0.1.0",
+      "name": {
+        "zh": "JSON 工具集",
+        "en": "JSON Toolkit"
+      },
+      "description": {
+        "zh": "格式化、压缩、转义、转 CSV/XML/TOML/YAML/Properties、JSON Schema、Zod 与 12 种语言类型。",
+        "en": "Format, minify, escape, convert to CSV/XML/TOML/YAML/Properties, JSON Schema, Zod and 12 typed targets."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 39538,
+      "sha256": "b2c0e2967adf35c8a42afc119932bf7b83f9d3f8b12a735c8a8cde6351593f80",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.json-0.1.0.skpack",
+      "categories": [
+        "json"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 28 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:11.239Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.life",
+      "version": "0.1.0",
+      "name": {
+        "zh": "生活常用工具集",
+        "en": "Everyday Toolkit"
+      },
+      "description": {
+        "zh": "UUID / ULID / NanoID、随机数、密码、JWT 解析、贷款与复利、BMI、颜色转换。",
+        "en": "UUID / ULID / NanoID, random numbers, passwords, JWT, loans, compound interest, BMI and colors."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 8913,
+      "sha256": "ecbc6c265df7447ee88232297985aeb54d3253ddf0a45e37ce92c350f1982f44",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.life-0.1.0.skpack",
+      "categories": [
+        "life"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 13 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:11.297Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.network",
+      "version": "0.1.0",
+      "name": {
+        "zh": "网络工具集",
+        "en": "Network Toolkit"
+      },
+      "description": {
+        "zh": "IP/CIDR/子网计算、端口与 HTTP 状态码速查、UA 与 URL 解析、MAC 地址。",
+        "en": "IP/CIDR/subnet math, port and HTTP status lookups, UA and URL parsing, MAC addresses."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 8788,
+      "sha256": "bacffa6e91e5535430b28f291161f734c062f9a239dd19bf23ad84692f07e969",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.network-0.1.0.skpack",
+      "categories": [
+        "network"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:11.346Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.text",
+      "version": "0.1.0",
+      "name": {
+        "zh": "文本处理工具集",
+        "en": "Text Toolkit"
+      },
+      "description": {
+        "zh": "大小写、排序去重、空白清理、排版、提取与中文文本工具。",
+        "en": "Case, sort/dedupe, whitespace, layout, extraction and Chinese text utilities."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 9839,
+      "sha256": "0c0364ea86d53f78cd7b074d7c49dd6172514b9ec3ab46cc7b10458c533ba495",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.text-0.1.0.skpack",
+      "categories": [
+        "text"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 23 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:11.402Z",
+      "sdkVersion": "1.0.0"
+    },
+    {
+      "id": "app.shineky.yaml",
+      "version": "0.1.0",
+      "name": {
+        "zh": "YAML 工具集",
+        "en": "YAML Toolkit"
+      },
+      "description": {
+        "zh": "YAML 格式化、与 JSON/TOML/XML/Properties 互转、TypeScript 类型推断。",
+        "en": "YAML formatting, conversion to/from JSON/TOML/XML/Properties and TypeScript inference."
+      },
+      "license": "free",
+      "price": 0,
+      "size": 35186,
+      "sha256": "843664c8a66d659f4f7d98a0f711bf8dc2f9aa9da17ce5be1ab2d8f12052c61e",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.yaml-0.1.0.skpack",
+      "categories": [
+        "yaml"
+      ],
+      "publisher": "shineky-official",
+      "fingerprint": "04D95F45 D1878454",
+      "releaseNotes": {
+        "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
+      },
+      "builtAt": "2026-12-15T15:28:11.531Z",
+      "sdkVersion": "1.0.0"
+    }
+  ]
+}
