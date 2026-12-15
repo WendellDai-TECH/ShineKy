@@ -701,6 +701,18 @@ const shortcutsHelpSections = ref({
   menu: false,
 });
 const moreMenuOpen = ref(false);
+const moreMenuAnchor = ref<{ top: number; right: number } | null>(null);
+
+function toggleMoreMenu(event: MouseEvent) {
+  if (!moreMenuOpen.value) {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    moreMenuAnchor.value = {
+      top: rect.bottom + 6,
+      right: window.innerWidth - rect.right,
+    };
+  }
+  moreMenuOpen.value = !moreMenuOpen.value;
+}
 const windowWidth = ref(typeof window !== "undefined" ? window.innerWidth : 948);
 const showSettingsInTitlebar = computed(() => windowWidth.value > 980);
 const showShortcutsInTitlebar = computed(() => windowWidth.value > 1080);
@@ -4679,6 +4691,30 @@ onUnmounted(() => {
       >
         <img :src="activeBackgroundImage" alt="" draggable="false" />
       </div>
+      <div
+        v-if="moreMenuOpen && moreMenuAnchor"
+        class="titlebar-more-menu is-floating"
+        :style="{
+          top: moreMenuAnchor.top + 'px',
+          right: moreMenuAnchor.right + 'px',
+        }"
+      >
+        <button
+          v-if="!showSettingsInTitlebar"
+          @click="openSettingsFromTitlebar"
+        >
+          <Settings />{{ t.menu_settings }}
+        </button>
+        <button
+          v-if="!showShortcutsInTitlebar"
+          @click="openShortcutsHelp"
+        >
+          <Keyboard />{{ t.menu_shortcuts }}
+        </button>
+        <button v-if="!showAboutInTitlebar" @click="openAboutDialog">
+          <Info />{{ t.menu_about }}
+        </button>
+      </div>
       <header class="titlebar" @pointerdown="moveWindow">
         <img :src="logo" alt="ShineKy" /><strong>ShineKy</strong
         ><small>{{ t.app_name }}</small>
@@ -4790,27 +4826,10 @@ onUnmounted(() => {
             class="icon-button"
             :class="{ active: moreMenuOpen }"
             :title="t.title_more"
-            @click="moreMenuOpen = !moreMenuOpen"
+            @click="toggleMoreMenu"
           >
             <MoreHorizontal />
           </button>
-          <div v-if="moreMenuOpen" class="titlebar-more-menu">
-            <button
-              v-if="!showSettingsInTitlebar"
-              @click="openSettingsFromTitlebar"
-            >
-              <Settings />{{ t.menu_settings }}
-            </button>
-            <button
-              v-if="!showShortcutsInTitlebar"
-              @click="openShortcutsHelp"
-            >
-              <Keyboard />{{ t.menu_shortcuts }}
-            </button>
-            <button v-if="!showAboutInTitlebar" @click="openAboutDialog">
-              <Info />{{ t.menu_about }}
-            </button>
-          </div>
         </div
         ><button
           class="icon-button close-button"
