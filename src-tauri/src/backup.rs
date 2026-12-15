@@ -26,8 +26,8 @@ use std::path::Path;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::Aes256Gcm;
 use argon2::Argon2;
-use getrandom::getrandom;
 use base64::Engine;
+use getrandom::getrandom;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zip::{ZipArchive, ZipWriter};
@@ -70,11 +70,19 @@ pub struct BackupPayload {
 }
 
 /// Derive a 32-byte AES key from a password and raw 16-byte salt (Argon2id).
-fn derive_key(password: &str, salt: &[u8; 16], m_kib: u32, t: u32, p: u32) -> Result<[u8; 32], String> {
+fn derive_key(
+    password: &str,
+    salt: &[u8; 16],
+    m_kib: u32,
+    t: u32,
+    p: u32,
+) -> Result<[u8; 32], String> {
     let params = argon2::Params::new(m_kib, t, p, Some(32)).map_err(|e| e.to_string())?;
     let argon = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
     let mut key = [0u8; 32];
-    argon.hash_password_into(password.as_bytes(), salt, &mut key).map_err(|e| e.to_string())?;
+    argon
+        .hash_password_into(password.as_bytes(), salt, &mut key)
+        .map_err(|e| e.to_string())?;
     Ok(key)
 }
 
@@ -95,7 +103,10 @@ impl std::fmt::Display for BackupError {
         match self {
             BackupError::Decrypt => write!(f, "密码错误或备份文件已损坏"),
             BackupError::NotBackup => write!(f, "不是有效的 ShineKy 备份文件"),
-            BackupError::Unsupported(v) => write!(f, "备份格式版本 {v} 高于当前支持的 {FORMAT_VERSION}，请升级 ShineKy"),
+            BackupError::Unsupported(v) => write!(
+                f,
+                "备份格式版本 {v} 高于当前支持的 {FORMAT_VERSION}，请升级 ShineKy"
+            ),
             BackupError::Other(s) => write!(f, "{s}"),
         }
     }
@@ -127,7 +138,11 @@ pub fn write_backup(payload: &BackupPayload, opts: &WriteOptions) -> Result<Vec<
     };
     // The manifest is written *inside* the zip so the plain header stays small
     // and an encrypted archive reveals nothing about its contents.
-    let zip_buf = add_to_zip(zip_buf, "manifest.json", serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?)?;
+    let zip_buf = add_to_zip(
+        zip_buf,
+        "manifest.json",
+        serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+    )?;
 
     let Some(password) = opts.password.as_ref().filter(|p| !p.is_empty()) else {
         let mut out = Vec::with_capacity(41 + zip_buf.len());
@@ -178,21 +193,41 @@ pub fn probe(bytes: &[u8]) -> Result<(bool, bool), BackupError> {
     Ok((encrypted, encrypted))
 }
 
-pub fn read_backup(bytes: &[u8], password: Option<&str>) -> Result<(BackupManifest, BackupPayload), BackupError> {
+pub fn read_backup(
+    bytes: &[u8],
+    password: Option<&str>,
+) -> Result<(BackupManifest, BackupPayload), BackupError> {
     let (encrypted, _) = probe(bytes)?;
     let zip_buf: Vec<u8> = if encrypted {
         let password = password.ok_or(BackupError::Decrypt)?;
         if password.is_empty() {
             return Err(BackupError::Decrypt);
         }
-        let salt_array: [u8; 16] = bytes[6..22].try_into().map_err(|_| BackupError::NotBackup)?;
-        let nonce_array: [u8; 12] = bytes[22..34].try_into().map_err(|_| BackupError::NotBackup)?;
-        let m = u32::from_le_bytes(bytes[34..38].try_into().map_err(|_| BackupError::NotBackup)?);
-        let t = u32::from_le_bytes(bytes[38..42].try_into().map_err(|_| BackupError::NotBackup)?);
-        let p = u32::from_le_bytes(bytes[42..46].try_into().map_err(|_| BackupError::NotBackup)?);
+        let salt_array: [u8; 16] = bytes[6..22]
+            .try_into()
+            .map_err(|_| BackupError::NotBackup)?;
+        let nonce_array: [u8; 12] = bytes[22..34]
+            .try_into()
+            .map_err(|_| BackupError::NotBackup)?;
+        let m = u32::from_le_bytes(
+            bytes[34..38]
+                .try_into()
+                .map_err(|_| BackupError::NotBackup)?,
+        );
+        let t = u32::from_le_bytes(
+            bytes[38..42]
+                .try_into()
+                .map_err(|_| BackupError::NotBackup)?,
+        );
+        let p = u32::from_le_bytes(
+            bytes[42..46]
+                .try_into()
+                .map_err(|_| BackupError::NotBackup)?,
+        );
         let body = &bytes[46..];
         let key = derive_key(password, &salt_array, m, t, p).map_err(|_| BackupError::Decrypt)?;
-        let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| BackupError::Other(e.to_string()))?;
+        let cipher =
+            Aes256Gcm::new_from_slice(&key).map_err(|e| BackupError::Other(e.to_string()))?;
         cipher
             .decrypt(&nonce_array.into(), body)
             .map_err(|_| BackupError::Decrypt)?
@@ -200,24 +235,36 @@ pub fn read_backup(bytes: &[u8], password: Option<&str>) -> Result<(BackupManife
         bytes[41..].to_vec()
     };
 
-    let mut archive = ZipArchive::new(Cursor::new(zip_buf)).map_err(|e| BackupError::Other(format!("备份压缩包损坏：{e}")))?;
+    let mut archive = ZipArchive::new(Cursor::new(zip_buf))
+        .map_err(|e| BackupError::Other(format!("备份压缩包损坏：{e}")))?;
     let manifest: BackupManifest = {
-        let mut f = archive.by_name("manifest.json").map_err(|_| BackupError::Other("备份缺少 manifest.json".into()))?;
+        let mut f = archive
+            .by_name("manifest.json")
+            .map_err(|_| BackupError::Other("备份缺少 manifest.json".into()))?;
         let mut s = String::new();
-        f.read_to_string(&mut s).map_err(|e| BackupError::Other(e.to_string()))?;
-        serde_json::from_str(&s).map_err(|e| BackupError::Other(format!("manifest.json 无效：{e}")))?
+        f.read_to_string(&mut s)
+            .map_err(|e| BackupError::Other(e.to_string()))?;
+        serde_json::from_str(&s)
+            .map_err(|e| BackupError::Other(format!("manifest.json 无效：{e}")))?
     };
     let mut payload = BackupPayload::default();
     payload.items_json = read_entry(&mut archive, "data/items.json")?;
     payload.settings_json = read_entry(&mut archive, "data/settings.json")?;
-    payload.extensions_json = read_entry(&mut archive, "data/extensions.json").unwrap_or_else(|_| "{}".into());
+    payload.extensions_json =
+        read_entry(&mut archive, "data/extensions.json").unwrap_or_else(|_| "{}".into());
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| BackupError::Other(e.to_string()))?;
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| BackupError::Other(e.to_string()))?;
         let name = entry.name().to_string();
         if name.starts_with("packages/") && name.ends_with(".skpack") && !entry.is_dir() {
             let mut buf = Vec::new();
-            entry.read_to_end(&mut buf).map_err(|e| BackupError::Other(e.to_string()))?;
-            payload.packages.push((name.trim_start_matches("packages/").to_string(), buf));
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|e| BackupError::Other(e.to_string()))?;
+            payload
+                .packages
+                .push((name.trim_start_matches("packages/").to_string(), buf));
         }
     }
     Ok((manifest, payload))
@@ -229,12 +276,16 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn read_entry(archive: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<String, BackupError> {
+fn read_entry(
+    archive: &mut ZipArchive<Cursor<Vec<u8>>>,
+    name: &str,
+) -> Result<String, BackupError> {
     let mut f = archive
         .by_name(name)
         .map_err(|_| BackupError::Other(format!("备份缺少 {name}")))?;
     let mut s = String::new();
-    f.read_to_string(&mut s).map_err(|e| BackupError::Other(e.to_string()))?;
+    f.read_to_string(&mut s)
+        .map_err(|e| BackupError::Other(e.to_string()))?;
     Ok(s)
 }
 
@@ -253,7 +304,11 @@ fn read_package_refs(extensions_json: &str) -> Result<Vec<PackageRef>, String> {
     Ok(ext
         .extensions
         .into_iter()
-        .map(|e| PackageRef { id: e.id, version: e.version, bundled: true })
+        .map(|e| PackageRef {
+            id: e.id,
+            version: e.version,
+            bundled: true,
+        })
         .collect())
 }
 
@@ -286,14 +341,25 @@ fn add_to_zip(zip_buf: Vec<u8>, name: &str, bytes: Vec<u8>) -> Result<Vec<u8>, S
     Ok(out.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
-fn put_text<W: Write + std::io::Seek>(zip: &mut ZipWriter<W>, name: &str, text: &str) -> Result<(), String> {
+fn put_text<W: Write + std::io::Seek>(
+    zip: &mut ZipWriter<W>,
+    name: &str,
+    text: &str,
+) -> Result<(), String> {
     put_bytes(zip, name, text.as_bytes())
 }
 
-fn put_bytes<W: Write + std::io::Seek>(zip: &mut ZipWriter<W>, name: &str, bytes: &[u8]) -> Result<(), String> {
+fn put_bytes<W: Write + std::io::Seek>(
+    zip: &mut ZipWriter<W>,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
     use zip::write::FileOptions;
-    zip.start_file(name, FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated))
-        .map_err(|e| e.to_string())?;
+    zip.start_file(
+        name,
+        FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated),
+    )
+    .map_err(|e| e.to_string())?;
     zip.write_all(bytes).map_err(|e| e.to_string())
 }
 
@@ -330,7 +396,14 @@ mod tests {
 
     #[test]
     fn plain_roundtrip_preserves_everything() {
-        let bytes = write_backup(&sample(), &WriteOptions { app_version: "0.3.0".into(), password: None }).unwrap();
+        let bytes = write_backup(
+            &sample(),
+            &WriteOptions {
+                app_version: "0.3.0".into(),
+                password: None,
+            },
+        )
+        .unwrap();
         assert_eq!(&bytes[0..4], MAGIC);
         assert_eq!(probe(&bytes).unwrap(), (false, false));
         let (manifest, payload) = read_backup(&bytes, None).unwrap();
@@ -343,10 +416,23 @@ mod tests {
 
     #[test]
     fn encrypted_roundtrip_requires_the_right_password() {
-        let bytes = write_backup(&sample(), &WriteOptions { app_version: "0.3.0".into(), password: Some("s3cret".into()) }).unwrap();
+        let bytes = write_backup(
+            &sample(),
+            &WriteOptions {
+                app_version: "0.3.0".into(),
+                password: Some("s3cret".into()),
+            },
+        )
+        .unwrap();
         assert_eq!(probe(&bytes).unwrap(), (true, true));
-        assert!(matches!(read_backup(&bytes, None), Err(BackupError::Decrypt)));
-        assert!(matches!(read_backup(&bytes, Some("wrong")), Err(BackupError::Decrypt)));
+        assert!(matches!(
+            read_backup(&bytes, None),
+            Err(BackupError::Decrypt)
+        ));
+        assert!(matches!(
+            read_backup(&bytes, Some("wrong")),
+            Err(BackupError::Decrypt)
+        ));
         let (manifest, payload) = read_backup(&bytes, Some("s3cret")).unwrap();
         assert!(manifest.encrypted);
         assert_eq!(payload.settings_json, r#"{"theme":"dark"}"#);
@@ -365,9 +451,19 @@ mod tests {
 
     #[test]
     fn tampered_ciphertext_fails_cleanly() {
-        let mut bytes = write_backup(&sample(), &WriteOptions { app_version: "0.3.0".into(), password: Some("s3cret".into()) }).unwrap();
+        let mut bytes = write_backup(
+            &sample(),
+            &WriteOptions {
+                app_version: "0.3.0".into(),
+                password: Some("s3cret".into()),
+            },
+        )
+        .unwrap();
         let last = bytes.len() - 1;
         bytes[last] ^= 0x01;
-        assert!(matches!(read_backup(&bytes, Some("s3cret")), Err(BackupError::Decrypt)));
+        assert!(matches!(
+            read_backup(&bytes, Some("s3cret")),
+            Err(BackupError::Decrypt)
+        ));
     }
 }

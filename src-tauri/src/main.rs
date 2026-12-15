@@ -9,9 +9,12 @@ mod dialog_jump;
 mod everything;
 mod icon;
 mod preview;
+mod secret;
 mod shell_actions;
 mod store;
 mod updater;
+mod webdav;
+mod webdav_commands;
 mod withicons;
 
 struct TrayLabels {
@@ -3790,6 +3793,13 @@ fn main() {
             backup_commands::backup_export,
             backup_commands::backup_probe,
             backup_commands::backup_restore,
+            webdav_commands::webdav_status,
+            webdav_commands::webdav_save,
+            webdav_commands::webdav_test,
+            webdav_commands::webdav_list,
+            webdav_commands::webdav_upload_backup,
+            webdav_commands::webdav_download_restore,
+            webdav_commands::webdav_delete,
             detect_browsers,
             open_web_url,
             search_everything,

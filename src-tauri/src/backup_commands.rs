@@ -49,7 +49,10 @@ fn extensions_json(state: &Store) -> Result<String, String> {
     // The extension table is created by the store migration; if the runtime
     // has not been installed yet the table is simply empty.
     let list = state.list_extensions()?;
-    Ok(serde_json::to_string(&serde_json::json!({ "extensions": list })).map_err(|e| e.to_string())?)
+    Ok(
+        serde_json::to_string(&serde_json::json!({ "extensions": list }))
+            .map_err(|e| e.to_string())?,
+    )
 }
 
 fn collect_packages() -> Result<Vec<(String, Vec<u8>)>, String> {
@@ -85,9 +88,14 @@ pub fn backup_export(
         return Ok(None);
     };
     let path = ensure_ext(path, BACKUP_EXT);
-    let packages = if include_packages.unwrap_or(true) { collect_packages()? } else { Vec::new() };
+    let packages = if include_packages.unwrap_or(true) {
+        collect_packages()?
+    } else {
+        Vec::new()
+    };
     let payload = BackupPayload {
-        items_json: serde_json::to_string(&state.export_items_json()?).map_err(|e| e.to_string())?,
+        items_json: serde_json::to_string(&state.export_items_json()?)
+            .map_err(|e| e.to_string())?,
         settings_json: serde_json::to_string(&state.settings()?).map_err(|e| e.to_string())?,
         extensions_json: extensions_json(&state)?,
         packages,
@@ -154,7 +162,9 @@ pub fn backup_probe(path: String) -> Result<BackupProbe, String> {
         }
         Err(BackupError::NotBackup) => {
             // Legacy plain-JSON backups (v0.2.x) are not containers.
-            let legacy = serde_json::from_str::<store::BackupPayload>(&String::from_utf8_lossy(&bytes)).is_ok();
+            let legacy =
+                serde_json::from_str::<store::BackupPayload>(&String::from_utf8_lossy(&bytes))
+                    .is_ok();
             Ok(BackupProbe {
                 is_backup: legacy,
                 encrypted: false,
@@ -162,7 +172,11 @@ pub fn backup_probe(path: String) -> Result<BackupProbe, String> {
                 created_at: None,
                 app_version: None,
                 packages: Some(0),
-                message: if legacy { None } else { Some(BackupError::NotBackup.to_string()) },
+                message: if legacy {
+                    None
+                } else {
+                    Some(BackupError::NotBackup.to_string())
+                },
             })
         }
         Err(e) => Ok(BackupProbe {
@@ -185,7 +199,10 @@ pub fn backup_restore(
 ) -> Result<Option<RestoreResult>, String> {
     let path: PathBuf = match path {
         Some(p) => PathBuf::from(p),
-        None => match rfd::FileDialog::new().add_filter("ShineKy 备份", &["skbackup", "json"]).pick_file() {
+        None => match rfd::FileDialog::new()
+            .add_filter("ShineKy 备份", &["skbackup", "json"])
+            .pick_file()
+        {
             Some(p) => p,
             None => return Ok(None),
         },
@@ -223,8 +240,8 @@ pub fn backup_restore(
         }));
     }
 
-    let (manifest, payload) = backup::read_backup(&bytes, password.as_deref())
-        .map_err(|e| e.to_string())?;
+    let (manifest, payload) =
+        backup::read_backup(&bytes, password.as_deref()).map_err(|e| e.to_string())?;
 
     // Restore items + settings through the existing, well-tested importer.
     let legacy_json = serde_json::json!({
@@ -240,8 +257,12 @@ pub fn backup_restore(
     let mut missing = Vec::new();
     let ext_dir = Store::data_dir()?.join("extensions");
     std::fs::create_dir_all(&ext_dir).map_err(|e| format!("无法创建扩展目录：{e}"))?;
-    let ext_value: serde_json::Value = serde_json::from_str(&payload.extensions_json).unwrap_or(serde_json::json!({}));
-    let entries = ext_value["extensions"].as_array().cloned().unwrap_or_default();
+    let ext_value: serde_json::Value =
+        serde_json::from_str(&payload.extensions_json).unwrap_or(serde_json::json!({}));
+    let entries = ext_value["extensions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     for entry in &entries {
         let id = entry["id"].as_str().unwrap_or("").to_string();
         let version = entry["version"].as_str().unwrap_or("").to_string();
@@ -251,7 +272,8 @@ pub fn backup_restore(
         let file_name = format!("{id}-{version}.skpack");
         let bundled = payload.packages.iter().find(|(n, _)| *n == file_name);
         if let Some((_, bytes)) = bundled {
-            std::fs::write(ext_dir.join(&file_name), bytes).map_err(|e| format!("写入扩展包失败：{e}"))?;
+            std::fs::write(ext_dir.join(&file_name), bytes)
+                .map_err(|e| format!("写入扩展包失败：{e}"))?;
             if state.upsert_extension_record(&entry).is_ok() {
                 restored_packages += 1;
             }
