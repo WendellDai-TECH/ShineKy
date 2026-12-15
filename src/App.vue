@@ -80,6 +80,7 @@ import SpringSwitch from "./components/SpringSwitch.vue";
 import StoreView from "./components/StoreView.vue";
 import PocketDrawer from "./components/PocketDrawer.vue";
 import ExtensionRunner from "./components/ExtensionRunner.vue";
+import BackupPanel from "./components/BackupPanel.vue";
 import type {
   DetectedBrowser,
   DialogInfo,
@@ -2950,26 +2951,10 @@ async function openDataDirectory() {
     notifyError(e);
   }
 }
-async function exportBackupFile() {
-  try {
-    const saved = await api.backupExport();
-    if (saved) toast(formatMessage(t.value.backup_saved, { path: saved }));
-  } catch (e) {
-    notifyError(e);
-  }
-}
-async function restoreBackupFile() {
-  try {
-    const summary = await api.backupRestore();
-    if (!summary) return;
-    await reload();
-    await syncSettings();
-    toast(
-      formatMessage(t.value.restore_done, { restored: summary.restored_items, skipped: summary.skipped_items }),
-    );
-  } catch (e) {
-    notifyError(e);
-  }
+async function onBackupRestored() {
+  await reload();
+  await syncSettings();
+  await refreshInstalled();
 }
 const webSearchCandidates = computed(() => {
   const raw = panelSearch.value.trim();
@@ -6595,32 +6580,8 @@ onUnmounted(() => {
           >
           <template v-else-if="i === 9"
             ><h2>{{ t.sec_backup }}</h2>
-            <div class="setting-card">
-              <div class="setting-row">
-                <span class="stack-cell"
-                  ><strong>{{ t.data_dir }}</strong
-                  ><small>{{ dataDirPath || t.default_data_dir }}</small></span
-                >
-                <button class="shortcut-button" @click="openDataDirectory">
-                  {{ t.open_dir }}
-                </button>
-              </div>
-              <div class="setting-row">
-                <span>{{ t.export_backup }}</span>
-                <button class="primary-button" @click="exportBackupFile">
-                  {{ t.export_btn }}
-                </button>
-              </div>
-              <div class="setting-row">
-                <span>{{ t.import_backup }}</span>
-                <button class="shortcut-button" @click="restoreBackupFile">
-                  {{ t.import_btn }}
-                </button>
-              </div>
-            </div>
-            <p class="note">
-              {{ t.backup_tip }}
-            </p></template
+            <BackupPanel :data-dir-path="dataDirPath" @restored="onBackupRestored" @open-data-dir="openDataDirectory" />
+            </template
           >
           <template v-else-if="i === 10"
             ><h2>{{ t.sec_dialog_jump }}</h2>

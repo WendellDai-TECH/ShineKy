@@ -554,6 +554,9 @@ export const api = {
     if (!isTauri()) return null;
     return invoke("backup_export", { password: password ?? null, includePackages });
   },
+  async pickBackupFile(): Promise<string | null> {
+    return isTauri() ? invoke<string | null>("pick_backup_file") : null;
+  },
   async backupProbe(path: string): Promise<{ is_backup: boolean; encrypted: boolean; needs_password: boolean; created_at: number | null; app_version: string | null; packages: number | null; message: string | null }> {
     return isTauri() ? invoke("backup_probe", { path }) : { is_backup: false, encrypted: false, needs_password: false, created_at: null, app_version: null, packages: null, message: null };
   },

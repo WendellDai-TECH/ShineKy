@@ -3853,6 +3853,7 @@ fn main() {
             check_invalid_items,
             backup_commands::backup_export,
             backup_commands::backup_probe,
+            backup_commands::pick_backup_file,
             backup_commands::backup_restore,
             webdav_commands::webdav_status,
             webdav_commands::webdav_save,

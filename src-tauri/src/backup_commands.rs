@@ -121,6 +121,15 @@ pub fn backup_export(
     }))
 }
 
+/// File picker for restore (`.skbackup` + legacy `.json`).
+#[tauri::command]
+pub fn pick_backup_file() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("ShineKy 备份", &["skbackup", "json"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Inspect a backup without restoring. Lets the UI ask for a password only
 /// when the file is actually encrypted, and show what it contains first.
 #[tauri::command]
