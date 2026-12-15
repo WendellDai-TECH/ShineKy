@@ -310,3 +310,36 @@ pub fn ensure_shared_runtime() -> Result<(), String> {
     write_if_changed(&sdk_dir.join("index.css"), sdk_css)?;
     write_if_changed(&vue_dir.join("index.js"), vue_js)
 }
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+
+    /// Online check against the real store (not part of the regular test run).
+    #[test]
+    #[ignore]
+    fn live_catalog_parses_and_first_package_is_fetchable() {
+        let bytes = crate::updater::http_get_bytes_pub(
+            CATALOG_URL,
+            None,
+            15_000,
+            4_000_000,
+            "application/json",
+        )
+        .expect("catalog fetch");
+        let catalog: Catalog = serde_json::from_slice(&bytes).expect("catalog parse");
+        assert!(!catalog.packages.is_empty(), "catalog has no packages");
+        let pkg = &catalog.packages[0];
+        let url = pkg.url.clone().expect("package url");
+        let bytes = crate::updater::http_get_bytes_pub(&url, None, 60_000, 64_000_000, "*/*")
+            .expect("package fetch");
+        if let Some(size) = pkg.size {
+            assert_eq!(bytes.len() as u64, size, "package size mismatch");
+        }
+        if let Some(expected) = &pkg.sha256 {
+            use sha2::{Digest, Sha256};
+            let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(&actual, expected, "package sha256 mismatch");
+        }
+    }
+}
