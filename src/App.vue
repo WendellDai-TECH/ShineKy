@@ -1087,7 +1087,9 @@ function scrollToSettingsSection(index: number) {
   settingsActiveSection.value = index;
   // Hold the chosen section until the smooth scroll settles, then release.
   settingsScrollLockUntil = performance.now() + 700;
-  scroller.scrollTo({ top: target.offsetTop, behavior: "smooth" });
+  const targetTop =
+    target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  scroller.scrollTo({ top: scroller.scrollTop + targetTop, behavior: "smooth" });
   window.clearTimeout(settingsScrollReleaseTimer);
   settingsScrollReleaseTimer = window.setTimeout(() => {
     settingsScrollLockUntil = 0;
@@ -1099,6 +1101,15 @@ function onSettingsScroll() {
   const scroller = settingsScrollRef.value;
   if (!scroller) return;
   const scrollTop = scroller.scrollTop;
+  // A smooth scroll (from a nav click or programmatic scrollTo) animates the
+  // position over several frames. Only settle the highlight once movement has
+  // stopped, otherwise the spy lags one section behind during the animation.
+  if (scrollTop !== lastSettingsScrollTop) {
+    lastSettingsScrollTop = scrollTop;
+    window.clearTimeout(settingsScrollSettleTimer);
+    settingsScrollSettleTimer = window.setTimeout(onSettingsScroll, 120);
+    return;
+  }
   // At the very bottom the last section may not reach the top, so force it.
   if (scrollTop <= 0) {
     settingsActiveSection.value = 0;
@@ -1108,13 +1119,20 @@ function onSettingsScroll() {
     settingsActiveSection.value = settingsPages.value.length - 1;
     return;
   }
+  const scrollerTop = scroller.getBoundingClientRect().top;
+  // The current section is the last one whose heading has reached the top
+  // edge, so the highlight never runs ahead of the content.
   let active = 0;
   for (let i = 0; i < settingsSectionEls.length; i++) {
     const el = settingsSectionEls[i];
-    if (el && el.offsetTop <= scrollTop + 40) active = i;
+    if (!el) continue;
+    const top = el.getBoundingClientRect().top - scrollerTop;
+    if (top <= 1) active = i;
   }
   settingsActiveSection.value = active;
 }
+let lastSettingsScrollTop = -1;
+let settingsScrollSettleTimer = 0;
 const settingIcons = [
   Settings,
   Sun,
