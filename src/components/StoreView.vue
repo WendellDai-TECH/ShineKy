@@ -7,6 +7,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import {
   ArrowLeft, Download, RefreshCw, ShoppingBag, Upload, Trash2, FolderOpen,
   Check, ShieldCheck, ShieldAlert, Sparkles, Package as PackageIcon, AlertTriangle, X as XIcon,
+  FolderPlus, Star,
 } from "lucide-vue-next";
 import { api } from "../bridge";
 import { formatMessage, t, uiLanguage } from "../i18n";
@@ -31,11 +32,11 @@ const tab = ref<Tab>("featured");
 const catalog = ref<Catalog | null>(null);
 const search = ref("");
 const selected = ref<CatalogEntry | InstalledPackage | null>(null);
-const selectedTools = ref<Set<string>>(new Set());
-const placeTarget = ref<"pocket" | "grid">("pocket");
-const placeCategory = ref("");
-const placePocketName = ref("");
-const placedCount = ref(0);
+/** Categories the package's pocket is shown in (owner first). */
+const pocketCategories = ref<Set<string>>(new Set());
+/** Per-package "add to category" popover. */
+const addMenuFor = ref<string | null>(null);
+const addMenuPick = ref<Set<string>>(new Set());
 const busy = ref("");
 const progress = ref<DownloadProgress | null>(null);
 const error = ref("");
@@ -101,32 +102,12 @@ async function refreshCatalog(force = false) {
 
 function openEntry(e: CatalogEntry) {
   selected.value = e;
-  selectedTools.value = new Set();
-  initPlace(e.name);
+  pocketCategories.value = new Set();
 }
 function openInstalled(p: InstalledPackage) {
   selected.value = p;
-  initPlace(p.manifest?.name);
-  // Default: every not-yet-placed tool of the package is selected.
-  selectedTools.value = new Set(
-    (p.manifest?.tools ?? []).map((tool) => tool.id).filter((id) => !p.placed_tools.includes(id)),
-  );
-  placedCount.value = p.placed_tools.length;
+  pocketCategories.value = new Set(p.pocket_categories ?? []);
 }
-function initPlace(name?: Record<string, string>) {
-  placeTarget.value = "pocket";
-  placeCategory.value = props.categories[0] ?? "";
-  placePocketName.value = name ? localize(name) : "";
-  selectedTools.value = new Set();
-}
-
-function toggleTool(id: string) {
-  const s = new Set(selectedTools.value);
-  if (s.has(id)) s.delete(id);
-  else s.add(id);
-  selectedTools.value = s;
-}
-
 async function installFromPath(path: string, source: string, trusted?: string) {
   busy.value = "install";
   error.value = "";
@@ -182,27 +163,23 @@ async function confirmTrust() {
   await installFromPath(trust.value.path, "import", trust.value.fingerprint);
 }
 
-async function place() {
+/** Put the package's pocket on every picked category. The pocket is created
+ * on first use, named after the package; every tool of the package goes in. */
+async function addToCategories(pick: Set<string>) {
   if (!selected.value) return;
-  const pkgId = selected.value.id;
-  const ids = Array.from(selectedTools.value);
-  if (!ids.length) return;
+  const pkg = selected.value as InstalledPackage;
+  const categories = Array.from(pick);
+  if (!categories.length) return;
   busy.value = "place";
   error.value = "";
   try {
-    await api.storePlaceTools({
-      packageId: pkgId,
-      toolIds: ids,
-      category: placeCategory.value || null,
-      pocketName: placeTarget.value === "pocket" ? placePocketName.value : null,
+    const r = await api.storePlaceTools({ packageId: pkg.id, toolIds: allToolIds(pkg), categories });
+    pocketCategories.value = new Set(r.categories);
+    notice.value = formatMessage(t.value.store_placed_in, {
+      name: pkgName(pkg) ?? pkg.id,
+      categories: r.categories.join("、"),
     });
-    notice.value =
-      placeTarget.value === "pocket"
-        ? formatMessage(t.value.store_placed_pocket, { count: ids.length, name: placePocketName.value || pkgId })
-        : formatMessage(t.value.store_tools_count, { count: ids.length });
     emit("changed");
-    selectedTools.value = new Set();
-    placedCount.value += ids.length;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -210,6 +187,52 @@ async function place() {
   }
 }
 
+function allToolIds(s: CatalogEntry | InstalledPackage): string[] {
+  const tools = "manifest" in s ? (s.manifest?.tools ?? []) : (s.tools ?? []);
+  return tools.map((tool) => tool.id);
+}
+
+/** Star: this package's pocket goes to 常用收藏 right away. */
+async function addToFavorites(p: InstalledPackage) {
+  await withSelected(p, () => addToCategories(new Set(["常用收藏"])));
+}
+
+async function withSelected(p: InstalledPackage, fn: () => Promise<void>) {
+  const prev = selected.value;
+  selected.value = p;
+  try {
+    await fn();
+  } finally {
+    selected.value = prev;
+  }
+}
+
+function toggleAddMenu(p: InstalledPackage) {
+  if (addMenuFor.value === p.id) {
+    addMenuFor.value = null;
+    return;
+  }
+  addMenuFor.value = p.id;
+  addMenuPick.value = new Set(p.pocket_categories ?? []);
+}
+function togglePick(c: string) {
+  const s = new Set(addMenuPick.value);
+  if (s.has(c)) s.delete(c);
+  else s.add(c);
+  addMenuPick.value = s;
+}
+function togglePocketCategory(c: string) {
+  const s = new Set(pocketCategories.value);
+  if (s.has(c)) s.delete(c);
+  else s.add(c);
+  pocketCategories.value = s;
+}
+async function confirmAddMenu(p: InstalledPackage) {
+  const pick = new Set(addMenuPick.value);
+  addMenuFor.value = null;
+  if (!pick.size) return;
+  await withSelected(p, () => addToCategories(pick));
+}
 async function uninstall(p: InstalledPackage) {
   busy.value = "uninstall";
   try {
@@ -322,8 +345,17 @@ onMounted(async () => {
             <span>{{ pkgDescription(p) }}</span>
             <small>v{{ p.version }} · {{ p.source === "store" ? t.store_source_store : t.store_source_import }} · {{ fmtBytes(p.bytes) }} · {{ formatMessage(t.store_tools_count, { count: toolCount(p) }) }}</small>
           </div>
-          <button class="text-button" @click.stop="emit('launch-tool', `skext://${p.id}#${p.placed_tools[0]}`)" :disabled="!p.placed_tools.length">{{ t.store_open }}</button>
+          <button class="icon-button" :class="{ on: p.pocket_categories?.includes('常用收藏') }" :title="t.store_add_favorite" :disabled="busy === 'place'" @click.stop="addToFavorites(p)"><Star /></button>
+          <button class="icon-button" :title="t.store_add_to_category" @click.stop="toggleAddMenu(p)"><FolderPlus /></button>
           <button class="icon-button danger" :title="t.store_uninstall" @click.stop="confirmUninstall = p"><Trash2 /></button>
+          <div v-if="addMenuFor === p.id" class="store-add-menu" @click.stop>
+            <strong>{{ t.store_add_to_category }}</strong>
+            <label v-for="c in categories" :key="c"><input type="checkbox" :checked="addMenuPick.has(c)" @change="togglePick(c)" /> {{ c }}</label>
+            <div class="store-add-menu-actions">
+              <button class="text-button" @click="addMenuFor = null">{{ t.store_trust_cancel }}</button>
+              <button class="primary-button" :disabled="!addMenuPick.size || busy === 'place'" @click="confirmAddMenu(p)"><Check />{{ t.add }}</button>
+            </div>
+          </div>
         </article>
         <div v-if="!installedFiltered.length" class="store-empty">
           <strong>{{ t.store_empty_installed }}</strong><span>{{ t.store_empty_installed_body }}</span>
@@ -354,22 +386,15 @@ onMounted(async () => {
         <small>v{{ selected.version }} · {{ "license" in selected && selected.license === "paid" ? t.store_paid : t.store_free }}</small>
         <p>{{ "manifest" in selected && selected.manifest ? localize(selected.manifest.description) : localize((selected as CatalogEntry).description) }}</p>
         <template v-if="isInstalledSelected">
-          <button class="primary-button" :disabled="!selectedTools.size || busy === 'place'" @click="place"><Check />{{ t.store_place_tools }}</button>
           <div class="store-place">
-            <label class="store-place-row">
-              <input v-model="placeTarget" type="radio" value="pocket" /> {{ t.store_place_pocket }}
-              <input v-model="placePocketName" class="place-name" :placeholder="t.store_pocket_name" maxlength="60" :disabled="placeTarget !== 'pocket'" @click="placeTarget = 'pocket'" />
-            </label>
-            <label class="store-place-row">
-              <input v-model="placeTarget" type="radio" value="grid" /> {{ t.store_place_grid }}
-            </label>
-            <label class="store-place-row">
-              <span>{{ t.store_place_category }}</span>
-              <select v-model="placeCategory">
-                <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
-              </select>
+            <strong>{{ t.store_add_to_category }}</strong>
+            <label v-for="c in categories" :key="c" class="store-cat-chip" :class="{ on: pocketCategories.has(c) }">
+              <input type="checkbox" :checked="pocketCategories.has(c)" @change="togglePocketCategory(c)" /> {{ c }}
             </label>
           </div>
+          <button class="primary-button" :disabled="!pocketCategories.size || busy === 'place'" @click="addToCategories(pocketCategories)">
+            <Check />{{ t.store_place_tools }}
+          </button>
           <button class="text-button" @click="api.storeOpenDir(selected.id, selected.version)"><FolderOpen />{{ t.store_open_dir }}</button>
         </template>
         <button v-else-if="'url' in selected && selected.url" class="primary-button" :disabled="busy === `dl:${selected.id}`" @click="download(selected as CatalogEntry)">
@@ -379,14 +404,13 @@ onMounted(async () => {
 
       <div class="store-detail-main">
         <h3>{{ t.store_tools }} <small>{{ toolsOfSelected.length }}</small></h3>
-        <label v-for="tool in toolsOfSelected" :key="tool.id" class="store-tool" :class="{ placed: tool.placed }">
-          <input v-if="isInstalledSelected" type="checkbox" :checked="selectedTools.has(tool.id)" @change="toggleTool(tool.id)" />
+        <div v-for="tool in toolsOfSelected" :key="tool.id" class="store-tool" :class="{ placed: tool.placed }">
           <div>
             <strong>{{ tool.name }}</strong>
             <span>{{ tool.description }}</span>
           </div>
           <em v-if="tool.placed">{{ t.store_placed }}</em>
-        </label>
+        </div>
         <template v-if="'manifest' in selected && selected.manifest?.permissions?.length">
           <h3>{{ t.store_permissions }}</h3>
           <div class="store-perms"><span v-for="p in selected.manifest.permissions" :key="p">{{ p }}</span></div>
@@ -563,7 +587,7 @@ onMounted(async () => {
 }
 .store-card {
   display: grid;
-  grid-template-columns: 44px 1fr auto auto;
+  grid-template-columns: 44px 1fr auto auto auto;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -677,53 +701,76 @@ onMounted(async () => {
   line-height: 1.5;
 }
 .store-place {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 10px;
   border: 1px solid var(--line);
   border-radius: calc(var(--corner) * 0.5);
   font-size: 12px;
 }
-.store-place label {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.store-place .store-place-row {
-  min-height: 28px;
-}
-.store-place .store-place-row > span {
+.store-place > strong {
+  flex-basis: 100%;
   color: var(--muted);
-  white-space: nowrap;
+  font-weight: 500;
 }
-.store-place .store-place-row input[type="text"],
-.store-place .store-place-row input:not([type]) {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  padding: 0 8px;
+.store-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--ink);
-  font: inherit;
+  border-radius: 999px;
+  cursor: pointer;
+  user-select: none;
+}
+.store-cat-chip input {
+  display: none;
+}
+.store-cat-chip.on {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Per-card "add to category" popover */
+.store-card {
+  position: relative;
+}
+.store-add-menu {
+  position: absolute;
+  right: 10px;
+  bottom: calc(100% - 4px);
+  z-index: 5;
+  display: grid;
+  gap: 6px;
+  min-width: 200px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--corner) * 0.6);
+  background: var(--paper);
+  box-shadow: 0 12px 36px #07142933;
+}
+.store-add-menu > strong {
   font-size: 12px;
 }
-.store-place .place-name:disabled {
-  opacity: 0.45;
-}
-.store-place .store-place-row select {
-  flex: 1;
-  min-width: 0;
-}
-.store-place select {
-  height: 26px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--card-bg);
-  color: var(--ink);
-  font: inherit;
+.store-add-menu > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
+  cursor: pointer;
+}
+.store-add-menu-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.store-card .icon-button.on {
+  color: var(--accent);
 }
 .store-detail-main {
   overflow: auto;

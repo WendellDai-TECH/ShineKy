@@ -87,6 +87,10 @@ pub struct InstalledPackage {
     pub installed_at: i64,
     /// Tool ids that currently have a launcher item pointing at them.
     pub placed_tools: Vec<String>,
+    /// Categories the package's pocket is shown in (owner first). Empty when
+    /// the package has not been placed yet.
+    #[serde(default)]
+    pub pocket_categories: Vec<String>,
     pub directory: String,
     pub bytes: usize,
     pub has_update: bool,
@@ -413,6 +417,7 @@ pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, Str
                 manifest: Some(manifest),
                 installed_at: 0,
                 placed_tools: vec![],
+                pocket_categories: vec![],
                 directory: String::new(),
                 bytes: 0,
                 has_update: false,
@@ -486,6 +491,7 @@ pub fn install(state: &Store, req: &InstallRequest) -> Result<InstallResult, Str
             manifest: Some(manifest),
             installed_at: now(),
             placed_tools: vec![],
+            pocket_categories: vec![],
             directory: dir.to_string_lossy().into_owned(),
             bytes: total,
             has_update: false,
@@ -585,6 +591,7 @@ pub fn shared_module_url(name: &str) -> Option<&'static str> {
 pub fn list_installed(state: &Store) -> Result<Vec<InstalledPackage>, String> {
     let records = state.list_extensions()?;
     let placed = state.extension_placed_tools()?;
+    let pocket_cats = state.extension_pocket_categories()?;
     let mut out = Vec::new();
     for r in records {
         let id = r["id"].as_str().unwrap_or("").to_string();
@@ -600,6 +607,7 @@ pub fn list_installed(state: &Store) -> Result<Vec<InstalledPackage>, String> {
         let bytes = dir.as_ref().map(|d| dir_size(d)).unwrap_or(0);
         out.push(InstalledPackage {
             placed_tools: placed.get(&id).cloned().unwrap_or_default(),
+            pocket_categories: pocket_cats.get(&id).cloned().unwrap_or_default(),
             state: r["state"].as_str().unwrap_or("ok").into(),
             source: r["source"].as_str().unwrap_or("import").into(),
             fingerprint: r["fingerprint"].as_str().map(str::to_string),

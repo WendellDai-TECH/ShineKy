@@ -10,6 +10,7 @@ import type {
   DownloadProgress,
   InstallResult,
   InstalledPackage,
+  PlaceResult,
   Pocket,
   DialogJumpResult,
   BackupRestoreSummary,
@@ -512,8 +513,8 @@ export const api = {
   async storeUninstall(id: string): Promise<number> {
     return isTauri() ? invoke<number>("store_uninstall", { id }) : 0;
   },
-  async storePlaceTools(req: { packageId: string; toolIds: string[]; category?: string | null; pocketId?: number | null; pocketName?: string | null }): Promise<LauncherItem[]> {
-    return isTauri() ? invoke<LauncherItem[]>("store_place_tools", { req }) : [];
+  async storePlaceTools(req: { packageId: string; toolIds: string[]; categories: string[] }): Promise<PlaceResult> {
+    return isTauri() ? invoke<PlaceResult>("store_place_tools", { req }) : { pocket: 0, placed: 0, categories: [] };
   },
   async storeVerifyAll(): Promise<string[]> {
     return isTauri() ? invoke<string[]>("store_verify_all") : [];

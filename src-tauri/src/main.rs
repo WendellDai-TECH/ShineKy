@@ -3881,6 +3881,7 @@ fn main() {
             pockets::pocket_dissolve,
             pockets::pocket_move_out,
             pockets::pocket_member_ids,
+            pockets::pocket_add_to_category,
             detect_browsers,
             open_web_url,
             search_everything,

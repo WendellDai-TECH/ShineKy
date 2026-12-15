@@ -22,6 +22,15 @@ pub struct Pocket {
     pub category: String,
     pub icon: Option<String>,
     pub entries: Vec<store::Item>,
+    /// Other categories this pocket is also shown in (alias tiles pointing at
+    /// the same `pocket://<id>`).
+    pub also_in: Vec<String>,
+}
+
+/// True for the row that *owns* the pocket (its target is its own id). Alias
+/// tiles in other categories point at the owner and are not pockets themselves.
+pub fn is_pocket_owner(item: &store::Item) -> bool {
+    item.kind == "收纳格" && item.target == format!("pocket://{}", item.id)
 }
 
 #[tauri::command]
@@ -72,16 +81,56 @@ pub fn pocket_create_in(
 #[tauri::command]
 pub fn pocket_list(state: State<'_, Store>) -> Result<Vec<Pocket>, String> {
     let mut out = Vec::new();
-    for item in state.list()?.into_iter().filter(|i| i.kind == "收纳格") {
-        out.push(Pocket {
-            entries: state.pocket_entries(item.id)?,
-            id: item.id,
-            name: item.name,
-            category: item.category,
-            icon: item.custom_icon.clone(),
-        });
+    for item in state.list()?.into_iter().filter(|i| is_pocket_owner(i)) {
+        out.push(pocket_by_id_in(&state, item.id)?);
     }
     Ok(out)
+}
+
+/// Show an existing pocket in another category. Creates an alias tile that
+/// points at the same `pocket://<id>`, so the pocket has one body but can sit
+/// on several category boards. Returns the alias tile.
+#[tauri::command]
+pub fn pocket_add_to_category(
+    pocket_id: i64,
+    category: String,
+    state: State<'_, Store>,
+) -> Result<store::Item, String> {
+    pocket_add_to_category_in(&state, pocket_id, &category)
+}
+
+pub fn pocket_add_to_category_in(
+    state: &Store,
+    pocket_id: i64,
+    category: &str,
+) -> Result<store::Item, String> {
+    let owner = state
+        .by_id(pocket_id)?
+        .ok_or("收纳格已不存在")?;
+    if !is_pocket_owner(&owner) {
+        return Err("该条目不是收纳格".into());
+    }
+    let category = if category.trim().is_empty() {
+        "常用收藏"
+    } else {
+        category.trim()
+    };
+    // One tile per category: idempotent.
+    if let Some(existing) = state
+        .list()?
+        .into_iter()
+        .find(|i| i.kind == "收纳格" && i.target == owner.target && i.category == category)
+    {
+        return Ok(existing);
+    }
+    state.add_with_cover_and_kind(
+        &owner.name,
+        &owner.target,
+        "收纳格",
+        category,
+        owner.custom_icon.as_deref(),
+        None,
+    )
 }
 
 #[tauri::command]
@@ -142,7 +191,11 @@ pub fn pocket_dissolve(
     mode: String,
     state: State<'_, Store>,
 ) -> Result<usize, String> {
-    let pocket = ensure_pocket(pocket_id, &state)?;
+    pocket_dissolve_in(&state, pocket_id, &mode)
+}
+
+pub fn pocket_dissolve_in(state: &Store, pocket_id: i64, mode: &str) -> Result<usize, String> {
+    let pocket = ensure_pocket(pocket_id, state)?;
     let members = state.pocket_entries(pocket_id)?;
     let n = members.len();
     if mode == "delete" {
@@ -155,6 +208,14 @@ pub fn pocket_dissolve(
         }
     }
     state.pocket_clear(pocket_id)?;
+    // Alias tiles in other categories go with the pocket.
+    for alias in state
+        .list()?
+        .into_iter()
+        .filter(|i| i.kind == "收纳格" && i.id != pocket_id && i.target == format!("pocket://{pocket_id}"))
+    {
+        state.remove(alias.id)?;
+    }
     state.remove(pocket_id)?;
     Ok(n)
 }
@@ -185,14 +246,20 @@ fn ensure_pocket(id: i64, state: &Store) -> Result<store::Item, String> {
     Ok(item)
 }
 
-fn pocket_by_id_in(state: &Store, id: i64) -> Result<Pocket, String> {
+pub fn pocket_by_id_in(state: &Store, id: i64) -> Result<Pocket, String> {
     let item = state.by_id(id)?.ok_or("收纳格已不存在")?;
+    let items = state.list()?;
     Ok(Pocket {
         entries: state.pocket_entries(id)?,
         id: item.id,
         name: item.name,
         category: item.category,
         icon: item.custom_icon.clone(),
+        also_in: items
+            .iter()
+            .filter(|a| a.kind == "收纳格" && a.id != id && a.target == item.target)
+            .map(|a| a.category.clone())
+            .collect(),
     })
 }
 

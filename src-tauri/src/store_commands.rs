@@ -4,7 +4,7 @@
 
 //! 应用商店: catalog fetch, download, install, update check, tool placement.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::extensions::{self, Catalog, InstallRequest, InstalledPackage};
@@ -175,24 +175,23 @@ pub fn store_uninstall(id: String, state: State<'_, Store>) -> Result<usize, Str
 }
 
 /// Create launcher items for selected tools of an installed package.
-#[derive(serde::Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PlaceRequest {
     pub package_id: String,
     pub tool_ids: Vec<String>,
-    /// Target category; when None a new category named after the package is created.
-    pub category: Option<String>,
-    /// When Some, tools go into this pocket instead of the category grid.
-    pub pocket_id: Option<i64>,
-    /// When Some (and `pocket_id` is None), create a new pocket with this name
-    /// in the target category and put every tool into it: one package = one pocket.
-    pub pocket_name: Option<String>,
+    /// Categories the package's pocket is shown in. The first one owns the
+    /// pocket; the others get alias tiles pointing at the same pocket.
+    /// Empty → a category named after the package.
+    #[serde(default)]
+    pub categories: Vec<String>,
 }
 
 #[tauri::command]
 pub fn store_place_tools(
     req: PlaceRequest,
     state: State<'_, Store>,
-) -> Result<Vec<crate::store::Item>, String> {
+) -> Result<PlaceResult, String> {
     place_tools(&state, &req)
 }
 
@@ -200,7 +199,7 @@ pub fn store_place_tools(
 pub fn place_tools(
     state: &Store,
     req: &PlaceRequest,
-) -> Result<Vec<crate::store::Item>, String> {
+) -> Result<PlaceResult, String> {
     let pkgs = extensions::list_installed(state)?;
     let pkg = pkgs
         .iter()
@@ -209,30 +208,42 @@ pub fn place_tools(
     let Some(manifest) = &pkg.manifest else {
         return Err("扩展缺少 manifest".into());
     };
-    let category = req
-        .category
-        .clone()
-        .unwrap_or_else(|| default_category_name(manifest));
-    let pocket_id = match (req.pocket_id, req.pocket_name.as_deref()) {
-        (Some(id), _) => Some(id),
-        (None, Some(name)) => {
-            let name = if name.trim().is_empty() {
-                localize(&manifest.name)
-            } else {
-                name.trim().to_string()
-            };
-            Some(
-                crate::pockets::pocket_create_in(state, &name, &category, &[])?
-                    .id,
-            )
-        }
-        (None, None) => None,
+    let mut categories = req
+        .categories
+        .iter()
+        .map(|c| c.trim())
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+    categories.dedup();
+    if categories.is_empty() {
+        categories.push(default_category_name(manifest));
+    }
+    // One package = one pocket, named after the package. Reuse the existing
+    // pocket if this package already has one.
+    let pocket_name = localize(&manifest.name);
+    let existing = state
+        .list()?
+        .into_iter()
+        .find(|i| crate::pockets::is_pocket_owner(i) && i.name == pocket_name)
+        .map(|i| i.id);
+    let pocket = match existing {
+        Some(id) => crate::pockets::pocket_by_id_in(state, id)?,
+        None => crate::pockets::pocket_create_in(state, &pocket_name, &categories[0], &[])?,
     };
+    for extra in &categories[1..] {
+        crate::pockets::pocket_add_to_category_in(state, pocket.id, extra)?;
+    }
+    let category = pocket.category.clone();
     let mut placed = Vec::new();
     for tool_id in &req.tool_ids {
         let Some(tool) = manifest.tools.iter().find(|t| &t.id == tool_id) else {
             continue;
         };
+        // Already inside this pocket → skip, placing is idempotent.
+        if pocket.entries.iter().any(|m| m.target == format!("skext://{}#{}", pkg.id, tool.id)) {
+            continue;
+        }
         let name = localize(&tool.name);
         let target = format!("skext://{}#{}", pkg.id, tool.id);
         let icon = icon_data_url(&pkg.id, &pkg.version, tool_id);
@@ -244,12 +255,21 @@ pub fn place_tools(
             icon.as_deref(),
             None,
         )?;
-        if let Some(pid) = pocket_id {
-            let _ = state.pocket_add(pid, item.id, state.pocket_len(pid).unwrap_or(0) as i64);
-        }
+        let _ = state.pocket_add(pocket.id, item.id, state.pocket_len(pocket.id).unwrap_or(0) as i64);
         placed.push(item);
     }
-    Ok(placed)
+    Ok(PlaceResult {
+        pocket: pocket.id,
+        placed: placed.len(),
+        categories,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PlaceResult {
+    pub pocket: i64,
+    pub placed: usize,
+    pub categories: Vec<String>,
 }
 
 /// Category name for a freshly placed package: its localized display name if the
@@ -410,27 +430,28 @@ mod place_tests {
     /// One package = one pocket: every tool lands inside a new pocket named
     /// after the package, and nothing is left loose on the category grid.
     #[test]
-    fn placing_with_pocket_name_creates_one_pocket_with_all_tools() {
+    fn placing_creates_one_pocket_named_after_the_package() {
         let (_dir, store) = store_with_pkg(&["a", "b", "c"]);
-        let placed = place_tools(
+        let r = place_tools(
             &store,
             &PlaceRequest {
                 package_id: "app.test.place".into(),
                 tool_ids: vec!["a".into(), "b".into(), "c".into()],
-                category: Some("开发工具".into()),
-                pocket_id: None,
-                pocket_name: Some(String::new()),
+                categories: vec!["开发工具".into()],
             },
         )
         .unwrap();
-        assert_eq!(placed.len(), 3);
+        assert_eq!(r.placed, 3);
+        assert_eq!(r.categories, vec!["开发工具"]);
 
-        let pockets = store.list().unwrap().into_iter().filter(|i| i.category == "开发工具").collect::<Vec<_>>();
-        let pocket = pockets
-            .iter()
+        let pocket = store
+            .list()
+            .unwrap()
+            .into_iter()
             .find(|i| i.kind == "收纳格")
-            .expect("a pocket must exist in the category");
+            .expect("a pocket must exist");
         assert_eq!(pocket.name, "测试工具集", "pocket is named after the package");
+        assert_eq!(pocket.category, "开发工具");
         assert_eq!(pocket.target, format!("pocket://{}", pocket.id));
 
         let members = store.pocket_entries(pocket.id).unwrap();
@@ -447,48 +468,63 @@ mod place_tests {
         assert_eq!(store.extension_placed_tools().unwrap()["app.test.place"].len(), 3);
     }
 
-    /// Explicit pocket name wins over the package name.
     #[test]
-    fn placing_with_explicit_pocket_name_uses_it() {
-        let (_dir, store) = store_with_pkg(&["a"]);
-        place_tools(
-            &store,
-            &PlaceRequest {
-                package_id: "app.test.place".into(),
-                tool_ids: vec!["a".into()],
-                category: None,
-                pocket_id: None,
-                pocket_name: Some("  我的收纳  ".into()),
-            },
-        )
-        .unwrap();
-        let pocket = store
-            .list()
-            .unwrap()
-            .into_iter()
-            .find(|i| i.kind == "收纳格")
-            .unwrap();
-        assert_eq!(pocket.name, "我的收纳");
-    }
-
-    /// Grid placement (no pocket) keeps the old behaviour: loose items only.
-    #[test]
-    fn placing_without_pocket_puts_tools_on_the_grid() {
+    fn placing_is_idempotent_and_reuses_the_pocket() {
         let (_dir, store) = store_with_pkg(&["a", "b"]);
         place_tools(
             &store,
             &PlaceRequest {
                 package_id: "app.test.place".into(),
                 tool_ids: vec!["a".into(), "b".into()],
-                category: Some("工具".into()),
-                pocket_id: None,
-                pocket_name: None,
+                categories: vec!["开发工具".into()],
             },
         )
         .unwrap();
-        let items = store.list().unwrap().into_iter().filter(|i| i.category == "工具").collect::<Vec<_>>();
-        assert!(items.iter().all(|i| i.kind != "收纳格"));
-        assert_eq!(items.len(), 2);
+        // Place again (e.g. user re-opens and clicks once more): no duplicates.
+        let r = place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into(), "b".into()],
+                categories: vec!["开发工具".into()],
+            },
+        )
+        .unwrap();
+        assert_eq!(r.placed, 0, "tools already in the pocket are skipped");
+        assert_eq!(store.list().unwrap().iter().filter(|i| i.kind == "收纳格").count(), 1);
+        assert_eq!(store.pocket_entries(r.pocket).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn placing_in_several_categories_shows_the_same_pocket_in_each() {
+        let (_dir, store) = store_with_pkg(&["a", "b"]);
+        let r = place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["a".into(), "b".into()],
+                categories: vec!["开发工具".into(), "常用收藏".into(), "  ".into()],
+            },
+        )
+        .unwrap();
+        assert_eq!(r.categories, vec!["开发工具", "常用收藏"], "blank entries dropped");
+        let tiles: Vec<_> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .filter(|i| i.kind == "收纳格")
+            .collect();
+        assert_eq!(tiles.len(), 2, "one owner + one alias");
+        let owner = tiles.iter().find(|i| i.id == r.pocket).unwrap();
+        let alias = tiles.iter().find(|i| i.id != r.pocket).unwrap();
+        assert_eq!(owner.category, "开发工具");
+        assert_eq!(alias.category, "常用收藏");
+        assert_eq!(alias.target, owner.target, "alias points at the same pocket");
+        assert_eq!(alias.name, owner.name);
+
+        // pocket_list sees one pocket, with the extra category reported.
+        let listed = crate::pockets::pocket_by_id_in(&store, r.pocket).unwrap();
+        assert_eq!(listed.also_in, vec!["常用收藏"]);
     }
 
     /// Uninstalling removes the package's tools; a pocket that still holds the
@@ -496,30 +532,34 @@ mod place_tests {
     #[test]
     fn uninstall_removes_tools_and_only_empty_pockets() {
         let (_dir, store) = store_with_pkg(&["a", "b"]);
-        place_tools(
+        let r = place_tools(
             &store,
             &PlaceRequest {
                 package_id: "app.test.place".into(),
                 tool_ids: vec!["a".into(), "b".into()],
-                category: Some("开发工具".into()),
-                pocket_id: None,
-                pocket_name: Some(String::new()),
+                categories: vec!["开发工具".into(), "常用收藏".into()],
             },
         )
         .unwrap();
-        let pocket = store.list().unwrap().into_iter().find(|i| i.kind == "收纳格").unwrap();
+        let pocket_id = r.pocket;
         // The user also drops an unrelated item into that pocket.
         let loose = store.add("记事本", "C:/Windows/notepad.exe", "文件", "开发工具").unwrap();
-        store.pocket_add(pocket.id, loose.id, 0).unwrap();
+        store.pocket_add(pocket_id, loose.id, 0).unwrap();
 
         crate::extensions::uninstall(&store, "app.test.place").unwrap();
 
         // Pocket survives: it still holds the user's own item, tools are gone.
-        let left = store.pocket_entries(pocket.id).unwrap();
+        let left = store.pocket_entries(pocket_id).unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].id, loose.id);
         assert!(store.list().unwrap().iter().all(|i| !i.target.starts_with("skext://app.test.place")));
         assert_eq!(store.extension_placed_tools().unwrap().get("app.test.place"), None);
+        // The alias in 常用收藏 is still there (pocket still exists).
+        assert_eq!(store.list().unwrap().iter().filter(|i| i.kind == "收纳格").count(), 2);
+
+        // Dissolving the pocket now takes the alias with it.
+        crate::pockets::pocket_dissolve_in(&store, pocket_id, "keep").unwrap();
+        assert!(store.list().unwrap().iter().all(|i| i.kind != "收纳格"));
     }
 
     #[test]
@@ -530,13 +570,20 @@ mod place_tests {
             &PlaceRequest {
                 package_id: "app.test.place".into(),
                 tool_ids: vec!["a".into()],
-                category: Some("开发工具".into()),
-                pocket_id: None,
-                pocket_name: Some(String::new()),
+                categories: vec!["开发工具".into()],
             },
         )
         .unwrap();
-        assert!(store.list().unwrap().iter().any(|i| i.kind == "收纳格"));
+        let owner = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|i| crate::pockets::is_pocket_owner(i))
+            .unwrap()
+            .id;
+        // Uninstall must also drop alias tiles pointing at the package pocket.
+        crate::pockets::pocket_add_to_category_in(&store, owner, "常用收藏").unwrap();
+        assert_eq!(store.list().unwrap().iter().filter(|i| i.kind == "收纳格").count(), 2);
 
         crate::extensions::uninstall(&store, "app.test.place").unwrap();
 

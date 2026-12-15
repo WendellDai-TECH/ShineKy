@@ -218,6 +218,8 @@ export interface InstalledPackage {
   } | null;
   installed_at: number;
   placed_tools: string[];
+  /** Categories the package's pocket is shown in (owner first). */
+  pocket_categories?: string[];
   directory: string;
   bytes: number;
   has_update: boolean;
@@ -247,6 +249,11 @@ export interface InstallResult {
   needs_trust: boolean;
   fingerprint: string | null;
 }
+export interface PlaceResult {
+  pocket: number;
+  placed: number;
+  categories: string[];
+}
 export interface DownloadProgress {
   package: string;
   stage: string;
@@ -261,4 +268,6 @@ export interface Pocket {
   category: string;
   icon?: string | null;
   entries: LauncherItem[];
+  /** Other categories this pocket is also shown in. */
+  also_in?: string[];
 }

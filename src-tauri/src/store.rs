@@ -282,7 +282,7 @@ impl Store {
         let conn = Connection::open(path).map_err(|e| format!("打开本地数据库失败：{e}"))?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(|e| e.to_string())?;
-        conn.execute_batch("CREATE TABLE IF NOT EXISTS item(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL CHECK(length(name)>0 AND length(name)<=180),target TEXT NOT NULL CHECK(length(target)>0 AND length(target)<=4096),kind TEXT NOT NULL,category TEXT NOT NULL DEFAULT '常用收藏',created_at INTEGER NOT NULL,last_launched INTEGER);CREATE UNIQUE INDEX IF NOT EXISTS item_target_unique ON item(target COLLATE NOCASE);CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").map_err(|e|format!("初始化数据库失败：{e}"))?;
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS item(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL CHECK(length(name)>0 AND length(name)<=180),target TEXT NOT NULL CHECK(length(target)>0 AND length(target)<=4096),kind TEXT NOT NULL,category TEXT NOT NULL DEFAULT '常用收藏',created_at INTEGER NOT NULL,last_launched INTEGER);CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);").map_err(|e|format!("初始化数据库失败：{e}"))?;
         let has_column = |column: &str| -> Result<bool, String> {
             let mut stmt = conn
                 .prepare("PRAGMA table_info(item)")
@@ -348,6 +348,15 @@ impl Store {
             );",
         )
         .map_err(|e| format!("初始化扩展表失败：{e}"))?;
+        // A pocket may sit on several category boards: its alias tiles share
+        // the owner's `pocket://<id>` target. Keep targets unique for every
+        // other kind (same file twice is still rejected) but exempt pockets.
+        conn.execute_batch(
+            "DROP INDEX IF EXISTS item_target_unique;
+             CREATE UNIQUE INDEX IF NOT EXISTS item_target_unique
+                 ON item(target COLLATE NOCASE) WHERE kind <> '收纳格';",
+        )
+        .map_err(|e| format!("更新条目唯一索引失败：{e}"))?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -997,6 +1006,18 @@ impl Store {
                 )
                 .map_err(|e| e.to_string())?;
             if left == 0 {
+                // Alias tiles in other categories point at this pocket by target.
+                let target: Option<String> = c
+                    .query_row("SELECT target FROM item WHERE id=?1", [pid], |r| r.get(0))
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                if let Some(target) = target {
+                    c.execute(
+                        "DELETE FROM item WHERE kind='收纳格' AND target=?1 AND id<>?2",
+                        params![target, pid],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 c.execute("DELETE FROM item WHERE id=?1 AND kind='收纳格'", [pid])
                     .map_err(|e| e.to_string())?;
             }
@@ -1025,6 +1046,56 @@ impl Store {
                     out.entry(pkg.to_string())
                         .or_default()
                         .push(tool.to_string());
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// pkg id → categories its pocket is shown in (owner first, then aliases).
+    /// The pocket is matched by the package's tools: every tool item sits in
+    /// exactly one pocket, and that pocket's owner tile carries the name.
+    pub fn extension_pocket_categories(
+        &self,
+    ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+        let items = self.list()?;
+        let mut owner_of_tool: std::collections::HashMap<i64, i64> =
+            std::collections::HashMap::new();
+        {
+            let c = self.lock()?;
+            let mut q = c
+                .prepare("SELECT item_id, pocket_id FROM pocket_entry")
+                .map_err(|e| e.to_string())?;
+            let rows = q
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (item_id, pocket_id) = row.map_err(|e| e.to_string())?;
+                owner_of_tool.insert(item_id, pocket_id);
+            }
+        }
+        let mut out: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for item in items.iter().filter(|i| i.kind == "工具") {
+            let Some(rest) = item.target.strip_prefix("skext://") else {
+                continue;
+            };
+            let Some((pkg, _)) = rest.split_once('#') else {
+                continue;
+            };
+            let Some(pocket_id) = owner_of_tool.get(&item.id) else {
+                continue;
+            };
+            let entry = out.entry(pkg.to_string()).or_default();
+            if entry.is_empty() {
+                if let Some(owner) = items.iter().find(|i| i.id == *pocket_id) {
+                    entry.push(owner.category.clone());
+                    entry.extend(
+                        items
+                            .iter()
+                            .filter(|a| a.kind == "收纳格" && a.id != owner.id && a.target == owner.target)
+                            .map(|a| a.category.clone()),
+                    );
                 }
             }
         }
