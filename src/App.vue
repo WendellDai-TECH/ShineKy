@@ -396,9 +396,18 @@ function flushGridSpotlight() {
   const grid = itemGridRef.value;
   if (!grid || !spotlightActive) return;
   const rect = grid.getBoundingClientRect();
+  // Card borders are positioned relative to the grid.
   grid.style.setProperty("--gx", `${(spotlightClientX - rect.left).toFixed(1)}px`);
   grid.style.setProperty("--gy", `${(spotlightClientY - rect.top).toFixed(1)}px`);
   grid.style.setProperty("--spot-on", "1");
+  // The ambient glow is painted on the scroll container, which is fixed to
+  // the viewport, so it uses viewport coordinates directly.
+  const stage = contentStageRef.value;
+  if (stage) {
+    stage.style.setProperty("--gx", `${spotlightClientX.toFixed(1)}px`);
+    stage.style.setProperty("--gy", `${spotlightClientY.toFixed(1)}px`);
+    stage.style.setProperty("--spot-on", "1");
+  }
 }
 
 function onContentPointerMove(e: PointerEvent) {
@@ -439,6 +448,10 @@ function onContentPointerLeave() {
   const grid = itemGridRef.value;
   if (grid) {
     grid.style.setProperty("--spot-on", "0");
+  }
+  const stage = contentStageRef.value;
+  if (stage) {
+    stage.style.setProperty("--spot-on", "0");
   }
 }
 
