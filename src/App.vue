@@ -394,7 +394,7 @@ function syncItemGridTileOffsets() {
 function flushGridSpotlight() {
   spotlightRaf = 0;
   const grid = itemGridRef.value;
-  if (!grid || !spotlightActive) return;
+  if (!grid || !spotlightActive || !cursorSpotlight.value) return;
   const rect = grid.getBoundingClientRect();
   // Card borders are positioned relative to the grid.
   grid.style.setProperty("--gx", `${(spotlightClientX - rect.left).toFixed(1)}px`);
@@ -411,12 +411,23 @@ function flushGridSpotlight() {
 }
 
 function onContentPointerMove(e: PointerEvent) {
+  if (!cursorSpotlight.value) return;
   spotlightClientX = e.clientX;
   spotlightClientY = e.clientY;
   spotlightActive = true;
   if (!spotlightRaf) {
     spotlightRaf = requestAnimationFrame(flushGridSpotlight);
   }
+}
+
+function setCursorSpotlight(enabled: boolean) {
+  cursorSpotlight.value = enabled;
+  void api.settingsSet("cursor_spotlight", String(enabled));
+  if (!enabled) onContentPointerLeave();
+}
+function setMainAutoHideOnBlur(enabled: boolean) {
+  mainAutoHideOnBlur.value = enabled;
+  void api.settingsSet("main_auto_hide_on_blur", String(enabled));
 }
 
 function onContentScroll() {
@@ -1164,6 +1175,8 @@ const initialTheme = ref<UiTheme>("system"),
   skin = ref("极光蓝"),
   corner = ref(65),
   windowOpacity = ref(100),
+  cursorSpotlight = ref(true),
+  mainAutoHideOnBlur = ref(false),
   frostedGlass = ref(false),
   gridIconSize = ref(40),
   perCategoryLayout = ref(false),
@@ -4315,6 +4328,8 @@ async function syncSettings() {
   const op = Number(conf.opacity);
   if (Number.isFinite(op) && op >= 35 && op <= 100) windowOpacity.value = op;
   frostedGlass.value = conf.frost === "true";
+  cursorSpotlight.value = conf.cursor_spotlight !== "false";
+  mainAutoHideOnBlur.value = conf.main_auto_hide_on_blur === "true";
   const iconSz = Number(conf.grid_icon_size);
   if (Number.isFinite(iconSz) && iconSz >= 28 && iconSz <= 76) {
     gridIconSize.value = iconSz;
@@ -5419,6 +5434,19 @@ onUnmounted(() => {
                   @toggle="toggleStartHidden"
                 />
               </div>
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.main_auto_hide_on_blur
+                  }}<small>{{ t.main_auto_hide_on_blur_desc }}</small></span
+                >
+                <SpringSwitch
+                  :checked="mainAutoHideOnBlur"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.main_auto_hide_on_blur"
+                  @toggle="setMainAutoHideOnBlur"
+                />
+              </div>
             </div>
             <h2>{{ t.sec_update }}</h2>
             <div class="setting-card">
@@ -5560,6 +5588,19 @@ onUnmounted(() => {
                   :off-label="t.off"
                   :aria-label="t.frosted_glass"
                   @toggle="toggleFrostedGlass"
+                />
+              </div>
+              <div class="setting-row">
+                <span class="stack-cell"
+                  >{{ t.cursor_spotlight
+                  }}<small>{{ t.cursor_spotlight_desc }}</small></span
+                >
+                <SpringSwitch
+                  :checked="cursorSpotlight"
+                  :on-label="t.on"
+                  :off-label="t.off"
+                  :aria-label="t.cursor_spotlight"
+                  @toggle="setCursorSpotlight"
                 />
               </div>
               <div class="setting-row">

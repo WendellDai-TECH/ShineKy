@@ -156,6 +156,8 @@ static SHORTCUT_RECORDING: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static QUICK_SEARCH_ACTIVE: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
+static MAIN_AUTO_HIDE_ON_BLUR: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
 static QUICK_SEARCH_SOURCE: AtomicUsize = AtomicUsize::new(0);
 #[cfg(windows)]
 static SHORTCUT_BINDINGS: OnceLock<std::sync::RwLock<ShortcutBindings>> = OnceLock::new();
@@ -1095,15 +1097,35 @@ fn toggle_between_main_and_quick(app: &tauri::AppHandle) -> Result<(), Box<dyn s
     if let Some(main) = app.get_webview_window("main") {
         let visible = main.is_visible()?;
         let minimized = main.is_minimized().unwrap_or(false);
-        if visible && !minimized {
-            main.hide()?;
-        } else {
+        let foreground = window_is_foreground(&main);
+        if !visible || minimized {
+            // Hidden (or minimized): show and bring to the front.
             main.unminimize()?;
             main.show()?;
             force_foreground(&main);
+        } else if !foreground {
+            // Visible but behind another window: just bring it forward.
+            force_foreground(&main);
+        } else {
+            // Visible and already in front: hide.
+            main.hide()?;
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn window_is_foreground(window: &tauri::WebviewWindow) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    let Ok(hwnd) = window.hwnd() else {
+        return false;
+    };
+    unsafe { GetForegroundWindow() == hwnd.0 as _ }
+}
+#[cfg(not(windows))]
+fn window_is_foreground(_window: &tauri::WebviewWindow) -> bool {
+    true
 }
 
 #[cfg(windows)]
@@ -2687,6 +2709,9 @@ fn settings_set(
     match key.as_str() {
         "shortcuts" => update_shortcut_bindings(value)?,
         "dialog_jump" => update_dialog_watcher_config(&value),
+        "main_auto_hide_on_blur" => {
+            MAIN_AUTO_HIDE_ON_BLUR.store(value == "true", Ordering::Release)
+        }
         _ => {}
     }
     #[cfg(windows)]
@@ -2818,6 +2843,13 @@ fn main() {
                 .map(String::as_str)
                 .unwrap_or(""),
         );
+        MAIN_AUTO_HIDE_ON_BLUR.store(
+            saved_settings
+                .get("main_auto_hide_on_blur")
+ .map(|v| v == "true")
+                .unwrap_or(false),
+            Ordering::Release,
+        );
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -2829,6 +2861,32 @@ fn main() {
                 menu::{Menu, MenuItem},
                 tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
             };
+            #[cfg(windows)]
+            {
+                // Hide the main window when it loses focus, if the user turned
+                // that on. Debounced because focus can flicker briefly when a
+                // dialog or another ShineKy window takes over.
+                if let Some(main) = app.get_webview_window("main") {
+                    let handle = app.handle().clone();
+                    let _ = main.on_window_event(move |event| {
+                        if !matches!(event, tauri::WindowEvent::Focused(false)) {
+                            return;
+                        }
+                        if !MAIN_AUTO_HIDE_ON_BLUR.load(Ordering::Acquire) {
+                            return;
+                        }
+                        let app = handle.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(120));
+                            if let Some(w) = app.get_webview_window("main") {
+                                if !window_is_foreground(&w) {
+                                     let _ = w.hide();
+                                }
+                            }
+                        });
+                    });
+                }
+            }
             let initial_language = app
                 .state::<store::Store>()
                 .settings()
