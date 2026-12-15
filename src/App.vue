@@ -2122,7 +2122,11 @@ async function copyItemTarget(x: LauncherItem) {
   }
 }
 function remove(x: LauncherItem) {
+  // Open the confirm dialog first, then dismiss the menu in the same tick.
+  // Reversing this order unmounts the menu before the state settles and the
+  // dialog never appears.
   removingItem.value = x;
+  closeContextMenu();
 }
 function cancelRemoveItem() {
   removingItem.value = null;
@@ -7469,11 +7473,7 @@ onUnmounted(() => {
       <hr />
       <button
         class="danger-item"
-        @click="
-          const targetItem = contextMenu.item;
-          closeContextMenu();
-          remove(targetItem);
-        "
+        @click="remove(contextMenu.item)"
       >
         <Trash2 />{{ t.delete }}
       </button>
