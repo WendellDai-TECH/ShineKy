@@ -247,6 +247,9 @@ const pocketMemberIds = ref<Set<number>>(new Set());
 const activeToolTarget = ref<string | null>(null);
 const pocketDrawerRef = ref<InstanceType<typeof PocketDrawer> | null>(null);
 const pocketCategoryIndex = ref<number | null>(null);
+const drawerPocket = ref<Pocket | null>(null);
+type Screen = "home" | "settings" | "quick" | "store" | "ext";
+
 const items = ref<LauncherItem[]>([]),
   selected = ref(0),
   quickIndex = ref(0),
@@ -254,7 +257,7 @@ const items = ref<LauncherItem[]>([]),
   panelSearch = ref(""),
   quickSource = ref(0),
   quickExpanded = ref(false),
-  screen = ref<"home" | "settings" | "quick" | "store" | "ext">(
+  screen = ref<Screen>(
     desktop && getCurrentWindow().label === "quick_search" ? "quick" : "home",
   ),
   settingsTab = ref<number | null>(null),
@@ -1287,6 +1290,10 @@ async function refreshInstalled() {
     installedPackages.value = [];
   }
 }
+function pocketEntriesOf(x: LauncherItem) {
+  const id = Number(x.target.replace("pocket://", ""));
+  return pockets.value.find((p) => p.id === id)?.entries ?? [];
+}
 function isPocket(x: LauncherItem) {
   return x.kind === "收纳格";
 }
@@ -1301,6 +1308,7 @@ async function openPocket(x: LauncherItem) {
     return;
   }
   pocketCategoryIndex.value = selected.value;
+  drawerPocket.value = pocket;
   pocketDrawerRef.value?.openDrawer(pocket);
 }
 function closePocketDrawer() {
@@ -1339,6 +1347,9 @@ async function createPocketFromSelection(itemIds: number[]) {
   } catch (e) {
     notifyError(e);
   }
+}
+function isScreen(name: Screen): boolean {
+  return (screen.value as Screen) === name;
 }
 function openStore() {
   void refreshInstalled();
@@ -5163,6 +5174,16 @@ onUnmounted(() => {
                   translateCategory(name)
                 }}</span>
               </button>
+              <button
+                class="category u417-it store-entry"
+                :class="{ selected: isScreen('store') }"
+                :data-nav-index="categories.length"
+                :title="collapsed ? t.store_title : ''"
+                @pointerdown.stop
+                @click="openStore"
+              >
+                <ShoppingBag /><span class="u417-lb">{{ t.store_title }}</span>
+              </button>
             </div>
           </aside>
           <button
@@ -5349,6 +5370,7 @@ onUnmounted(() => {
                 :key="x.id"
                 class="item-tile u420-t"
                 :data-item-id="x.id"
+                :data-pocket-id="isPocket(x) ? x.target.replace('pocket://', '') : undefined"
                 :data-kind="makeIcon(x)"
                 :data-cover="
                   x.cover_image
@@ -5372,6 +5394,8 @@ onUnmounted(() => {
                     : undefined
                 "
                 :class="{
+                  'is-pocket': isPocket(x),
+                  'is-tool': isTool(x),
                   selected: selectedItemId === x.id,
                   launching: launchingItemId === x.id,
                   'dragging-source': draggingItem?.id === x.id,
@@ -5435,7 +5459,11 @@ onUnmounted(() => {
                     :alt="x.name"
                     class="native-icon"
                     draggable="false"
-                  /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
+                  /><span v-else-if="isPocket(x)" class="pocket-thumb"
+                    ><i v-for="p in pocketEntriesOf(x).slice(0, 3)" :key="p.id"
+                      ><img v-if="p.icon" :src="p.icon" alt="" /><b v-else>{{ p.name.charAt(0) }}</b></i
+                    ></span
+                  ><Package v-else-if="isTool(x)" class="tool-glyph" /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
                     v-else-if="makeIcon(x) === '文件夹'" /><AppWindow
                     v-else-if="makeIcon(x) === '应用'" /><NotebookPen
                     v-else-if="makeIcon(x) === '图片'" /><Files
@@ -5506,6 +5534,36 @@ onUnmounted(() => {
           {{ formatMessage(t.update_found_badge, { version: updateInfo.latest_version }) }}
         </button>
       </footer>
+    </div>
+    <template v-if="!isQuickWindow && !isDialogPanelWindow && screen === 'home'">
+    <PocketDrawer
+      ref="pocketDrawerRef"
+      :pocket="drawerPocket"
+      :categories="userCategories"
+      @close="closePocketDrawer"
+      @launch="onPocketLaunch"
+      @add="onPocketAddFromDialog"
+      @changed="onPocketChanged"
+      @dissolve="onPocketDissolve"
+      @remove="(pid, iid) => api.pocketRemove(pid, iid).then(reload)"
+      @move-out="(pid, iid, cat) => api.pocketMoveOut(pid, iid, cat).then(reload)"
+    />
+    </template>
+    <div v-if="!isQuickWindow && !isDialogPanelWindow && screen === 'store'" class="window store-window">
+      <StoreView
+        :installed="installedPackages"
+        :categories="userCategories"
+        @back="screen = 'home'"
+        @changed="reload().then(refreshInstalled)"
+        @launch-tool="launchTool"
+      />
+    </div>
+    <div v-else-if="!isQuickWindow && !isDialogPanelWindow && screen === 'ext' && activeToolTarget" class="window ext-window">
+      <ExtensionRunner
+        :target="activeToolTarget"
+        :installed="installedPackages"
+        @back="screen = 'home'"
+      />
     </div>
     <div v-else-if="!isQuickWindow && !isDialogPanelWindow && screen === 'settings'" class="window settings-window">
       <header class="settings-header">
