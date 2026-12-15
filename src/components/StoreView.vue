@@ -230,9 +230,16 @@ const toolsOfSelected = computed(() => {
   if ("manifest" in s && s.manifest) {
     return s.manifest.tools.map((tool) => ({ id: tool.id, name: localize(tool.name), description: localize(tool.description), placed: s.placed_tools.includes(tool.id) }));
   }
+  if ("tools" in s && s.tools?.length) {
+    return s.tools.map((tool) => ({ id: tool.id, name: localize(tool.name), description: localize(tool.description), placed: installedMap.value.get(s.id)?.placed_tools.includes(tool.id) ?? false }));
+  }
   const installed = installedMap.value.get(s.id);
   return (installed?.manifest?.tools ?? []).map((tool) => ({ id: tool.id, name: localize(tool.name), description: localize(tool.description), placed: installed?.placed_tools.includes(tool.id) ?? false }));
 });
+
+function toolCount(p: InstalledPackage): number {
+  return p.manifest?.tools.length ?? entries.value.find((e) => e.id === p.id)?.tools?.length ?? 0;
+}
 
 const isInstalledSelected = computed(() => !!selected.value && installedMap.value.has(selected.value.id));
 
@@ -307,7 +314,7 @@ onMounted(async () => {
           <div class="store-card-main">
             <strong>{{ pkgName(p) ?? p.id }}</strong>
             <span>{{ pkgDescription(p) }}</span>
-            <small>v{{ p.version }} · {{ p.source === "store" ? t.store_source_store : t.store_source_import }} · {{ fmtBytes(p.bytes) }} · {{ formatMessage(t.store_tools_count, { count: p.placed_tools.length }) }}</small>
+            <small>v{{ p.version }} · {{ p.source === "store" ? t.store_source_store : t.store_source_import }} · {{ fmtBytes(p.bytes) }} · {{ formatMessage(t.store_tools_count, { count: toolCount(p) }) }}</small>
           </div>
           <button class="text-button" @click.stop="emit('launch-tool', `skext://${p.id}#${p.placed_tools[0]}`)" :disabled="!p.placed_tools.length">{{ t.store_open }}</button>
           <button class="icon-button danger" :title="t.store_uninstall" @click.stop="confirmUninstall = p"><Trash2 /></button>

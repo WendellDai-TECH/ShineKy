@@ -112,6 +112,15 @@ pub struct InstallRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogTool {
+    pub id: String,
+    #[serde(default)]
+    pub name: serde_json::Value,
+    #[serde(default)]
+    pub description: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogEntry {
     pub id: String,
     pub version: String,
@@ -124,6 +133,10 @@ pub struct CatalogEntry {
     pub sha256: Option<String>,
     #[serde(default)]
     pub categories: Vec<String>,
+    /// Tool list published in the catalog so the store can preview a package
+    /// before it is installed.
+    #[serde(default)]
+    pub tools: Vec<CatalogTool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

@@ -12,6 +12,8 @@ use crate::store::Store;
 
 pub const CATALOG_URL: &str = "https://wendelldai-tech.github.io/ShineKy/store/catalog.json";
 pub const CATALOG_URL_MIRROR: &str = "https://shineky.pages.dev/store/catalog.json";
+/// Bump when the cached catalog must be re-fetched (v2 added per-package `tools`).
+const MIN_CATALOG_VERSION: u32 = 2;
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DownloadProgress {
@@ -33,7 +35,9 @@ pub fn store_installed(state: State<'_, Store>) -> Result<Vec<InstalledPackage>,
 pub fn store_fetch_catalog(force: Option<bool>) -> Result<Catalog, String> {
     if !force.unwrap_or(false) {
         if let Ok(c) = extensions::load_catalog() {
-            return Ok(c);
+            if c.version >= MIN_CATALOG_VERSION && !c.packages.is_empty() {
+                return Ok(c);
+            }
         }
     }
     let proxy = None;

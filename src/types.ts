@@ -235,6 +235,7 @@ export interface CatalogEntry {
   url?: string;
   sha256?: string;
   categories?: string[];
+  tools?: ManifestTool[];
 }
 export interface Catalog {
   version: number;

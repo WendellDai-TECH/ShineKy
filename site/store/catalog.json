@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updated_at": "2026-12-15T15:28:18.948Z",
+  "version": 2,
+  "updated_at": "2026-12-15T15:59:32.702Z",
   "packages": [
     {
       "id": "app.shineky.barcode",
@@ -21,6 +21,41 @@
       "categories": [
         "barcode",
         "image"
+      ],
+      "tools": [
+        {
+          "id": "qr-code-generator",
+          "name": {
+            "zh": "二维码生成器",
+            "en": "QR Code Generator"
+          },
+          "description": {
+            "zh": "生成可自定义颜色、容错与边距的二维码，导出 PNG / SVG。",
+            "en": "Generate QR codes with custom colours, ECC and margin; export PNG / SVG."
+          }
+        },
+        {
+          "id": "qr-code-scanner",
+          "name": {
+            "zh": "二维码解析",
+            "en": "QR Code Scanner"
+          },
+          "description": {
+            "zh": "拖入或粘贴图片，识别其中的二维码。",
+            "en": "Drop or paste an image and decode the QR codes inside."
+          }
+        },
+        {
+          "id": "bar-code-generator",
+          "name": {
+            "zh": "条形码生成器",
+            "en": "Barcode Generator"
+          },
+          "description": {
+            "zh": "生成 EAN-13 / CODE 128 / CODE 39 / ITF-14 / MSI / Pharmacode 条形码。",
+            "en": "Generate EAN-13, CODE 128, CODE 39, ITF-14, MSI and Pharmacode barcodes."
+          }
+        }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
@@ -49,6 +84,162 @@
       "categories": [
         "crypto"
       ],
+      "tools": [
+        {
+          "id": "hash",
+          "name": {
+            "zh": "哈希计算",
+            "en": "Hash"
+          },
+          "description": {
+            "zh": "计算 MD5、SHA-1、SHA-256、SHA-384、SHA-512 与 CRC32。",
+            "en": "Compute MD5, SHA-1, SHA-256, SHA-384, SHA-512 and CRC32."
+          }
+        },
+        {
+          "id": "hmac",
+          "name": {
+            "zh": "HMAC",
+            "en": "HMAC"
+          },
+          "description": {
+            "zh": "用密钥计算 HMAC。",
+            "en": "Keyed-hash message authentication code."
+          }
+        },
+        {
+          "id": "pbkdf2",
+          "name": {
+            "zh": "PBKDF2 派生",
+            "en": "PBKDF2"
+          },
+          "description": {
+            "zh": "从口令派生密钥。",
+            "en": "Derive a key from a password."
+          }
+        },
+        {
+          "id": "aes-encrypt",
+          "name": {
+            "zh": "AES 加密",
+            "en": "AES Encrypt"
+          },
+          "description": {
+            "zh": "AES 加密（CBC / GCM）。",
+            "en": "Encrypt with AES (CBC / GCM)."
+          }
+        },
+        {
+          "id": "aes-decrypt",
+          "name": {
+            "zh": "AES 解密",
+            "en": "AES Decrypt"
+          },
+          "description": {
+            "zh": "AES 解密（密文为 Base64 或 Hex）。",
+            "en": "Decrypt AES (Base64 or Hex ciphertext)."
+          }
+        },
+        {
+          "id": "sm3",
+          "name": {
+            "zh": "SM3 哈希",
+            "en": "SM3 Hash"
+          },
+          "description": {
+            "zh": "计算国密 SM3 杂凑值。",
+            "en": "Chinese national standard SM3 hash."
+          }
+        },
+        {
+          "id": "sm4-encrypt",
+          "name": {
+            "zh": "SM4 加密",
+            "en": "SM4 Encrypt"
+          },
+          "description": {
+            "zh": "国密 SM4 加密（ECB / CBC）。",
+            "en": "Chinese national standard SM4 encryption."
+          }
+        },
+        {
+          "id": "sm4-decrypt",
+          "name": {
+            "zh": "SM4 解密",
+            "en": "SM4 Decrypt"
+          },
+          "description": {
+            "zh": "国密 SM4 解密（密文为 Hex）。",
+            "en": "Decrypt SM4 (hex ciphertext)."
+          }
+        },
+        {
+          "id": "sm2-encrypt",
+          "name": {
+            "zh": "SM2 加密",
+            "en": "SM2 Encrypt"
+          },
+          "description": {
+            "zh": "国密 SM2 公钥加密。",
+            "en": "Chinese national standard SM2 public-key encryption."
+          }
+        },
+        {
+          "id": "sm2-decrypt",
+          "name": {
+            "zh": "SM2 解密",
+            "en": "SM2 Decrypt"
+          },
+          "description": {
+            "zh": "国密 SM2 私钥解密。",
+            "en": "Decrypt SM2 ciphertext with a private key."
+          }
+        },
+        {
+          "id": "sm2-keypair",
+          "name": {
+            "zh": "SM2 密钥对生成",
+            "en": "SM2 Key Pair"
+          },
+          "description": {
+            "zh": "生成国密 SM2 公私钥对。",
+            "en": "Generate an SM2 key pair."
+          }
+        },
+        {
+          "id": "rsa-keypair",
+          "name": {
+            "zh": "RSA 密钥对生成",
+            "en": "RSA Key Pair"
+          },
+          "description": {
+            "zh": "生成 RSA 公私钥对（PKCS#8 / SPKI PEM）。",
+            "en": "Generate an RSA key pair as PKCS#8 / SPKI PEM."
+          }
+        },
+        {
+          "id": "rsa-encrypt",
+          "name": {
+            "zh": "RSA 加密",
+            "en": "RSA Encrypt"
+          },
+          "description": {
+            "zh": "用 RSA 公钥（PEM）加密，输出 Base64。",
+            "en": "Encrypt with an RSA public key (PEM)."
+          }
+        },
+        {
+          "id": "rsa-decrypt",
+          "name": {
+            "zh": "RSA 解密",
+            "en": "RSA Decrypt"
+          },
+          "description": {
+            "zh": "用 RSA 私钥（PEM）解密 Base64 密文。",
+            "en": "Decrypt Base64 ciphertext with an RSA private key (PEM)."
+          }
+        }
+      ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
@@ -76,6 +267,184 @@
       "categories": [
         "css"
       ],
+      "tools": [
+        {
+          "id": "css-format",
+          "name": {
+            "zh": "CSS 格式化",
+            "en": "CSS Format"
+          },
+          "description": {
+            "zh": "校验并格式化 CSS。",
+            "en": "Validate and pretty-print CSS."
+          }
+        },
+        {
+          "id": "css-minify",
+          "name": {
+            "zh": "CSS 压缩",
+            "en": "CSS Minify"
+          },
+          "description": {
+            "zh": "压缩 CSS，合并规则、缩短颜色与 margin。",
+            "en": "Minify CSS: merge rules, shorten colours and margins."
+          }
+        },
+        {
+          "id": "less-to-css",
+          "name": {
+            "zh": "LESS 转 CSS",
+            "en": "LESS to CSS"
+          },
+          "description": {
+            "zh": "编译 LESS 为 CSS。",
+            "en": "Compile LESS to CSS."
+          }
+        },
+        {
+          "id": "sass-to-css",
+          "name": {
+            "zh": "SASS/SCSS 转 CSS",
+            "en": "SASS / SCSS to CSS"
+          },
+          "description": {
+            "zh": "编译 Sass 或 SCSS 为 CSS。",
+            "en": "Compile Sass or SCSS to CSS."
+          }
+        },
+        {
+          "id": "css-to-less",
+          "name": {
+            "zh": "CSS 转 LESS",
+            "en": "CSS to LESS"
+          },
+          "description": {
+            "zh": "把平铺的 CSS 转成嵌套的 LESS。",
+            "en": "Nest flat CSS into LESS."
+          }
+        },
+        {
+          "id": "css-to-scss",
+          "name": {
+            "zh": "CSS 转 SCSS",
+            "en": "CSS to SCSS"
+          },
+          "description": {
+            "zh": "把平铺的 CSS 转成嵌套的 SCSS。",
+            "en": "Nest flat CSS into SCSS."
+          }
+        },
+        {
+          "id": "css-to-js-object",
+          "name": {
+            "zh": "CSS 转 JS 对象",
+            "en": "CSS to JS Object"
+          },
+          "description": {
+            "zh": "把 CSS 转成 CSS-in-JS 对象。",
+            "en": "Convert CSS into a CSS-in-JS object."
+          }
+        },
+        {
+          "id": "js-object-to-css",
+          "name": {
+            "zh": "JS 对象转 CSS",
+            "en": "JS Object to CSS"
+          },
+          "description": {
+            "zh": "把 CSS-in-JS 对象转回 CSS。",
+            "en": "Convert a CSS-in-JS object back to CSS."
+          }
+        },
+        {
+          "id": "json-to-css",
+          "name": {
+            "zh": "JSON 转 CSS 变量",
+            "en": "JSON to CSS Variables"
+          },
+          "description": {
+            "zh": "把设计 Token JSON（颜色、间距）转成 CSS 变量。",
+            "en": "Turn design-token JSON into CSS custom properties."
+          }
+        },
+        {
+          "id": "css-to-json",
+          "name": {
+            "zh": "CSS 转 JSON",
+            "en": "CSS to JSON"
+          },
+          "description": {
+            "zh": "把 CSS 规则转成 JSON。",
+            "en": "Convert CSS rules to JSON."
+          }
+        },
+        {
+          "id": "css-grid-generator",
+          "name": {
+            "zh": "CSS Grid 生成器",
+            "en": "CSS Grid Generator"
+          },
+          "description": {
+            "zh": "输入行列数，生成 Grid 模板。",
+            "en": "Generate a Grid template from row/column counts."
+          }
+        },
+        {
+          "id": "color-shades",
+          "name": {
+            "zh": "色阶生成器",
+            "en": "Color Shades"
+          },
+          "description": {
+            "zh": "从一个颜色生成 50–950 色阶（CSS 变量）。",
+            "en": "Generate a 50–950 shade scale from one colour."
+          }
+        },
+        {
+          "id": "css-shorthand-expand",
+          "name": {
+            "zh": "CSS 简写展开",
+            "en": "CSS Shorthand Expand"
+          },
+          "description": {
+            "zh": "把 margin / padding 简写展开为长写。",
+            "en": "Expand margin / padding shorthands into longhands."
+          }
+        },
+        {
+          "id": "css-stats",
+          "name": {
+            "zh": "CSS 统计",
+            "en": "CSS Stats"
+          },
+          "description": {
+            "zh": "统计规则、选择器、声明、颜色与字体大小。",
+            "en": "Count rules, selectors, declarations, colours and font sizes."
+          }
+        },
+        {
+          "id": "css-sort-declarations",
+          "name": {
+            "zh": "声明排序",
+            "en": "Sort Declarations"
+          },
+          "description": {
+            "zh": "按 position → box → color → typography 的顺序排列声明。",
+            "en": "Order declarations: position → box → colour → typography."
+          }
+        },
+        {
+          "id": "css-remove-prefixes",
+          "name": {
+            "zh": "移除厂商前缀",
+            "en": "Remove Vendor Prefixes"
+          },
+          "description": {
+            "zh": "删除 -webkit- / -moz- / -ms- 前缀声明，保留标准属性。",
+            "en": "Drop -webkit- / -moz- / -ms- declarations, keep the standard property."
+          }
+        }
+      ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
@@ -102,6 +471,107 @@
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.datetime-0.1.0.skpack",
       "categories": [
         "datetime"
+      ],
+      "tools": [
+        {
+          "id": "timestamp-now",
+          "name": {
+            "zh": "当前时间戳",
+            "en": "Current Timestamp"
+          },
+          "description": {
+            "zh": "显示当前的秒级与毫秒级时间戳。",
+            "en": "Show the current Unix timestamp in seconds and milliseconds."
+          }
+        },
+        {
+          "id": "timestamp-convert",
+          "name": {
+            "zh": "时间戳 ⇄ 日期",
+            "en": "Timestamp ⇄ Date"
+          },
+          "description": {
+            "zh": "自动识别输入是时间戳还是日期，互相转换。",
+            "en": "Detect a timestamp or a date and convert both ways."
+          }
+        },
+        {
+          "id": "date-diff",
+          "name": {
+            "zh": "日期差计算",
+            "en": "Date Difference"
+          },
+          "description": {
+            "zh": "计算两个日期之间相隔的天数、周数与完整年月日。",
+            "en": "Days, weeks and a full Y/M/D breakdown between two dates."
+          }
+        },
+        {
+          "id": "date-add",
+          "name": {
+            "zh": "日期加减",
+            "en": "Date Add / Subtract"
+          },
+          "description": {
+            "zh": "在某个日期上加减年、月、日、时、分、秒。",
+            "en": "Add or subtract years, months, days, hours, minutes and seconds."
+          }
+        },
+        {
+          "id": "duration-format",
+          "name": {
+            "zh": "时长格式化",
+            "en": "Duration Format"
+          },
+          "description": {
+            "zh": "把毫秒数转成人类可读的时长。",
+            "en": "Turn milliseconds into a human-readable duration."
+          }
+        },
+        {
+          "id": "week-number",
+          "name": {
+            "zh": "第几周 / 星期几",
+            "en": "ISO Week & Weekday"
+          },
+          "description": {
+            "zh": "查询某个日期是当年第几周、第几天、星期几。",
+            "en": "ISO week number, day of year and weekday for a date."
+          }
+        },
+        {
+          "id": "relative-time",
+          "name": {
+            "zh": "相对时间",
+            "en": "Relative Time"
+          },
+          "description": {
+            "zh": "把时间戳或日期转成「3 分钟前」这类表述。",
+            "en": "Turn a timestamp into a phrase like “3 minutes ago”."
+          }
+        },
+        {
+          "id": "timezone-convert",
+          "name": {
+            "zh": "时区转换",
+            "en": "Timezone Convert"
+          },
+          "description": {
+            "zh": "查看同一时刻在不同时区的时间。",
+            "en": "Show the same instant in several time zones."
+          }
+        },
+        {
+          "id": "timestamp-range",
+          "name": {
+            "zh": "今日 / 本周时间戳",
+            "en": "Today / This Week Timestamps"
+          },
+          "description": {
+            "zh": "生成今天、昨天、本周、本月起止时间戳。",
+            "en": "Start and end timestamps for today, yesterday, this week and this month."
+          }
+        }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
@@ -131,6 +601,250 @@
         "encode",
         "text"
       ],
+      "tools": [
+        {
+          "id": "base64-encode",
+          "name": {
+            "zh": "Base64 编码",
+            "en": "Base64 Encode"
+          },
+          "description": {
+            "zh": "将文本按 UTF-8 编码为 Base64。",
+            "en": "Encode UTF-8 text to Base64."
+          }
+        },
+        {
+          "id": "base64-decode",
+          "name": {
+            "zh": "Base64 解码",
+            "en": "Base64 Decode"
+          },
+          "description": {
+            "zh": "将 Base64 解码为 UTF-8 文本。",
+            "en": "Decode Base64 to UTF-8 text."
+          }
+        },
+        {
+          "id": "url-encode",
+          "name": {
+            "zh": "URL 编码",
+            "en": "URL Encode"
+          },
+          "description": {
+            "zh": "对文本进行百分号编码。",
+            "en": "Percent-encode text."
+          }
+        },
+        {
+          "id": "url-decode",
+          "name": {
+            "zh": "URL 解码",
+            "en": "URL Decode"
+          },
+          "description": {
+            "zh": "解码百分号编码的文本。",
+            "en": "Decode percent-encoded text."
+          }
+        },
+        {
+          "id": "html-escape",
+          "name": {
+            "zh": "HTML 转义",
+            "en": "HTML Escape"
+          },
+          "description": {
+            "zh": "转义 HTML 特殊字符。",
+            "en": "Escape HTML special characters."
+          }
+        },
+        {
+          "id": "html-unescape",
+          "name": {
+            "zh": "HTML 反转义",
+            "en": "HTML Unescape"
+          },
+          "description": {
+            "zh": "还原 HTML 实体。",
+            "en": "Unescape HTML entities."
+          }
+        },
+        {
+          "id": "text-to-hex",
+          "name": {
+            "zh": "文本转 Hex",
+            "en": "Text to Hex"
+          },
+          "description": {
+            "zh": "将文本的 UTF-8 字节转为十六进制。",
+            "en": "Hex dump of UTF-8 bytes."
+          }
+        },
+        {
+          "id": "hex-to-text",
+          "name": {
+            "zh": "Hex 转文本",
+            "en": "Hex to Text"
+          },
+          "description": {
+            "zh": "将十六进制字节还原为 UTF-8 文本。",
+            "en": "Hex bytes to UTF-8 text."
+          }
+        },
+        {
+          "id": "text-to-unicode",
+          "name": {
+            "zh": "文本转 Unicode 转义",
+            "en": "Text to \\u Escapes"
+          },
+          "description": {
+            "zh": "把非 ASCII 字符写成 \\uXXXX。",
+            "en": "Write non-ASCII characters as \\uXXXX."
+          }
+        },
+        {
+          "id": "unicode-to-text",
+          "name": {
+            "zh": "Unicode 转义转文本",
+            "en": "\\u Escapes to Text"
+          },
+          "description": {
+            "zh": "还原 \\uXXXX 与 \\u{...} 转义。",
+            "en": "Resolve \\uXXXX and \\u{...} escapes."
+          }
+        },
+        {
+          "id": "js-string-escape",
+          "name": {
+            "zh": "JS 字符串转义",
+            "en": "JS String Escape"
+          },
+          "description": {
+            "zh": "把文本转成可放进 JS 字符串字面量的形式。",
+            "en": "Make text safe inside a JS string literal."
+          }
+        },
+        {
+          "id": "js-string-unescape",
+          "name": {
+            "zh": "JS 字符串反转义",
+            "en": "JS String Unescape"
+          },
+          "description": {
+            "zh": "把 JS 字符串字面量的内容还原。",
+            "en": "Resolve escapes in a JS string literal body."
+          }
+        },
+        {
+          "id": "json-string-escape",
+          "name": {
+            "zh": "JSON 字符串转义",
+            "en": "JSON String Escape"
+          },
+          "description": {
+            "zh": "转成合法的 JSON 字符串。",
+            "en": "Produce a valid JSON string."
+          }
+        },
+        {
+          "id": "json-string-unescape",
+          "name": {
+            "zh": "JSON 字符串反转义",
+            "en": "JSON String Unescape"
+          },
+          "description": {
+            "zh": "解析 JSON 字符串得到原始文本。",
+            "en": "Parse a JSON string to raw text."
+          }
+        },
+        {
+          "id": "json-to-base64",
+          "name": {
+            "zh": "JSON 转 Base64",
+            "en": "JSON to Base64"
+          },
+          "description": {
+            "zh": "压缩并编码 JSON 为 Base64。",
+            "en": "Minify JSON and encode as Base64."
+          }
+        },
+        {
+          "id": "base64-to-json",
+          "name": {
+            "zh": "Base64 转 JSON",
+            "en": "Base64 to JSON"
+          },
+          "description": {
+            "zh": "解码 Base64 并格式化 JSON。",
+            "en": "Decode Base64 and pretty-print JSON."
+          }
+        },
+        {
+          "id": "arabic-to-roman",
+          "name": {
+            "zh": "阿拉伯数字转罗马数字",
+            "en": "Arabic to Roman"
+          },
+          "description": {
+            "zh": "1–3999 转罗马数字。",
+            "en": "Convert 1–3999 to Roman numerals."
+          }
+        },
+        {
+          "id": "roman-to-arabic",
+          "name": {
+            "zh": "罗马数字转阿拉伯数字",
+            "en": "Roman to Arabic"
+          },
+          "description": {
+            "zh": "解析罗马数字。",
+            "en": "Parse Roman numerals."
+          }
+        },
+        {
+          "id": "morse-encode",
+          "name": {
+            "zh": "摩斯电码编码",
+            "en": "Morse Encode"
+          },
+          "description": {
+            "zh": "文本转摩斯电码，字母间用空格分隔。",
+            "en": "Text to Morse code."
+          }
+        },
+        {
+          "id": "morse-decode",
+          "name": {
+            "zh": "摩斯电码解码",
+            "en": "Morse Decode"
+          },
+          "description": {
+            "zh": "摩斯电码转文本。",
+            "en": "Morse code to text."
+          }
+        },
+        {
+          "id": "english-pluralize",
+          "name": {
+            "zh": "英文复数",
+            "en": "English Plural"
+          },
+          "description": {
+            "zh": "按常见规则生成英文复数形式。",
+            "en": "Form English plurals with common rules."
+          }
+        },
+        {
+          "id": "slugify",
+          "name": {
+            "zh": "生成 Slug",
+            "en": "Slugify"
+          },
+          "description": {
+            "zh": "把标题转成 URL 友好的 slug。",
+            "en": "Turn a title into a URL slug."
+          }
+        }
+      ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
@@ -157,6 +871,52 @@
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.image-0.1.0.skpack",
       "categories": [
         "image"
+      ],
+      "tools": [
+        {
+          "id": "color-picker",
+          "name": {
+            "zh": "颜色拾取器",
+            "en": "Color Picker"
+          },
+          "description": {
+            "zh": "拾色、八种格式互转、对比度检查与色阶。",
+            "en": "Pick a colour, convert between 8 formats, check contrast and generate shades."
+          }
+        },
+        {
+          "id": "image-to-icon",
+          "name": {
+            "zh": "图片转图标",
+            "en": "Image to Icons"
+          },
+          "description": {
+            "zh": "把一张图生成 16–512 多尺寸 favicon / 应用图标，打包 ZIP。",
+            "en": "Generate 16–512 px favicons / app icons from one image, zipped."
+          }
+        },
+        {
+          "id": "image-to-base64",
+          "name": {
+            "zh": "图片转 Base64",
+            "en": "Image to Base64"
+          },
+          "description": {
+            "zh": "把图片转成 data URL，可限制最长边以减小体积。",
+            "en": "Convert an image to a data URL, optionally downscaling."
+          }
+        },
+        {
+          "id": "color-extraction",
+          "name": {
+            "zh": "图片取色",
+            "en": "Image Palette"
+          },
+          "description": {
+            "zh": "提取图片中占比最高的颜色。",
+            "en": "Extract the dominant colours from an image."
+          }
+        }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
@@ -185,6 +945,74 @@
       "categories": [
         "js"
       ],
+      "tools": [
+        {
+          "id": "js-format",
+          "name": {
+            "zh": "JS 格式化",
+            "en": "JS Format"
+          },
+          "description": {
+            "zh": "用 Prettier 格式化 JavaScript 或 TypeScript。",
+            "en": "Format JavaScript or TypeScript with Prettier."
+          }
+        },
+        {
+          "id": "js-minify",
+          "name": {
+            "zh": "JS 压缩",
+            "en": "JS Minify"
+          },
+          "description": {
+            "zh": "用 Terser 压缩混淆 JavaScript。",
+            "en": "Minify and mangle JavaScript with Terser."
+          }
+        },
+        {
+          "id": "ts-to-js",
+          "name": {
+            "zh": "TypeScript 转 JavaScript",
+            "en": "TypeScript to JavaScript"
+          },
+          "description": {
+            "zh": "去除常见 TS 类型标注（变量、参数、返回值、interface/type），保留逻辑。",
+            "en": "Strip common TS annotations (variables, params, returns, interface/type) and keep logic."
+          }
+        },
+        {
+          "id": "js-to-ts-decl",
+          "name": {
+            "zh": "JS 转 TypeScript 声明",
+            "en": "JS to .d.ts"
+          },
+          "description": {
+            "zh": "从导出的函数 / 常量生成 .d.ts 声明骨架（类型标为 unknown，供手填）。",
+            "en": "Generate a .d.ts skeleton from exported functions and constants."
+          }
+        },
+        {
+          "id": "regex-tester",
+          "name": {
+            "zh": "正则测试",
+            "en": "Regex Tester"
+          },
+          "description": {
+            "zh": "输入正则（含 /…/flags），对每行文本匹配并高亮。",
+            "en": "Enter a /pattern/flags and match it against every line."
+          }
+        },
+        {
+          "id": "js-json-stringify",
+          "name": {
+            "zh": "JS 对象转 JSON",
+            "en": "JS Object to JSON"
+          },
+          "description": {
+            "zh": "把 JS 对象字面量（单引号、尾逗号、无引号键）转成 JSON。",
+            "en": "Convert a JS object literal (quotes, trailing commas) to JSON."
+          }
+        }
+      ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
@@ -211,6 +1039,316 @@
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.json-0.1.0.skpack",
       "categories": [
         "json"
+      ],
+      "tools": [
+        {
+          "id": "json-format",
+          "name": {
+            "zh": "JSON 格式化",
+            "en": "JSON Format"
+          },
+          "description": {
+            "zh": "格式化与校验 JSON，支持排序键与紧凑模式。",
+            "en": "Pretty-print and validate JSON, with key sorting and compact mode."
+          }
+        },
+        {
+          "id": "json-minify",
+          "name": {
+            "zh": "JSON 压缩",
+            "en": "JSON Minify"
+          },
+          "description": {
+            "zh": "去掉所有空白，输出单行 JSON。",
+            "en": "Strip all whitespace into a single line."
+          }
+        },
+        {
+          "id": "json-escape",
+          "name": {
+            "zh": "JSON 转义",
+            "en": "JSON Escape"
+          },
+          "description": {
+            "zh": "把 JSON 文本转义成可嵌入字符串的形式。",
+            "en": "Escape JSON text so it can live inside a string."
+          }
+        },
+        {
+          "id": "json-unescape",
+          "name": {
+            "zh": "JSON 反转义",
+            "en": "JSON Unescape"
+          },
+          "description": {
+            "zh": "还原被转义的 JSON 文本。",
+            "en": "Unescape JSON that was stored as a string."
+          }
+        },
+        {
+          "id": "json-to-csv",
+          "name": {
+            "zh": "JSON 转 CSV",
+            "en": "JSON to CSV"
+          },
+          "description": {
+            "zh": "把对象数组转为 CSV，自动汇总所有键作为表头。",
+            "en": "Turn an array of objects into CSV, unioning all keys as the header."
+          }
+        },
+        {
+          "id": "json-to-xml",
+          "name": {
+            "zh": "JSON 转 XML",
+            "en": "JSON to XML"
+          },
+          "description": {
+            "zh": "把 JSON 转成 XML。",
+            "en": "Convert JSON to XML."
+          }
+        },
+        {
+          "id": "json-to-toml",
+          "name": {
+            "zh": "JSON 转 TOML",
+            "en": "JSON to TOML"
+          },
+          "description": {
+            "zh": "把 JSON 对象转成 TOML。",
+            "en": "Convert a JSON object to TOML."
+          }
+        },
+        {
+          "id": "toml-to-json",
+          "name": {
+            "zh": "TOML 转 JSON",
+            "en": "TOML to JSON"
+          },
+          "description": {
+            "zh": "把 TOML 转成格式化的 JSON。",
+            "en": "Convert TOML to pretty JSON."
+          }
+        },
+        {
+          "id": "json-to-yaml",
+          "name": {
+            "zh": "JSON 转 YAML",
+            "en": "JSON to YAML"
+          },
+          "description": {
+            "zh": "把 JSON 转成 YAML。",
+            "en": "Convert JSON to YAML."
+          }
+        },
+        {
+          "id": "yaml-to-json",
+          "name": {
+            "zh": "YAML 转 JSON",
+            "en": "YAML to JSON"
+          },
+          "description": {
+            "zh": "把 YAML 转成 JSON，支持多文档。",
+            "en": "Convert YAML to JSON, including multi-document files."
+          }
+        },
+        {
+          "id": "json-to-properties",
+          "name": {
+            "zh": "JSON 转 Properties",
+            "en": "JSON to Properties"
+          },
+          "description": {
+            "zh": "把嵌套 JSON 展平为 Java .properties。",
+            "en": "Flatten nested JSON into Java .properties."
+          }
+        },
+        {
+          "id": "properties-to-json",
+          "name": {
+            "zh": "Properties 转 JSON",
+            "en": "Properties to JSON"
+          },
+          "description": {
+            "zh": "把 Java .properties 还原为嵌套 JSON。",
+            "en": "Rebuild nested JSON from Java .properties."
+          }
+        },
+        {
+          "id": "json-to-schema",
+          "name": {
+            "zh": "JSON 转 JSON Schema",
+            "en": "JSON to JSON Schema"
+          },
+          "description": {
+            "zh": "从示例 JSON 推断 JSON Schema（draft-07）。",
+            "en": "Infer a draft-07 JSON Schema from a sample."
+          }
+        },
+        {
+          "id": "json-to-zod",
+          "name": {
+            "zh": "JSON 转 Zod",
+            "en": "JSON to Zod"
+          },
+          "description": {
+            "zh": "从 JSON 生成 Zod 校验模式。",
+            "en": "Generate a Zod schema from JSON."
+          }
+        },
+        {
+          "id": "json-path",
+          "name": {
+            "zh": "JSON 路径查询",
+            "en": "JSON Path Query"
+          },
+          "description": {
+            "zh": "用简单路径（a.b[0].c）从 JSON 中取值。",
+            "en": "Extract a value with a simple path like a.b[0].c."
+          }
+        },
+        {
+          "id": "json-diff",
+          "name": {
+            "zh": "JSON 对比",
+            "en": "JSON Diff"
+          },
+          "description": {
+            "zh": "比较两段 JSON（用 --- 分隔），列出差异路径。",
+            "en": "Compare two JSON documents (separated by ---) and list changed paths."
+          }
+        },
+        {
+          "id": "json-to-typescript",
+          "name": {
+            "zh": "JSON 转 TypeScript",
+            "en": "JSON to TypeScript"
+          },
+          "description": {
+            "zh": "从 JSON 推断 TypeScript 类型定义。",
+            "en": "Infer TypeScript type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-flow",
+          "name": {
+            "zh": "JSON 转 Flow",
+            "en": "JSON to Flow"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Flow 类型定义。",
+            "en": "Infer Flow type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-go",
+          "name": {
+            "zh": "JSON 转 Go",
+            "en": "JSON to Go"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Go 类型定义。",
+            "en": "Infer Go type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-python",
+          "name": {
+            "zh": "JSON 转 Python",
+            "en": "JSON to Python"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Python 类型定义。",
+            "en": "Infer Python type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-java",
+          "name": {
+            "zh": "JSON 转 Java",
+            "en": "JSON to Java"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Java 类型定义。",
+            "en": "Infer Java type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-kotlin",
+          "name": {
+            "zh": "JSON 转 Kotlin",
+            "en": "JSON to Kotlin"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Kotlin 类型定义。",
+            "en": "Infer Kotlin type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-swift",
+          "name": {
+            "zh": "JSON 转 Swift",
+            "en": "JSON to Swift"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Swift 类型定义。",
+            "en": "Infer Swift type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-rust",
+          "name": {
+            "zh": "JSON 转 Rust",
+            "en": "JSON to Rust"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Rust 类型定义。",
+            "en": "Infer Rust type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-csharp",
+          "name": {
+            "zh": "JSON 转 C#",
+            "en": "JSON to C#"
+          },
+          "description": {
+            "zh": "从 JSON 推断 C# 类型定义。",
+            "en": "Infer C# type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-dart",
+          "name": {
+            "zh": "JSON 转 Dart",
+            "en": "JSON to Dart"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Dart 类型定义。",
+            "en": "Infer Dart type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-php",
+          "name": {
+            "zh": "JSON 转 PHP",
+            "en": "JSON to PHP"
+          },
+          "description": {
+            "zh": "从 JSON 推断 PHP 类型定义。",
+            "en": "Infer PHP type declarations from JSON."
+          }
+        },
+        {
+          "id": "json-to-ruby",
+          "name": {
+            "zh": "JSON 转 Ruby",
+            "en": "JSON to Ruby"
+          },
+          "description": {
+            "zh": "从 JSON 推断 Ruby 类型定义。",
+            "en": "Infer Ruby type declarations from JSON."
+          }
+        }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
@@ -239,6 +1377,151 @@
       "categories": [
         "life"
       ],
+      "tools": [
+        {
+          "id": "uuid-generator",
+          "name": {
+            "zh": "UUID 生成器",
+            "en": "UUID Generator"
+          },
+          "description": {
+            "zh": "生成 v4 / v7 UUID，可批量。",
+            "en": "Generate v4 / v7 UUIDs in bulk."
+          }
+        },
+        {
+          "id": "ulid-generator",
+          "name": {
+            "zh": "ULID 生成器",
+            "en": "ULID Generator"
+          },
+          "description": {
+            "zh": "生成 26 位、按时间排序、大小写安全的 ULID。",
+            "en": "Generate 26-char time-sortable ULIDs."
+          }
+        },
+        {
+          "id": "nanoid-generator",
+          "name": {
+            "zh": "NanoID 生成器",
+            "en": "NanoID Generator"
+          },
+          "description": {
+            "zh": "生成 URL 友好的短随机 ID。",
+            "en": "Generate short URL-friendly random IDs."
+          }
+        },
+        {
+          "id": "uuid-parse",
+          "name": {
+            "zh": "UUID 解析",
+            "en": "UUID Parse"
+          },
+          "description": {
+            "zh": "查看 UUID 的版本、变体与时间信息。",
+            "en": "Inspect a UUID's version, variant and embedded time."
+          }
+        },
+        {
+          "id": "random-string",
+          "name": {
+            "zh": "随机字符串",
+            "en": "Random String"
+          },
+          "description": {
+            "zh": "按字符集生成随机字符串。",
+            "en": "Generate random strings from a chosen alphabet."
+          }
+        },
+        {
+          "id": "password-generator",
+          "name": {
+            "zh": "密码生成器",
+            "en": "Password Generator"
+          },
+          "description": {
+            "zh": "生成高熵随机密码，保证每类字符至少一个。",
+            "en": "Generate a high-entropy password with at least one of each class."
+          }
+        },
+        {
+          "id": "random-number",
+          "name": {
+            "zh": "随机数",
+            "en": "Random Number"
+          },
+          "description": {
+            "zh": "生成指定范围内的随机整数或小数。",
+            "en": "Random integers or decimals within a range."
+          }
+        },
+        {
+          "id": "lottery-numbers",
+          "name": {
+            "zh": "彩票号码生成",
+            "en": "Lottery Numbers"
+          },
+          "description": {
+            "zh": "按常见玩法生成随机号码（仅供娱乐）。",
+            "en": "Generate random tickets for common lottery formats (for fun)."
+          }
+        },
+        {
+          "id": "jwt-decode",
+          "name": {
+            "zh": "JWT 解析",
+            "en": "JWT Decode"
+          },
+          "description": {
+            "zh": "解码 JWT 的 Header 与 Payload，显示过期状态。不验证签名。",
+            "en": "Decode a JWT's header and payload and show expiry. Signature is not verified."
+          }
+        },
+        {
+          "id": "loan-calculator",
+          "name": {
+            "zh": "贷款计算器",
+            "en": "Loan Calculator"
+          },
+          "description": {
+            "zh": "等额本息 / 等额本金月供与总利息。",
+            "en": "Monthly payment and total interest for annuity vs. principal-first repayment."
+          }
+        },
+        {
+          "id": "compound-interest",
+          "name": {
+            "zh": "复利计算器",
+            "en": "Compound Interest"
+          },
+          "description": {
+            "zh": "本金按复利增长，支持定期追加投入。",
+            "en": "Compound growth with optional recurring contributions."
+          }
+        },
+        {
+          "id": "bmi",
+          "name": {
+            "zh": "BMI 计算",
+            "en": "BMI Calculator"
+          },
+          "description": {
+            "zh": "身体质量指数与的中国标准分级。",
+            "en": "Body mass index with the Chinese classification."
+          }
+        },
+        {
+          "id": "color-convert",
+          "name": {
+            "zh": "颜色格式转换",
+            "en": "Color Convert"
+          },
+          "description": {
+            "zh": "HEX ⇄ RGB ⇄ HSL，并显示 CSS 名称。",
+            "en": "Convert between HEX, RGB and HSL."
+          }
+        }
+      ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
@@ -265,6 +1548,107 @@
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.network-0.1.0.skpack",
       "categories": [
         "network"
+      ],
+      "tools": [
+        {
+          "id": "ip-info",
+          "name": {
+            "zh": "IP 地址信息",
+            "en": "IP Address Info"
+          },
+          "description": {
+            "zh": "查看 IPv4 / IPv6 的类型、二进制、十六进制与反向解析。",
+            "en": "Class, binary, hex and reverse name of an IPv4 / IPv6 address."
+          }
+        },
+        {
+          "id": "cidr-calculator",
+          "name": {
+            "zh": "CIDR 计算",
+            "en": "CIDR Calculator"
+          },
+          "description": {
+            "zh": "计算网段范围、广播地址与可用主机数。",
+            "en": "Network range, broadcast address and host count of a CIDR block."
+          }
+        },
+        {
+          "id": "subnet-splitter",
+          "name": {
+            "zh": "子网划分",
+            "en": "Subnet Splitter"
+          },
+          "description": {
+            "zh": "把一个网段按新前缀长度切成子网。",
+            "en": "Split a CIDR block into subnets of a longer prefix."
+          }
+        },
+        {
+          "id": "port-lookup",
+          "name": {
+            "zh": "端口速查",
+            "en": "Port Lookup"
+          },
+          "description": {
+            "zh": "查常见端口对应的服务，或按服务名查端口。",
+            "en": "Look up well-known ports by number or by service name."
+          }
+        },
+        {
+          "id": "http-status-lookup",
+          "name": {
+            "zh": "HTTP 状态码速查",
+            "en": "HTTP Status Lookup"
+          },
+          "description": {
+            "zh": "查 HTTP 状态码的含义，或按关键词反查。",
+            "en": "Look up HTTP status codes by number or meaning."
+          }
+        },
+        {
+          "id": "user-agent-parse",
+          "name": {
+            "zh": "User-Agent 解析",
+            "en": "User-Agent Parse"
+          },
+          "description": {
+            "zh": "从 UA 字符串中识别浏览器、内核、系统与设备类型。",
+            "en": "Identify browser, engine, OS and device type from a UA string."
+          }
+        },
+        {
+          "id": "url-parse",
+          "name": {
+            "zh": "URL 解析",
+            "en": "URL Parse"
+          },
+          "description": {
+            "zh": "拆解 URL 的各部分并列出查询参数。",
+            "en": "Break a URL into its parts and list query parameters."
+          }
+        },
+        {
+          "id": "query-string-build",
+          "name": {
+            "zh": "查询参数构建",
+            "en": "Query String Builder"
+          },
+          "description": {
+            "zh": "在 URL 与「每行一个 key=value」之间互转。",
+            "en": "Convert between a URL and a key=value list, both ways."
+          }
+        },
+        {
+          "id": "mac-address-info",
+          "name": {
+            "zh": "MAC 地址信息",
+            "en": "MAC Address Info"
+          },
+          "description": {
+            "zh": "格式化 MAC 地址，判断单播/多播与全局/本地。",
+            "en": "Format a MAC address and classify unicast/multicast and global/local."
+          }
+        }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
@@ -293,6 +1677,261 @@
       "categories": [
         "text"
       ],
+      "tools": [
+        {
+          "id": "case-convert",
+          "name": {
+            "zh": "大小写转换",
+            "en": "Case Convert"
+          },
+          "description": {
+            "zh": "在多种命名风格之间转换。",
+            "en": "Convert between naming conventions."
+          }
+        },
+        {
+          "id": "sort-lines",
+          "name": {
+            "zh": "行排序",
+            "en": "Sort Lines"
+          },
+          "description": {
+            "zh": "按字母或自然顺序排序每一行。",
+            "en": "Sort lines alphabetically or naturally."
+          }
+        },
+        {
+          "id": "unique-lines",
+          "name": {
+            "zh": "行去重",
+            "en": "Unique Lines"
+          },
+          "description": {
+            "zh": "删除重复行。",
+            "en": "Remove duplicate lines."
+          }
+        },
+        {
+          "id": "reverse-lines",
+          "name": {
+            "zh": "行倒序",
+            "en": "Reverse Lines"
+          },
+          "description": {
+            "zh": "把最后一行放到最上面。",
+            "en": "Put the last line on top."
+          }
+        },
+        {
+          "id": "reverse-text",
+          "name": {
+            "zh": "文本反转",
+            "en": "Reverse Text"
+          },
+          "description": {
+            "zh": "按字符（含 emoji）反转整段文本。",
+            "en": "Reverse the whole text by code points."
+          }
+        },
+        {
+          "id": "shuffle-lines",
+          "name": {
+            "zh": "行随机打乱",
+            "en": "Shuffle Lines"
+          },
+          "description": {
+            "zh": "随机打乱行顺序。",
+            "en": "Randomise line order."
+          }
+        },
+        {
+          "id": "text-stats",
+          "name": {
+            "zh": "文本统计",
+            "en": "Text Statistics"
+          },
+          "description": {
+            "zh": "统计字符、单词、行数与阅读时间。",
+            "en": "Count characters, words, lines and reading time."
+          }
+        },
+        {
+          "id": "trim-lines",
+          "name": {
+            "zh": "去除首尾空白",
+            "en": "Trim Lines"
+          },
+          "description": {
+            "zh": "删除每行首尾的空格与制表符。",
+            "en": "Strip leading and trailing whitespace from every line."
+          }
+        },
+        {
+          "id": "remove-empty-lines",
+          "name": {
+            "zh": "删除空行",
+            "en": "Remove Empty Lines"
+          },
+          "description": {
+            "zh": "去掉所有空白行。",
+            "en": "Drop every blank line."
+          }
+        },
+        {
+          "id": "remove-line-breaks",
+          "name": {
+            "zh": "删除换行",
+            "en": "Remove Line Breaks"
+          },
+          "description": {
+            "zh": "把多行合并为一行。",
+            "en": "Join everything into a single line."
+          }
+        },
+        {
+          "id": "collapse-whitespace",
+          "name": {
+            "zh": "压缩空白",
+            "en": "Collapse Whitespace"
+          },
+          "description": {
+            "zh": "把连续空白压缩为一个空格。",
+            "en": "Squeeze runs of whitespace into a single space."
+          }
+        },
+        {
+          "id": "indent-lines",
+          "name": {
+            "zh": "批量缩进",
+            "en": "Indent Lines"
+          },
+          "description": {
+            "zh": "给每行添加或移除缩进。",
+            "en": "Add or remove indentation on every line."
+          }
+        },
+        {
+          "id": "tabs-to-spaces",
+          "name": {
+            "zh": "Tab 与空格互转",
+            "en": "Tabs ⇄ Spaces"
+          },
+          "description": {
+            "zh": "把 Tab 展开为空格，或把空格转为 Tab。",
+            "en": "Convert tabs to spaces and back."
+          }
+        },
+        {
+          "id": "strip-formatting",
+          "name": {
+            "zh": "清除富文本格式",
+            "en": "Strip Formatting"
+          },
+          "description": {
+            "zh": "去除不可见字符、零宽字符、BOM、软换行与非断空格，得到干净的纯文本。",
+            "en": "Remove invisible characters, zero-width marks, BOM, soft breaks and NBSP to get clean plain text."
+          }
+        },
+        {
+          "id": "fullwidth-halfwidth",
+          "name": {
+            "zh": "全角半角互转",
+            "en": "Full-width ⇄ Half-width"
+          },
+          "description": {
+            "zh": "转换 ASCII 范围的全角与半角字符。",
+            "en": "Convert full-width and half-width ASCII."
+          }
+        },
+        {
+          "id": "pad-text",
+          "name": {
+            "zh": "文本补齐",
+            "en": "Pad Text"
+          },
+          "description": {
+            "zh": "把每行补齐到固定宽度。",
+            "en": "Pad every line to a fixed width."
+          }
+        },
+        {
+          "id": "wrap-text",
+          "name": {
+            "zh": "文本换行",
+            "en": "Wrap Text"
+          },
+          "description": {
+            "zh": "按指定宽度折行，尽量不切断单词。",
+            "en": "Wrap text at a given width without breaking words."
+          }
+        },
+        {
+          "id": "repeat-text",
+          "name": {
+            "zh": "重复文本",
+            "en": "Repeat Text"
+          },
+          "description": {
+            "zh": "把文本重复 N 次。",
+            "en": "Repeat the text N times."
+          }
+        },
+        {
+          "id": "extract-emails",
+          "name": {
+            "zh": "提取邮箱",
+            "en": "Extract Emails"
+          },
+          "description": {
+            "zh": "从文本中提取所有邮箱地址。",
+            "en": "Pull every e-mail address out of the text."
+          }
+        },
+        {
+          "id": "extract-urls",
+          "name": {
+            "zh": "提取网址",
+            "en": "Extract URLs"
+          },
+          "description": {
+            "zh": "从文本中提取所有 http(s) 网址。",
+            "en": "Pull every http(s) URL out of the text."
+          }
+        },
+        {
+          "id": "extract-numbers",
+          "name": {
+            "zh": "提取数字",
+            "en": "Extract Numbers"
+          },
+          "description": {
+            "zh": "提取文本中的所有数字。",
+            "en": "Pull every number out of the text."
+          }
+        },
+        {
+          "id": "zh-punctuation",
+          "name": {
+            "zh": "中英标点互转",
+            "en": "Chinese ⇄ English Punctuation"
+          },
+          "description": {
+            "zh": "在中文全角标点与英文半角标点之间转换。",
+            "en": "Convert between Chinese and English punctuation."
+          }
+        },
+        {
+          "id": "zh-word-count",
+          "name": {
+            "zh": "中文字数统计",
+            "en": "Chinese Word Count"
+          },
+          "description": {
+            "zh": "按中文习惯统计字数（Word 规则：每个汉字算一个字）。",
+            "en": "Word-style count where each CJK character is one word."
+          }
+        }
+      ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
@@ -319,6 +1958,107 @@
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.yaml-0.1.0.skpack",
       "categories": [
         "yaml"
+      ],
+      "tools": [
+        {
+          "id": "yaml-format",
+          "name": {
+            "zh": "YAML 格式化",
+            "en": "YAML Format"
+          },
+          "description": {
+            "zh": "校验并重新格式化 YAML。",
+            "en": "Validate and re-format YAML."
+          }
+        },
+        {
+          "id": "yaml-to-json",
+          "name": {
+            "zh": "YAML 转 JSON",
+            "en": "YAML to JSON"
+          },
+          "description": {
+            "zh": "把 YAML 转成 JSON，支持多文档。",
+            "en": "Convert YAML to JSON, including multi-document files."
+          }
+        },
+        {
+          "id": "json-to-yaml",
+          "name": {
+            "zh": "JSON 转 YAML",
+            "en": "JSON to YAML"
+          },
+          "description": {
+            "zh": "把 JSON 转成 YAML。",
+            "en": "Convert JSON to YAML."
+          }
+        },
+        {
+          "id": "yaml-to-toml",
+          "name": {
+            "zh": "YAML 转 TOML",
+            "en": "YAML to TOML"
+          },
+          "description": {
+            "zh": "把 YAML 对象转成 TOML。",
+            "en": "Convert a YAML object to TOML."
+          }
+        },
+        {
+          "id": "toml-to-yaml",
+          "name": {
+            "zh": "TOML 转 YAML",
+            "en": "TOML to YAML"
+          },
+          "description": {
+            "zh": "把 TOML 转成 YAML。",
+            "en": "Convert TOML to YAML."
+          }
+        },
+        {
+          "id": "yaml-to-xml",
+          "name": {
+            "zh": "YAML 转 XML",
+            "en": "YAML to XML"
+          },
+          "description": {
+            "zh": "把 YAML 转成 XML。",
+            "en": "Convert YAML to XML."
+          }
+        },
+        {
+          "id": "yaml-to-properties",
+          "name": {
+            "zh": "YAML 转 Properties",
+            "en": "YAML to Properties"
+          },
+          "description": {
+            "zh": "把嵌套 YAML 展平为 Java .properties。",
+            "en": "Flatten nested YAML into Java .properties."
+          }
+        },
+        {
+          "id": "properties-to-yaml",
+          "name": {
+            "zh": "Properties 转 YAML",
+            "en": "Properties to YAML"
+          },
+          "description": {
+            "zh": "把 Java .properties 还原为嵌套 YAML。",
+            "en": "Rebuild nested YAML from Java .properties."
+          }
+        },
+        {
+          "id": "yaml-to-typescript",
+          "name": {
+            "zh": "YAML 转 TypeScript",
+            "en": "YAML to TypeScript"
+          },
+          "description": {
+            "zh": "从 YAML 推断 TypeScript 接口。",
+            "en": "Infer TypeScript interfaces from YAML."
+          }
+        }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
