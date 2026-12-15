@@ -3679,11 +3679,17 @@ fn main() {
                     .status(200)
                     .header("Content-Type", mime)
                     .header("Cache-Control", "public, max-age=31536000, immutable")
+                    // Module scripts are fetched cross-origin (app origin vs.
+                    // ext-asset.localhost); without this WebView2 blocks the
+                    // dynamic import with "Failed to fetch dynamically imported
+                    // module".
+                    .header("Access-Control-Allow-Origin", "*")
                     .body(bytes)
                     .unwrap(),
                 Err(msg) => tauri::http::Response::builder()
                     .status(404)
                     .header("Content-Type", "text/plain; charset=utf-8")
+                    .header("Access-Control-Allow-Origin", "*")
                     .body(msg.into_bytes())
                     .unwrap(),
             }

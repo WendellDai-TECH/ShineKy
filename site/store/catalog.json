@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated_at": "2026-12-15T15:59:32.702Z",
+  "updated_at": "2026-12-15T17:00:22.281Z",
   "packages": [
     {
       "id": "app.shineky.barcode",
@@ -15,8 +15,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 96691,
-      "sha256": "7eff9d62002e083d9e49027a890f7cfe25f4e9a7cd5280fdb1ad5d7a5264de37",
+      "size": 152017,
+      "sha256": "024b6102e8080ed77d874ee32ef53e81eead8055941a7f244dffc54466baff0a",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.barcode-0.1.0.skpack",
       "categories": [
         "barcode",
@@ -62,7 +62,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 3 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:03.707Z",
+      "builtAt": "2026-12-15T16:59:36.136Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -78,8 +78,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 25662,
-      "sha256": "3896f96c2466f10b869c922ae5f6d2bfd68372bf0ec5a0fa5c8ee93431f105d4",
+      "size": 50268,
+      "sha256": "7ca3ac3e24e0601be5c557ddc39c82644ddcbf2f06fd45f0879b3dc69022dbd8",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.crypto-0.1.0.skpack",
       "categories": [
         "crypto"
@@ -245,7 +245,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 14 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:03.915Z",
+      "builtAt": "2026-12-15T16:59:36.816Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -261,8 +261,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 1037166,
-      "sha256": "d8f3e694547441389e0af9f0958419f05df9200877af00f0324685869e12a858",
+      "size": 2110628,
+      "sha256": "df972a498a03ca82e1d24bb7a9292fcbef2cf0a2dac9bcd3c091ea7df6769507",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.css-0.1.0.skpack",
       "categories": [
         "css"
@@ -450,7 +450,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 16 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:09.725Z",
+      "builtAt": "2026-12-15T17:00:03.714Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -466,8 +466,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 6950,
-      "sha256": "3f671e0be817ff6f1b76b435dd63ad8c297c2a2918096d9213183c31f82fb19e",
+      "size": 10421,
+      "sha256": "d5088789d2db0fcbc46b4adc6d05330efddb3f278e9a6aa393a826e48c1fe5f0",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.datetime-0.1.0.skpack",
       "categories": [
         "datetime"
@@ -578,7 +578,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:09.961Z",
+      "builtAt": "2026-12-15T17:00:04.243Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -594,8 +594,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 8478,
-      "sha256": "6df6771b65ab2b3da69129b4472fd52fded99b332763240eb56a210ab8fc357c",
+      "size": 11761,
+      "sha256": "469170483082b43b2bb38ad03b86044253ed520ace3bc9229b43d92512893e36",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.encode-0.1.0.skpack",
       "categories": [
         "encode",
@@ -850,7 +850,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 22 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:10.017Z",
+      "builtAt": "2026-12-15T17:00:04.426Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -866,8 +866,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 50758,
-      "sha256": "0e18ac30fd77502938b80edc7d95fe11d0199ef1ddb0b0c0a8dde077078c43ab",
+      "size": 102306,
+      "sha256": "5ba0decd78f1047ffe3a6f60325405cffead59e73be2afe57796b525ff3d7460",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.image-0.1.0.skpack",
       "categories": [
         "image"
@@ -923,7 +923,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 4 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:10.253Z",
+      "builtAt": "2026-12-15T17:00:05.550Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -939,8 +939,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 191740,
-      "sha256": "bc36b4d5751ade8f482151264997c42c8db30fe36e0f5a3ca5972d915d4d005a",
+      "size": 379449,
+      "sha256": "b3fd1cbb5361bcdc5d2b4da1c1176888eff5866bb417bf9ab827761b7fe59d11",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.js-0.1.0.skpack",
       "categories": [
         "js"
@@ -1018,7 +1018,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 6 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:11.014Z",
+      "builtAt": "2026-12-15T17:00:09.236Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1034,8 +1034,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 39538,
-      "sha256": "b2c0e2967adf35c8a42afc119932bf7b83f9d3f8b12a735c8a8cde6351593f80",
+      "size": 80225,
+      "sha256": "20ca99e9ef50b9709903e3457e4f845b05069312d2c11406a251deea7b3e6e0e",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.json-0.1.0.skpack",
       "categories": [
         "json"
@@ -1355,7 +1355,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 28 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:11.239Z",
+      "builtAt": "2026-12-15T17:00:10.585Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1371,8 +1371,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 8913,
-      "sha256": "ecbc6c265df7447ee88232297985aeb54d3253ddf0a45e37ce92c350f1982f44",
+      "size": 13467,
+      "sha256": "44f513464746fb238b869d13bb979458183531730eb4fc4e5bc11965ec7efa54",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.life-0.1.0.skpack",
       "categories": [
         "life"
@@ -1527,7 +1527,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 13 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:11.297Z",
+      "builtAt": "2026-12-15T17:00:10.782Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1543,8 +1543,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 8788,
-      "sha256": "bacffa6e91e5535430b28f291161f734c062f9a239dd19bf23ad84692f07e969",
+      "size": 13304,
+      "sha256": "e9e48bd8296e88ee5d707d5b727201f9ab252bc663a4ee226a82c9571b05db17",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.network-0.1.0.skpack",
       "categories": [
         "network"
@@ -1655,7 +1655,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:11.346Z",
+      "builtAt": "2026-12-15T17:00:10.946Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1671,8 +1671,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 9839,
-      "sha256": "0c0364ea86d53f78cd7b074d7c49dd6172514b9ec3ab46cc7b10458c533ba495",
+      "size": 14036,
+      "sha256": "dc9000199383292eaab9d16d37179a8bdedfdb17caeb7a9459163d54d0737b62",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.text-0.1.0.skpack",
       "categories": [
         "text"
@@ -1937,7 +1937,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 23 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:11.402Z",
+      "builtAt": "2026-12-15T17:00:11.133Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1953,8 +1953,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 35186,
-      "sha256": "843664c8a66d659f4f7d98a0f711bf8dc2f9aa9da17ce5be1ab2d8f12052c61e",
+      "size": 72423,
+      "sha256": "2535f065ff9fa4d0aeebea6bd7aad2a6082b3ca50421e8d4312cb946f8e75429",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.yaml-0.1.0.skpack",
       "categories": [
         "yaml"
@@ -2065,7 +2065,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
       },
-      "builtAt": "2026-12-15T15:28:11.531Z",
+      "builtAt": "2026-12-15T17:00:12.132Z",
       "sdkVersion": "1.0.0"
     }
   ]
