@@ -6,8 +6,7 @@
 // Standalone tool window: the host opens `ext.html?target=skext://pkg#tool`
 // and this shell renders the package's tool full-bleed.
 
-import { onBeforeUnmount, onMounted, ref } from "vue";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { onMounted, ref } from "vue";
 import { api } from "../bridge";
 import { setUiLanguage, detectSystemLanguage } from "../i18n";
 import ExtensionRunner from "../components/ExtensionRunner.vue";
@@ -15,16 +14,11 @@ import ExtensionRunner from "../components/ExtensionRunner.vue";
 const target = ref(decodeURIComponent(location.hash.replace(/^#/, "")));
 const ready = ref(false);
 const bootError = ref("");
-let unlisten: (() => void) | null = null;
 
 onMounted(async () => {
-  if ("__TAURI_INTERNALS__" in window) {
-    const { listen } = await import("@tauri-apps/api/event");
-    listen<string>("ext-target", ({ payload }) => (target.value = payload))
-      .then((un) => (unlisten = un))
-      .catch(() => {});
-  }
   try {
+    const pending = await api.takeToolTarget();
+    if (pending) target.value = pending;
     const settings = await api.settingsGet();
     const lang = settings.ui_language;
     setUiLanguage(lang === "system" || !lang ? detectSystemLanguage() : (lang as never));
@@ -35,7 +29,6 @@ onMounted(async () => {
   }
   ready.value = true;
 });
-onBeforeUnmount(() => unlisten?.());
 
 /** Mirror the host's theme / skin / corner so tools match the launcher. */
 function applyAppearance(settings: Record<string, string>) {
@@ -52,16 +45,12 @@ function applyAppearance(settings: Record<string, string>) {
   }
 }
 
-function close() {
-  if ("__TAURI_INTERNALS__" in window) getCurrentWindow().close();
-  else window.close();
-}
 </script>
 
 <template>
   <div class="ext-standalone">
     <div v-if="ready" class="ext-standalone-body">
-      <ExtensionRunner :target="target" @back="close" />
+      <ExtensionRunner :target="target" standalone />
     </div>
     <div v-else class="ext-standalone-boot">…</div>
     <pre v-if="bootError" class="ext-standalone-error">{{ bootError }}</pre>

@@ -23,8 +23,10 @@ const props = withDefaults(
     target: string;
     /** Supplied by the host window; the standalone tool window fetches it. */
     installed?: InstalledPackage[];
+    /** Hide the back button (the window has its own title bar). */
+    standalone?: boolean;
   }>(),
-  { installed: () => [] },
+  { installed: () => [], standalone: false },
 );
 
 const fallbackInstalled = ref<InstalledPackage[]>([]);
@@ -186,7 +188,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="skext-shell">
     <header class="skext-head">
-      <button class="icon-button" :title="t.tool_back" @click="emit('back')"><ChevronLeft /></button>
+      <button v-if="!standalone" class="icon-button" :title="t.tool_back" @click="emit('back')"><ChevronLeft /></button>
       <strong>{{ pkg?.manifest?.name?.[uiLanguage] ?? pkg?.manifest?.name?.zh ?? pkg?.id ?? target }}</strong>
       <small v-if="pkg">v{{ pkg.version }}</small>
       <span class="push" />

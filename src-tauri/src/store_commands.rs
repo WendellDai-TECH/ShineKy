@@ -338,59 +338,72 @@ pub fn serve_asset(pkg: &str, version: &str, rel: &str) -> Result<(Vec<u8>, &'st
     extensions::serve(pkg, version, rel)
 }
 
-/// Open a tool in its own window. One window per tool: launching the same
-/// tool again focuses the existing window instead of stacking another.
+/// Open a tool in its own window. Every tool gets its own window, so several
+/// tools can be open side by side; launching the same tool again just focuses
+/// the window that already shows it.
 #[tauri::command]
 pub fn open_tool_window(app: AppHandle, target: String) -> Result<(), String> {
     use tauri::Manager;
-    target
+    let (pkg, tool) = target
         .strip_prefix("skext://")
         .and_then(|rest| rest.split_once('#'))
         .ok_or("无效的工具地址")?;
+    let label = format!(
+        "ext-{}-{}",
+        pkg.rsplit('.').next().unwrap_or("pkg"),
+        tool
+    )
+    .chars()
+    .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+    .collect::<String>();
 
-    // The `ext` window is declared in tauri.conf.json (so CSP, capabilities
-    // and IPC are wired exactly like the other windows) and reused for every
-    // tool; switching tools re-targets it instead of stacking windows.
-    let win = match app.get_webview_window("ext") {
-        Some(w) => w,
-        None => {
-            // Normally the window only hides on close, but if it was destroyed
-            // (e.g. by an older build) rebuild it from the same config.
-            let w = tauri::WebviewWindowBuilder::new(
-                &app,
-                "ext",
-                tauri::WebviewUrl::App("ext.html".into()),
-            )
-            .title("ShineKy 工具")
-            .inner_size(960.0, 680.0)
-            .min_inner_size(520.0, 400.0)
-            .resizable(true)
-            .center()
-            .build()
-            .map_err(|e| format!("无法创建工具窗口：{e}"))?;
-            crate::attach_tool_window_handlers(&w, &app);
-            w
-        }
-    };
+    if let Some(win) = app.get_webview_window(&label) {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+
+    // A plain asset path: a query or fragment would be treated as part of the
+    // file name and the webview would come up blank. The target is handed over
+    // through the `ext-target` event once the page has its listener up.
+    let win = tauri::WebviewWindowBuilder::new(
+        &app,
+        &label,
+        tauri::WebviewUrl::App("ext.html".into()),
+    )
+    .title(format!("ShineKy 工具 — {tool}"))
+    .inner_size(960.0, 680.0)
+    .min_inner_size(520.0, 400.0)
+    .resizable(true)
+    .center()
+    .build()
+    .map_err(|e| format!("无法创建工具窗口：{e}"))?;
     let _ = win.show();
     let _ = win.set_focus();
-    let _ = win.set_title(&format!(
-        "ShineKy 工具 — {}",
-        target.rsplit('#').next().unwrap_or("tool")
-    ));
-    // The page may not have its listener up yet on a cold start; retry briefly.
-    let handle = win.clone();
-    let payload = target.clone();
-    std::thread::spawn(move || {
-        use tauri::Emitter;
-        for _ in 0..30 {
-            if handle.emit_to("ext", "ext-target", &payload).is_ok() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    });
+
+    // Stash the target; the page asks for it once it has mounted (see
+    // `take_tool_target`). An event would race the page's listener.
+    PENDING_TOOL_TARGETS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(label, target);
     Ok(())
+}
+
+/// label → `skext://pkg#tool`, consumed by the tool page on mount.
+static PENDING_TOOL_TARGETS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, String>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Called by `ExtApp` on mount: returns (and clears) the target this window
+/// was opened for. Falls back to the URL fragment for direct navigation.
+#[tauri::command]
+pub fn take_tool_target(window: tauri::WebviewWindow) -> Option<String> {
+    PENDING_TOOL_TARGETS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(window.label())
 }
 
 /// The SDK runtime and Vue are shared by all packages. They are written to

@@ -3340,22 +3340,6 @@ fn attach_preview_window_handlers(window: &tauri::WebviewWindow, app: &tauri::Ap
     });
 }
 
-/// The shared tool window is reused for every tool, so closing it must hide
-/// rather than destroy it — otherwise the next launch finds no window.
-pub(crate) fn attach_tool_window_handlers(
-    window: &tauri::WebviewWindow,
-    app: &tauri::AppHandle,
-) {
-    let handle = app.clone();
-    let _ = window.on_window_event(move |event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            if let Some(w) = handle.get_webview_window("ext") {
-                let _ = w.hide();
-            }
-        }
-    });
-}
 
 /// Called from the low-level hook after the preview double-tap resolves.
 #[cfg(windows)]
@@ -3820,9 +3804,6 @@ fn main() {
                 if let Some(preview) = app.get_webview_window("preview") {
                     attach_preview_window_handlers(&preview, app.handle());
                 }
-                if let Some(tool) = app.get_webview_window("ext") {
-                    attach_tool_window_handlers(&tool, app.handle());
-                }
             }
             #[cfg(windows)]
             match ShortcutHook::install(app.handle()) {
@@ -3897,6 +3878,7 @@ fn main() {
             store_commands::store_open_dir,
             store_commands::pick_skpack,
             store_commands::open_tool_window,
+            store_commands::take_tool_target,
             pockets::pocket_create,
             pockets::pocket_list,
             pockets::pocket_entries,

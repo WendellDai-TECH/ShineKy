@@ -528,6 +528,9 @@ export const api = {
   async openToolWindow(target: string): Promise<void> {
     if (isTauri()) await invoke("open_tool_window", { target });
   },
+  async takeToolTarget(): Promise<string | null> {
+    return isTauri() ? invoke<string | null>("take_tool_target") : null;
+  },
   // ---- 收纳格 ----
   async pocketList(): Promise<Pocket[]> {
     return isTauri() ? invoke<Pocket[]>("pocket_list") : [];

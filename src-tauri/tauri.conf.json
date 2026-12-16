@@ -67,24 +67,6 @@
         "dragDropEnabled": false
       },
       {
-        "label": "ext",
-        "url": "ext.html",
-        "title": "ShineKy 工具",
-        "width": 960,
-        "height": 680,
-        "minWidth": 520,
-        "minHeight": 400,
-        "center": true,
-        "visible": false,
-        "decorations": true,
-        "transparent": false,
-        "shadow": true,
-        "alwaysOnTop": false,
-        "skipTaskbar": false,
-        "resizable": true,
-        "dragDropEnabled": false
-      },
-      {
         "label": "dialog_panel",
         "title": "ShineKy 文件夹跳转",
         "width": 560,
