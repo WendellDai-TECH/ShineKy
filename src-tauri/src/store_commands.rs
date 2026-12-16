@@ -342,7 +342,7 @@ pub fn serve_asset(pkg: &str, version: &str, rel: &str) -> Result<(Vec<u8>, &'st
 /// tools can be open side by side; launching the same tool again just focuses
 /// the window that already shows it.
 #[tauri::command]
-pub fn open_tool_window(app: AppHandle, target: String) -> Result<(), String> {
+pub async fn open_tool_window(app: AppHandle, target: String) -> Result<(), String> {
     use tauri::Manager;
     let (pkg, tool) = target
         .strip_prefix("skext://")
@@ -367,18 +367,35 @@ pub fn open_tool_window(app: AppHandle, target: String) -> Result<(), String> {
     // A plain asset path: a query or fragment would be treated as part of the
     // file name and the webview would come up blank. The target is handed over
     // through the `ext-target` event once the page has its listener up.
-    let win = tauri::WebviewWindowBuilder::new(
-        &app,
-        &label,
-        tauri::WebviewUrl::App("ext.html".into()),
-    )
-    .title(format!("ShineKy 工具 — {tool}"))
-    .inner_size(960.0, 680.0)
-    .min_inner_size(520.0, 400.0)
-    .resizable(true)
-    .center()
-    .build()
-    .map_err(|e| format!("无法创建工具窗口：{e}"))?;
+    // Webview creation must happen on the main thread. A Tauri command may be
+    // invoked from any thread, so hop over and wait for the result.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app2 = app.clone();
+    let label2 = label.clone();
+    let title = format!("ShineKy 工具 — {tool}");
+    app.run_on_main_thread(move || {
+            let built = tauri::WebviewWindowBuilder::new(
+                &app2,
+                &label2,
+                tauri::WebviewUrl::App("ext.html".into()),
+            )
+            .title(title)
+            .inner_size(960.0, 680.0)
+            .min_inner_size(520.0, 400.0)
+            .resizable(true)
+            .center()
+            .build()
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+            let _ = tx.send(built);
+        })
+        .map_err(|e| format!("无法调度工具窗口：{e}"))?;
+    rx.recv()
+        .map_err(|_| "工具窗口创建超时".to_string())?
+        .map_err(|e| format!("无法创建工具窗口：{e}"))?;
+    let win = app
+        .get_webview_window(&label)
+        .ok_or("工具窗口未就绪")?;
     let _ = win.show();
     let _ = win.set_focus();
 

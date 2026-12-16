@@ -2780,7 +2780,12 @@ fn launch_item(
     let item = state.by_id(id)?.ok_or("此项目已被移除，请刷新列表")?;
     if item.target.starts_with("skext://") {
         // Tools run in their own window, never inside the launcher itself.
-        store_commands::open_tool_window(app, item.target.clone())?;
+        let target = item.target.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = store_commands::open_tool_window(app, target).await {
+                eprintln!("open tool window failed: {e}");
+            }
+        });
         return state.launched(id);
     }
     if item.target.starts_with("pocket://") {
