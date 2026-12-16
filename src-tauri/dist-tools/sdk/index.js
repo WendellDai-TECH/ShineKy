@@ -1,4 +1,4 @@
-import { defineComponent as A, computed as k, openBlock as a, createElementBlock as u, createElementVNode as n, toDisplayString as p, createCommentVNode as h, renderSlot as K, ref as f, watch as Q, onMounted as W, createBlock as X, withCtx as Y, Fragment as S, renderList as M, unref as V, normalizeClass as Z, withDirectives as E, vModelText as O, h as L, defineAsyncComponent as z } from "vue";
+import { defineComponent as A, computed as k, openBlock as a, createElementBlock as u, createElementVNode as n, toDisplayString as p, createCommentVNode as h, renderSlot as K, ref as f, watch as Q, onMounted as W, createBlock as X, withCtx as Y, Fragment as S, renderList as M, unref as V, normalizeClass as Z, withDirectives as E, vModelText as O, h as L, defineAsyncComponent as z } from "http://ext-asset.localhost/_shared/vue/index.js";
 const ee = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[\da-z-]+(?:\.[\da-z-]+)*)?$/i;
 function te(e, o = "package") {
   if (!ee.test(e))
