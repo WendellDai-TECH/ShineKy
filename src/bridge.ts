@@ -525,6 +525,9 @@ export const api = {
   async pickSkpack(): Promise<string | null> {
     return isTauri() ? invoke<string | null>("pick_skpack") : null;
   },
+  async openToolWindow(target: string): Promise<void> {
+    if (isTauri()) await invoke("open_tool_window", { target });
+  },
   // ---- 收纳格 ----
   async pocketList(): Promise<Pocket[]> {
     return isTauri() ? invoke<Pocket[]>("pocket_list") : [];

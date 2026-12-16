@@ -3,7 +3,7 @@
 // Copyright (C) 2026 Wendell Dai
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ChevronLeft, AlertTriangle } from "lucide-vue-next";
 import { api } from "../bridge";
 import { t, uiLanguage } from "../i18n";
@@ -17,11 +17,18 @@ import type { InstalledPackage } from "../types";
  * runtime at build time, so all packages share one Vue instance with the host.
  * Nothing here uses eval/new Function: the host CSP has no `unsafe-eval`.
  */
-const props = defineProps<{
-  /** `skext://<pkgId>#<toolId>` */
-  target: string;
-  installed: InstalledPackage[];
-}>();
+const props = withDefaults(
+  defineProps<{
+    /** `skext://<pkgId>#<toolId>` */
+    target: string;
+    /** Supplied by the host window; the standalone tool window fetches it. */
+    installed?: InstalledPackage[];
+  }>(),
+  { installed: () => [] },
+);
+
+const fallbackInstalled = ref<InstalledPackage[]>([]);
+const installedList = computed(() => (props.installed.length ? props.installed : fallbackInstalled.value));
 
 const emit = defineEmits<{ (e: "back"): void }>();
 
@@ -30,8 +37,23 @@ const loading = ref(false);
 const host = ref<HTMLElement | null>(null);
 const pkg = shallowRef<InstalledPackage | null>(null);
 const toolId = ref("");
+let sdkCssLoaded = false;
 let mounted: { unmount: () => void } | null = null;
 let loadToken = 0;
+
+/** The SDK's stylesheet lives next to its JS on the ext-asset scheme. */
+function ensureSdkCss() {
+  if (sdkCssLoaded || document.querySelector('link[data-skext-sdk-css]')) {
+    sdkCssLoaded = true;
+    return;
+  }
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = "http://ext-asset.localhost/_shared/sdk/index.css";
+  link.dataset.skextSdkCss = "";
+  document.head.appendChild(link);
+  sdkCssLoaded = true;
+}
 
 function parse(target: string): { pkgId: string; tool: string } | null {
   const m = target.match(/^skext:\/\/([^#/]+)#(.+)$/);
@@ -94,7 +116,15 @@ async function mount() {
     error.value = "无效的工具地址";
     return;
   }
-  const found = props.installed.find((p) => p.id === parsed.pkgId);
+  if (!props.installed.length && !fallbackInstalled.value.length) {
+    try {
+      fallbackInstalled.value = await api.storeInstalled();
+    } catch {
+      /* leave empty; the not-found message below explains */
+    }
+    if (token !== loadToken) return;
+  }
+  const found = installedList.value.find((p) => p.id === parsed.pkgId);
   pkg.value = found ?? null;
   toolId.value = parsed.tool;
   if (!found || !found.manifest || found.state !== "ok") {
@@ -103,6 +133,7 @@ async function mount() {
   }
   loading.value = true;
   try {
+    ensureSdkCss();
     const base = `http://ext-asset.localhost/${encodeURIComponent(found.id)}/${encodeURIComponent(found.version)}/`;
     const mod = (await import(/* @vite-ignore */ `${base}index.js`)) as { default?: { tools?: unknown[]; manifest?: { tools?: { id: string }[] } } };
     if (token !== loadToken) return;

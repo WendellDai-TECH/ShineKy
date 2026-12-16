@@ -79,7 +79,6 @@ import {
 import SpringSwitch from "./components/SpringSwitch.vue";
 import StoreView from "./components/StoreView.vue";
 import PocketDrawer from "./components/PocketDrawer.vue";
-import ExtensionRunner from "./components/ExtensionRunner.vue";
 import BackupPanel from "./components/BackupPanel.vue";
 import FancySelect, { type FancyOption } from "./components/FancySelect.vue";
 import type {
@@ -263,7 +262,6 @@ const defaultCategoryPrefs: CategoryPrefsResolved = {
 const installedPackages = ref<InstalledPackage[]>([]);
 const pockets = ref<Pocket[]>([]);
 const pocketMemberIds = ref<Set<number>>(new Set());
-const activeToolTarget = ref<string | null>(null);
 const pocketDrawerRef = ref<InstanceType<typeof PocketDrawer> | null>(null);
 const pocketCategoryIndex = ref<number | null>(null);
 const drawerPocket = ref<Pocket | null>(null);
@@ -271,7 +269,7 @@ const pocketDialogOpen = ref(false);
 const pocketDialogName = ref("");
 const pocketDialogInput = ref<HTMLInputElement | null>(null);
 const pocketDialogBusy = ref(false);
-type Screen = "home" | "settings" | "quick" | "store" | "ext";
+type Screen = "home" | "settings" | "quick" | "store";
 
 const items = ref<LauncherItem[]>([]),
   selected = ref(0),
@@ -1422,8 +1420,8 @@ function openStore() {
   screen.value = "store";
 }
 function launchTool(target: string) {
-  activeToolTarget.value = target;
-  screen.value = "ext";
+  // Tools open in their own window; the launcher stays on whatever it showed.
+  api.openToolWindow(target).catch((e) => notifyError(e));
 }
 async function seedDemo() {
   if (!window.confirm(t.value.demo_confirm)) return;
@@ -4670,13 +4668,9 @@ watch(
   { flush: "post" },
 );
 
-let unlistenExt: (() => void) | null = null;
 let unlistenPocket: (() => void) | null = null;
 onMounted(async () => {
   if (desktop) {
-    listen<string>("ext-launch", ({ payload }) => launchTool(payload))
-      .then((un) => (unlistenExt = un))
-      .catch(() => {});
     listen<string>("pocket-open", ({ payload }) => {
       const id = Number(payload.replace("pocket://", ""));
       const x = items.value.find((i) => i.target === `pocket://${id}`);
@@ -5624,13 +5618,6 @@ onUnmounted(() => {
         @back="screen = 'home'"
         @changed="reload().then(refreshInstalled)"
         @launch-tool="launchTool"
-      />
-    </div>
-    <div v-else-if="!isQuickWindow && !isDialogPanelWindow && screen === 'ext' && activeToolTarget" class="window ext-window">
-      <ExtensionRunner
-        :target="activeToolTarget"
-        :installed="installedPackages"
-        @back="screen = 'home'"
       />
     </div>
     <div v-else-if="!isQuickWindow && !isDialogPanelWindow && screen === 'settings'" class="window settings-window">

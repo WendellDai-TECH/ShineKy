@@ -4858,8 +4858,7 @@ body[data-theme="dark"] .u013-sw {
 .footer-store.active {
   color: var(--accent);
 }
-.store-window,
-.ext-window {
+.store-window {
   display: flex;
   flex-direction: column;
   overflow: hidden;

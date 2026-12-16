@@ -2779,10 +2779,8 @@ fn launch_item(
 ) -> Result<(), String> {
     let item = state.by_id(id)?.ok_or("此项目已被移除，请刷新列表")?;
     if item.target.starts_with("skext://") {
-        // Tool launch is handled in the webview: emit to the main window so the
-        // Quick Search window can also open tools in the main window.
-        let _ = app.emit_to("main", "ext-launch", &item.target);
-        crate::reveal_main_window(app.clone());
+        // Tools run in their own window, never inside the launcher itself.
+        store_commands::open_tool_window(app, item.target.clone())?;
         return state.launched(id);
     }
     if item.target.starts_with("pocket://") {
@@ -3878,6 +3876,7 @@ fn main() {
             store_commands::store_verify_all,
             store_commands::store_open_dir,
             store_commands::pick_skpack,
+            store_commands::open_tool_window,
             pockets::pocket_create,
             pockets::pocket_list,
             pockets::pocket_entries,

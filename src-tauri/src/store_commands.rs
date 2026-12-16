@@ -338,6 +338,43 @@ pub fn serve_asset(pkg: &str, version: &str, rel: &str) -> Result<(Vec<u8>, &'st
     extensions::serve(pkg, version, rel)
 }
 
+/// Open a tool in its own window. One window per tool: launching the same
+/// tool again focuses the existing window instead of stacking another.
+#[tauri::command]
+pub fn open_tool_window(app: AppHandle, target: String) -> Result<(), String> {
+    use tauri::Manager;
+    target
+        .strip_prefix("skext://")
+        .and_then(|rest| rest.split_once('#'))
+        .ok_or("无效的工具地址")?;
+
+    // The `ext` window is declared in tauri.conf.json (so CSP, capabilities
+    // and IPC are wired exactly like the other windows) and reused for every
+    // tool; switching tools re-targets it instead of stacking windows.
+    let win = app
+        .get_webview_window("ext")
+        .ok_or("工具窗口未配置")?;
+    let _ = win.show();
+    let _ = win.set_focus();
+    let _ = win.set_title(&format!(
+        "ShineKy 工具 — {}",
+        target.rsplit('#').next().unwrap_or("tool")
+    ));
+    // The page may not have its listener up yet on a cold start; retry briefly.
+    let handle = win.clone();
+    let payload = target.clone();
+    std::thread::spawn(move || {
+        use tauri::Emitter;
+        for _ in 0..30 {
+            if handle.emit_to("ext", "ext-target", &payload).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+    Ok(())
+}
+
 /// The SDK runtime and Vue are shared by all packages. They are written to
 /// `_shared/` on first launch from the embedded copies so `ext-asset` can serve
 /// them like any other package file.
