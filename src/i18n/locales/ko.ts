@@ -39,7 +39,11 @@ export const KO: MessageTable = {
 
   search_placeholder: "이 카테고리의 항목 검색…",
   title_pin: "항상 위",
+  title_unpin: "항상 위 해제",
   title_minimize: "최소화",
+  title_maximize: "최대화",
+  title_restore: "복원",
+  title_close_window: "창 닫기",
   title_settings: "설정",
   title_shortcuts: "단축키 안내",
   title_about: "ShineKy 정보",

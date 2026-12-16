@@ -39,7 +39,11 @@ export const JA: MessageTable = {
 
   search_placeholder: "このカテゴリの項目を検索…",
   title_pin: "常に最前面",
+  title_unpin: "最前面表示を解除",
   title_minimize: "最小化",
+  title_maximize: "最大化",
+  title_restore: "元に戻す",
+  title_close_window: "ウィンドウを閉じる",
   title_settings: "設定",
   title_shortcuts: "ショートカット一覧",
   title_about: "ShineKy について",

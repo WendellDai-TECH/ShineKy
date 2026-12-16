@@ -39,7 +39,11 @@ export const ES: MessageTable = {
 
   search_placeholder: "Buscar elementos en esta categoría…",
   title_pin: "Siempre visible",
+  title_unpin: "Dejar de mantener siempre encima",
   title_minimize: "Minimizar",
+  title_maximize: "Maximizar",
+  title_restore: "Restaurar",
+  title_close_window: "Cerrar ventana",
   title_settings: "Configuración",
   title_shortcuts: "Atajos de teclado",
   title_about: "Acerca de ShineKy",

@@ -39,7 +39,11 @@ export const EN: MessageTable = {
 
   search_placeholder: "Search items in this category…",
   title_pin: "Always on top",
+  title_unpin: "Stop always on top",
   title_minimize: "Minimize",
+  title_maximize: "Maximize",
+  title_restore: "Restore",
+  title_close_window: "Close window",
   title_settings: "Settings",
   title_shortcuts: "Keyboard shortcuts",
   title_about: "About ShineKy",

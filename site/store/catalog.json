@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated_at": "2026-12-16T01:39:28.097Z",
+  "updated_at": "2026-12-16T05:08:18.373Z",
   "packages": [
     {
       "id": "app.shineky.barcode",
@@ -15,8 +15,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 150371,
-      "sha256": "88941684c7739d14baa9a6616e8bcc60155c836cf5c2d38b7085c677e9c2e8d0",
+      "size": 151178,
+      "sha256": "b72ae8d3bd65a7774ca25a5564898abcbdd5f07479fee515a6a05346378cf4fd",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.barcode-0.1.0.skpack",
       "categories": [
         "barcode",
@@ -62,7 +62,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 3 个工具。"
       },
-      "builtAt": "2026-12-16T01:38:46.919Z",
+      "builtAt": "2026-12-16T05:06:35.936Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -78,8 +78,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 50500,
-      "sha256": "7e0a24a474e80a580a34a6d3ab1cb96c00bdec883f7ee92a576ed8917ebd175f",
+      "size": 49261,
+      "sha256": "a89b32c08813e8e5b3a7942da7542fdd63901097976634d8f62ff7d7930456cd",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.crypto-0.1.0.skpack",
       "categories": [
         "crypto"
@@ -245,7 +245,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 14 个工具。"
       },
-      "builtAt": "2026-12-16T01:38:47.559Z",
+      "builtAt": "2026-12-16T05:06:36.544Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -261,8 +261,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 2112538,
-      "sha256": "c7fdb645c00ba78fcffe722b1537aa290f5ddac24c768156ef2e3631d607730f",
+      "size": 2109580,
+      "sha256": "f453aaea29bf8e7f1325864981e518f3158c43198155e90d5cb2df95cf4bd368",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.css-0.1.0.skpack",
       "categories": [
         "css"
@@ -450,7 +450,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 16 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:11.862Z",
+      "builtAt": "2026-12-16T05:07:00.586Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -466,8 +466,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 10228,
-      "sha256": "2f0a88a6f304f4f648395136a1d134cebe3d10da1fed4f37f67e16bab6c4c864",
+      "size": 10358,
+      "sha256": "a81259daf0fb37f17716ead7f8694ec812905352b72c693c9a2e5a47642db36e",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.datetime-0.1.0.skpack",
       "categories": [
         "datetime"
@@ -578,12 +578,12 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:12.383Z",
+      "builtAt": "2026-12-16T05:07:01.082Z",
       "sdkVersion": "1.0.0"
     },
     {
       "id": "app.shineky.encode",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "name": {
         "zh": "编解码工具集",
         "en": "Encoding Toolkit"
@@ -594,9 +594,9 @@
       },
       "license": "free",
       "price": 0,
-      "size": 12141,
-      "sha256": "763a628af3056cbdeb70d0d8f0e9ce5743479310ed24eb3756763a0a52d914eb",
-      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.encode-0.1.0.skpack",
+      "size": 12221,
+      "sha256": "89454492f98ec4651dc5b7205c66a04631a56d02721e813fda01b7840dd0d8c1",
+      "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.encode-0.1.1.skpack",
       "categories": [
         "encode",
         "text"
@@ -611,7 +611,8 @@
           "description": {
             "zh": "将文本按 UTF-8 编码为 Base64。",
             "en": "Encode UTF-8 text to Base64."
-          }
+          },
+          "icon": "binary"
         },
         {
           "id": "base64-decode",
@@ -622,7 +623,8 @@
           "description": {
             "zh": "将 Base64 解码为 UTF-8 文本。",
             "en": "Decode Base64 to UTF-8 text."
-          }
+          },
+          "icon": "file-code"
         },
         {
           "id": "url-encode",
@@ -633,7 +635,8 @@
           "description": {
             "zh": "对文本进行百分号编码。",
             "en": "Percent-encode text."
-          }
+          },
+          "icon": "link"
         },
         {
           "id": "url-decode",
@@ -644,7 +647,8 @@
           "description": {
             "zh": "解码百分号编码的文本。",
             "en": "Decode percent-encoded text."
-          }
+          },
+          "icon": "unlink"
         },
         {
           "id": "html-escape",
@@ -655,7 +659,8 @@
           "description": {
             "zh": "转义 HTML 特殊字符。",
             "en": "Escape HTML special characters."
-          }
+          },
+          "icon": "code"
         },
         {
           "id": "html-unescape",
@@ -666,7 +671,8 @@
           "description": {
             "zh": "还原 HTML 实体。",
             "en": "Unescape HTML entities."
-          }
+          },
+          "icon": "code-xml"
         },
         {
           "id": "text-to-hex",
@@ -677,7 +683,8 @@
           "description": {
             "zh": "将文本的 UTF-8 字节转为十六进制。",
             "en": "Hex dump of UTF-8 bytes."
-          }
+          },
+          "icon": "hexagon"
         },
         {
           "id": "hex-to-text",
@@ -688,7 +695,8 @@
           "description": {
             "zh": "将十六进制字节还原为 UTF-8 文本。",
             "en": "Hex bytes to UTF-8 text."
-          }
+          },
+          "icon": "file-digit"
         },
         {
           "id": "text-to-unicode",
@@ -699,7 +707,8 @@
           "description": {
             "zh": "把非 ASCII 字符写成 \\uXXXX。",
             "en": "Write non-ASCII characters as \\uXXXX."
-          }
+          },
+          "icon": "languages"
         },
         {
           "id": "unicode-to-text",
@@ -710,7 +719,8 @@
           "description": {
             "zh": "还原 \\uXXXX 与 \\u{...} 转义。",
             "en": "Resolve \\uXXXX and \\u{...} escapes."
-          }
+          },
+          "icon": "letter-text"
         },
         {
           "id": "js-string-escape",
@@ -721,7 +731,8 @@
           "description": {
             "zh": "把文本转成可放进 JS 字符串字面量的形式。",
             "en": "Make text safe inside a JS string literal."
-          }
+          },
+          "icon": "braces"
         },
         {
           "id": "js-string-unescape",
@@ -732,7 +743,8 @@
           "description": {
             "zh": "把 JS 字符串字面量的内容还原。",
             "en": "Resolve escapes in a JS string literal body."
-          }
+          },
+          "icon": "braces"
         },
         {
           "id": "json-string-escape",
@@ -743,7 +755,8 @@
           "description": {
             "zh": "转成合法的 JSON 字符串。",
             "en": "Produce a valid JSON string."
-          }
+          },
+          "icon": "braces"
         },
         {
           "id": "json-string-unescape",
@@ -754,7 +767,8 @@
           "description": {
             "zh": "解析 JSON 字符串得到原始文本。",
             "en": "Parse a JSON string to raw text."
-          }
+          },
+          "icon": "braces"
         },
         {
           "id": "json-to-base64",
@@ -765,7 +779,8 @@
           "description": {
             "zh": "压缩并编码 JSON 为 Base64。",
             "en": "Minify JSON and encode as Base64."
-          }
+          },
+          "icon": "file-json"
         },
         {
           "id": "base64-to-json",
@@ -776,7 +791,8 @@
           "description": {
             "zh": "解码 Base64 并格式化 JSON。",
             "en": "Decode Base64 and pretty-print JSON."
-          }
+          },
+          "icon": "file-json"
         },
         {
           "id": "arabic-to-roman",
@@ -787,7 +803,8 @@
           "description": {
             "zh": "1–3999 转罗马数字。",
             "en": "Convert 1–3999 to Roman numerals."
-          }
+          },
+          "icon": "hash"
         },
         {
           "id": "roman-to-arabic",
@@ -798,7 +815,8 @@
           "description": {
             "zh": "解析罗马数字。",
             "en": "Parse Roman numerals."
-          }
+          },
+          "icon": "hash"
         },
         {
           "id": "morse-encode",
@@ -809,7 +827,8 @@
           "description": {
             "zh": "文本转摩斯电码，字母间用空格分隔。",
             "en": "Text to Morse code."
-          }
+          },
+          "icon": "radio"
         },
         {
           "id": "morse-decode",
@@ -820,7 +839,8 @@
           "description": {
             "zh": "摩斯电码转文本。",
             "en": "Morse code to text."
-          }
+          },
+          "icon": "radio"
         },
         {
           "id": "english-pluralize",
@@ -831,7 +851,8 @@
           "description": {
             "zh": "按常见规则生成英文复数形式。",
             "en": "Form English plurals with common rules."
-          }
+          },
+          "icon": "case-upper"
         },
         {
           "id": "slugify",
@@ -842,15 +863,16 @@
           "description": {
             "zh": "把标题转成 URL 友好的 slug。",
             "en": "Turn a title into a URL slug."
-          }
+          },
+          "icon": "dash"
         }
       ],
       "publisher": "shineky-official",
       "fingerprint": "04D95F45 D1878454",
       "releaseNotes": {
-        "zh": "### 新增\n\n- 首个版本，包含 22 个工具。"
+        "zh": "### 变更\n\n- 为全部 22 个工具添加功能图标"
       },
-      "builtAt": "2026-12-16T01:39:12.540Z",
+      "builtAt": "2026-12-16T05:07:01.235Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -866,8 +888,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 102399,
-      "sha256": "5e131e49368d98b11a3a144af1bf28166f80bdf60fa470ff1c0aed88eb2d3ac0",
+      "size": 102453,
+      "sha256": "4f58b973ed065a7bb8206f745762755585944c20cf6b3276b1e79ca1a322d2df",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.image-0.1.0.skpack",
       "categories": [
         "image"
@@ -923,7 +945,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 4 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:13.543Z",
+      "builtAt": "2026-12-16T05:07:02.237Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -939,8 +961,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 380183,
-      "sha256": "0b875b21cc2c74f2348d5520134fabaafa3fe174970eda0dc60e9096c9ef1bf2",
+      "size": 381003,
+      "sha256": "c4f7039d46924f3f93b137b5635d98752aa47f43fc0bacca5f06fae7b476d13f",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.js-0.1.0.skpack",
       "categories": [
         "js"
@@ -1018,7 +1040,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 6 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:18.120Z",
+      "builtAt": "2026-12-16T05:07:06.444Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1034,8 +1056,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 80255,
-      "sha256": "fe73af7370a070eb304cdb8a99aa35f1100cc9d747eeccc109c46459f1769217",
+      "size": 80333,
+      "sha256": "2a68afda0e9be6d72197c0aa18ef5a43156b51ef915e83a9a416796f0b10746f",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.json-0.1.0.skpack",
       "categories": [
         "json"
@@ -1355,7 +1377,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 28 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:19.359Z",
+      "builtAt": "2026-12-16T05:07:07.664Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1371,8 +1393,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 13694,
-      "sha256": "f37fae888a980a737914832d910e3746928a8dec80af2b5d4af107788b6233a8",
+      "size": 13515,
+      "sha256": "9e1f64bf016f46729772e7f3ce4d984bd196ebabd74775ed8b732af7647428b1",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.life-0.1.0.skpack",
       "categories": [
         "life"
@@ -1527,7 +1549,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 13 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:19.546Z",
+      "builtAt": "2026-12-16T05:07:07.839Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1543,8 +1565,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 13208,
-      "sha256": "aab4d4af92bb85a64ff399bcd4db1c74f38e08f16cf2314f0a3b981b2a44ef37",
+      "size": 13256,
+      "sha256": "8d2a77ad6cbd6ec32093689560ec0d5f1f2a7fc5207282f61f7b0675ac8b383c",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.network-0.1.0.skpack",
       "categories": [
         "network"
@@ -1655,7 +1677,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:19.693Z",
+      "builtAt": "2026-12-16T05:07:07.978Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1671,8 +1693,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 13614,
-      "sha256": "59b5f4382dfcfba25e0cd24b86ead632f902df8b84f6102aade61dcb013ddb42",
+      "size": 13785,
+      "sha256": "fa0014aa7d579f4631e4200ee453c8f520dbf9eb00882dc7d11763e84729cfba",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.text-0.1.0.skpack",
       "categories": [
         "text"
@@ -1937,7 +1959,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 23 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:19.851Z",
+      "builtAt": "2026-12-16T05:07:08.136Z",
       "sdkVersion": "1.0.0"
     },
     {
@@ -1953,8 +1975,8 @@
       },
       "license": "free",
       "price": 0,
-      "size": 73401,
-      "sha256": "39b61c98051482d0c2e49da5d5181aeaebc26550530c1bf22a16330203e65f06",
+      "size": 73645,
+      "sha256": "0556d59512b0ab16105e8e1791b65f8ca6913f6b4f673035f17ca59865a885d9",
       "url": "https://wendelldai-tech.github.io/ShineKy/store/app.shineky.yaml-0.1.0.skpack",
       "categories": [
         "yaml"
@@ -2065,7 +2087,7 @@
       "releaseNotes": {
         "zh": "### 新增\n\n- 首个版本，包含 9 个工具。"
       },
-      "builtAt": "2026-12-16T01:39:20.752Z",
+      "builtAt": "2026-12-16T05:07:09.052Z",
       "sdkVersion": "1.0.0"
     }
   ]

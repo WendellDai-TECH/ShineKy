@@ -37,7 +37,11 @@ export const ZH = {
 
   search_placeholder: "搜索当前分类中的项目…",
   title_pin: "窗口置顶",
+  title_unpin: "取消窗口置顶",
   title_minimize: "最小化",
+  title_maximize: "最大化",
+  title_restore: "还原",
+  title_close_window: "关闭窗口",
   title_settings: "设置",
   title_shortcuts: "快捷键说明",
   title_about: "关于 ShineKy",

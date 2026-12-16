@@ -61,6 +61,11 @@ pub struct ManifestTool {
     pub description: serde_json::Value,
     #[serde(default)]
     pub keywords: Vec<String>,
+    /// Icon for this tool. Three forms are accepted, tried in order:
+    /// a Lucide icon name (`binary`), a package-relative path
+    /// (`assets/icon-foo.svg`), or an inline `<svg>` string.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

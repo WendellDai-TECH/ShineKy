@@ -3724,6 +3724,10 @@ fn main() {
                         let app = handle.clone();
                         std::thread::spawn(move || {
                             std::thread::sleep(std::time::Duration::from_millis(120));
+                            // The switch is the only rule: when it is on, the
+                            // launcher hides whenever it is no longer in front,
+                            // no matter which window took focus — a tool
+                            // window is independent and must not change that.
                             if let Some(w) = app.get_webview_window("main") {
                                 if !window_is_foreground(&w) {
                                     let _ = w.hide();

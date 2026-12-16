@@ -240,13 +240,17 @@ pub fn place_tools(
         let Some(tool) = manifest.tools.iter().find(|t| &t.id == tool_id) else {
             continue;
         };
-        // Already inside this pocket → skip, placing is idempotent.
-        if pocket.entries.iter().any(|m| m.target == format!("skext://{}#{}", pkg.id, tool.id)) {
+        let target = format!("skext://{}#{}", pkg.id, tool.id);
+        let icon = icon_data_url(&pkg.id, &pkg.version, tool_id, tool.icon.as_deref());
+        // Already inside this pocket → skip, but refresh the icon when the
+        // package now declares one and the tile still shows the old badge.
+        if let Some(existing) = pocket.entries.iter().find(|m| m.target == target) {
+            if existing.custom_icon != icon {
+                let _ = state.set_custom_icon(existing.id, icon.as_deref());
+            }
             continue;
         }
         let name = localize(&tool.name);
-        let target = format!("skext://{}#{}", pkg.id, tool.id);
-        let icon = icon_data_url(&pkg.id, &pkg.version, tool_id);
         let item = state.add_with_cover_and_kind(
             &name,
             &target,
@@ -291,8 +295,32 @@ fn localize(v: &serde_json::Value) -> String {
         .to_string()
 }
 
-fn icon_data_url(pkg: &str, version: &str, tool: &str) -> Option<String> {
-    // Packages may ship assets/icon-<tool>.svg; otherwise fall back to a letter badge.
+/// Resolve a tool's icon to a value the UI can render.
+///
+/// `declared` is the manifest's `icon` field. A bare name (letters, digits,
+/// dashes) is a Lucide icon and is handed to the UI as `lucide:<name>` so the
+/// icon is drawn with the current colour and no asset is baked in. A path is
+/// served from the package. Anything else is treated as inline SVG.
+fn icon_data_url(pkg: &str, version: &str, tool: &str, declared: Option<&str>) -> Option<String> {
+    if let Some(spec) = declared.map(str::trim).filter(|s| !s.is_empty()) {
+        let is_name = spec
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-');
+        if is_name {
+            return Some(format!("lucide:{spec}"));
+        }
+        if !spec.starts_with('<') {
+            if let Ok((bytes, mime)) = extensions::serve(pkg, version, spec) {
+                return Some(format!("data:{mime};base64,{}", extensions::b64(&bytes)));
+            }
+        } else {
+            return Some(format!(
+                "data:image/svg+xml;base64,{}",
+                extensions::b64(spec.as_bytes())
+            ));
+        }
+    }
+    // Packages may also ship assets/icon-<tool>.svg without declaring it.
     if let Ok((bytes, mime)) = extensions::serve(pkg, version, &format!("assets/icon-{tool}.svg")) {
         return Some(format!("data:{mime};base64,{}", extensions::b64(&bytes)));
     }
@@ -348,6 +376,8 @@ pub async fn open_tool_window(app: AppHandle, target: String) -> Result<(), Stri
         .strip_prefix("skext://")
         .and_then(|rest| rest.split_once('#'))
         .ok_or("无效的工具地址")?;
+    let tool = tool.to_string();
+    let pkg = pkg.to_string();
     let label = format!(
         "ext-{}-{}",
         pkg.rsplit('.').next().unwrap_or("pkg"),
@@ -364,63 +394,79 @@ pub async fn open_tool_window(app: AppHandle, target: String) -> Result<(), Stri
         return Ok(());
     }
 
-    // A plain asset path: a query or fragment would be treated as part of the
-    // file name and the webview would come up blank. The target is handed over
-    // through the `ext-target` event once the page has its listener up.
-    // Webview creation must happen on the main thread. A Tauri command may be
-    // invoked from any thread, so hop over and wait for the result.
-    let (tx, rx) = std::sync::mpsc::channel();
-    let app2 = app.clone();
-    let label2 = label.clone();
-    let title = format!("ShineKy 工具 — {tool}");
-    app.run_on_main_thread(move || {
-            let built = tauri::WebviewWindowBuilder::new(
-                &app2,
-                &label2,
-                tauri::WebviewUrl::App("ext.html".into()),
-            )
-            .title(title)
-            .inner_size(960.0, 680.0)
-            .min_inner_size(520.0, 400.0)
-            .resizable(true)
-            .center()
-            .build()
-            .map(|_| ())
-            .map_err(|e| e.to_string());
-            let _ = tx.send(built);
-        })
-        .map_err(|e| format!("无法调度工具窗口：{e}"))?;
-    rx.recv()
-        .map_err(|_| "工具窗口创建超时".to_string())?
-        .map_err(|e| format!("无法创建工具窗口：{e}"))?;
-    let win = app
-        .get_webview_window(&label)
-        .ok_or("工具窗口未就绪")?;
-    let _ = win.show();
-    let _ = win.set_focus();
-
-    // Stash the target; the page asks for it once it has mounted (see
-    // `take_tool_target`). An event would race the page's listener.
+    // Stash the target first: the page asks for it as soon as it mounts (see
+    // `take_tool_target`). It is kept for the window's lifetime, so an F5
+    // reload finds it again.
     PENDING_TOOL_TARGETS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(label, target);
-    Ok(())
+        .insert(label.clone(), target);
+
+    // Create the window on the main thread and do not wait for it: the
+    // launcher must never block on a tool window. Building, showing and
+    // focusing all happen in the main-thread closure, so this command returns
+    // immediately and the main window keeps responding.
+    let app2 = app.clone();
+    let title = format!("ShineKy 工具 — {tool}");
+    let label_for_event = label.clone();
+    app.run_on_main_thread(move || {
+        match tauri::WebviewWindowBuilder::new(
+            &app2,
+            &label_for_event,
+            tauri::WebviewUrl::App("ext.html".into()),
+        )
+        .title(title)
+        .inner_size(960.0, 680.0)
+        .min_inner_size(520.0, 400.0)
+        .resizable(true)
+        // The tool window draws its own control bar so the pin button can
+        // live next to the system buttons, matching the launcher.
+        .decorations(false)
+        .center()
+        .build()
+        {
+            Ok(win) => {
+                let label_destroy = label_for_event.clone();
+                let _ = win.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Destroyed) {
+                        forget_tool_target(&label_destroy);
+                    }
+                });
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            Err(e) => {
+                forget_tool_target(&label_for_event);
+                eprintln!("create tool window failed: {e}");
+            }
+        }
+    })
+    .map_err(|e| format!("无法调度工具窗口：{e}"))
 }
 
-/// label → `skext://pkg#tool`, consumed by the tool page on mount.
+/// label → `skext://pkg#tool`. Written before the window is shown and kept
+/// for the window's lifetime, so the page can re-read it on every mount
+/// (initial load and F5 reloads alike). Cleared when the window closes.
 static PENDING_TOOL_TARGETS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, String>>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
-/// Called by `ExtApp` on mount: returns (and clears) the target this window
-/// was opened for. Falls back to the URL fragment for direct navigation.
+/// Called by `ExtApp` on mount: returns the target this window was opened for.
 #[tauri::command]
 pub fn take_tool_target(window: tauri::WebviewWindow) -> Option<String> {
     PENDING_TOOL_TARGETS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(window.label())
+        .get(window.label())
+        .cloned()
+}
+
+/// Forget a window's target once it is destroyed, so the map does not grow.
+pub fn forget_tool_target(label: &str) {
+    PENDING_TOOL_TARGETS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(label);
 }
 
 /// The SDK runtime and Vue are shared by all packages. They are written to
@@ -496,7 +542,8 @@ mod place_tests {
             "tools": tools.iter().enumerate().map(|(i, id)| serde_json::json!({
                 "id": id,
                 "name": { "zh": format!("工具{i}"), "en": format!("Tool{i}") },
-                "description": { "zh": "", "en": "" }
+                "description": { "zh": "", "en": "" },
+                "icon": format!("icon-{id}")
             })).collect::<Vec<_>>(),
             "files": {}
         });
@@ -510,6 +557,61 @@ mod place_tests {
             }))
             .unwrap();
         (dir, store)
+    }
+
+    /// A tool's declared `icon` decides the tile icon: a bare name becomes a
+    /// `lucide:` reference for the UI, anything else falls back to the letter
+    /// badge, and an undeclared tool still gets the letter badge.
+    #[test]
+    fn tool_icon_declared_in_manifest_is_used() {
+        assert_eq!(
+            icon_data_url("app.test", "0.1.0", "base64-encode", Some("binary"))
+                .as_deref(),
+            Some("lucide:binary")
+        );
+        // An inline SVG is embedded as a data URL.
+        let inline = icon_data_url(
+            "app.test",
+            "0.1.0",
+            "x",
+            Some("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+        )
+        .unwrap();
+        assert!(inline.starts_with("data:image/svg+xml;base64,"));
+        // A path is served from the package; when the file is missing the
+        // letter badge is used so the tile is never blank.
+        let missing = icon_data_url("app.test", "0.1.0", "abc", Some("assets/nope.svg")).unwrap();
+        assert!(missing.starts_with("data:image/svg+xml;base64,"));
+        // No declaration at all → letter badge.
+        assert!(icon_data_url("app.test", "0.1.0", "zzz", None).is_some());
+    }
+
+    /// End to end: placing a package stores each tool's declared icon on its
+    /// item, so the tile shows the icon rather than a letter badge.
+    #[test]
+    fn placing_stores_the_declared_icon_on_each_tool() {
+        let (_dir, store) = store_with_pkg(&["base64-encode", "url-encode"]);
+        let result = place_tools(
+            &store,
+            &PlaceRequest {
+                package_id: "app.test.place".into(),
+                tool_ids: vec!["base64-encode".into(), "url-encode".into()],
+                categories: vec!["开发工具".into()],
+            },
+        )
+        .unwrap();
+        let members = store.pocket_entries(result.pocket).unwrap();
+        let by_target: std::collections::HashMap<_, _> =
+            members.iter().map(|m| (m.target.clone(), m.custom_icon.clone())).collect();
+        assert_eq!(
+            by_target.get("skext://app.test.place#base64-encode").unwrap(),
+            &Some("lucide:icon-base64-encode".to_string()),
+            "the declared icon must be stored on the placed item"
+        );
+        assert_eq!(
+            by_target.get("skext://app.test.place#url-encode").unwrap(),
+            &Some("lucide:icon-url-encode".to_string())
+        );
     }
 
     /// One package = one pocket: every tool lands inside a new pocket named

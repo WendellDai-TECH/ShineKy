@@ -67,6 +67,18 @@ fn normalize_custom_icon(raw: Option<&str>) -> Result<Option<String>, String> {
     if trimmed.is_empty() {
         return Ok(None);
     }
+    // Tool manifests may reference a Lucide icon by name; the UI draws it
+    // with the current colour, so no image data is stored.
+    if trimmed.starts_with("lucide:") {
+        let name = &trimmed["lucide:".len()..];
+        if name.is_empty()
+            || name.len() > 64
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return Err("自定义图标格式无效，Lucide 图标名只能包含字母、数字和连字符".into());
+        }
+        return Ok(Some(trimmed.to_string()));
+    }
     if !trimmed.starts_with("data:image/") {
         return Err("自定义图标格式无效，仅支持图片数据".into());
     }
@@ -540,6 +552,19 @@ impl Store {
             false,
             false,
         )
+    }
+
+    /// Replace only an item's icon. Used when a package starts declaring an
+    /// icon for a tool that was placed earlier with the letter badge.
+    pub fn set_custom_icon(&self, id: i64, icon: Option<&str>) -> Result<(), String> {
+        let normalized = normalize_custom_icon(icon)?;
+        let c = self.lock()?;
+        c.execute(
+            "UPDATE item SET custom_icon = ?1 WHERE id = ?2",
+            params![normalized, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
     #[allow(clippy::too_many_arguments)]
     pub fn update_with_cover(

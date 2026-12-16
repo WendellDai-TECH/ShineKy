@@ -78,7 +78,8 @@ import {
 } from "./i18n";
 import SpringSwitch from "./components/SpringSwitch.vue";
 import StoreView from "./components/StoreView.vue";
-import PocketDrawer from "./components/PocketDrawer.vue";
+import PocketFolder from "./components/PocketFolder.vue";
+import ItemIcon from "./components/ItemIcon.vue";
 import BackupPanel from "./components/BackupPanel.vue";
 import FancySelect, { type FancyOption } from "./components/FancySelect.vue";
 import type {
@@ -262,7 +263,7 @@ const defaultCategoryPrefs: CategoryPrefsResolved = {
 const installedPackages = ref<InstalledPackage[]>([]);
 const pockets = ref<Pocket[]>([]);
 const pocketMemberIds = ref<Set<number>>(new Set());
-const pocketDrawerRef = ref<InstanceType<typeof PocketDrawer> | null>(null);
+const pocketDrawerRef = ref<InstanceType<typeof PocketFolder> | null>(null);
 const pocketCategoryIndex = ref<number | null>(null);
 const drawerPocket = ref<Pocket | null>(null);
 const pocketDialogOpen = ref(false);
@@ -1330,7 +1331,14 @@ async function openPocket(x: LauncherItem) {
   }
   pocketCategoryIndex.value = selected.value;
   drawerPocket.value = pocket;
-  pocketDrawerRef.value?.openDrawer(pocket);
+  // The folder grows out of the clicked tile; fall back to the viewport
+  // centre when the tile is scrolled out of view.
+  const tile = document.querySelector<HTMLElement>(`.item-grid .item-tile[data-pocket-id="${id}"]`);
+  const rect = tile?.getBoundingClientRect();
+  pocketDrawerRef.value?.openFolder(
+    pocket,
+    rect ?? new DOMRect(window.innerWidth / 2 - 31, window.innerHeight / 2 - 34, 62, 68),
+  );
 }
 function closePocketDrawer() {
   pocketCategoryIndex.value = null;
@@ -5512,15 +5520,13 @@ onUnmounted(() => {
                 <span
                   class="app-icon"
                   :class="{ 'has-native-icon': Boolean(x.icon) }"
-                  ><img
+                  ><ItemIcon
                     v-if="x.icon"
-                    :src="x.icon"
+                    :icon="x.icon"
                     :alt="x.name"
-                    class="native-icon"
-                    draggable="false"
                   /><span v-else-if="isPocket(x)" class="pocket-thumb"
-                    ><i v-for="p in pocketEntriesOf(x).slice(0, 3)" :key="p.id"
-                      ><img v-if="p.icon" :src="p.icon" alt="" /><b v-else>{{ p.name.charAt(0) }}</b></i
+                    ><i v-for="p in pocketEntriesOf(x).slice(0, 4)" :key="p.id" :data-preview-id="p.id"
+                      ><ItemIcon v-if="p.icon" :icon="p.icon" /><b v-else>{{ p.name.charAt(0) }}</b></i
                     ></span
                   ><Package v-else-if="isTool(x)" class="tool-glyph" /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
                     v-else-if="makeIcon(x) === '文件夹'" /><AppWindow
@@ -5596,7 +5602,7 @@ onUnmounted(() => {
       </footer>
     </div>
     <template v-if="!isQuickWindow && !isDialogPanelWindow && screen === 'home'">
-    <PocketDrawer
+    <PocketFolder
       ref="pocketDrawerRef"
       :pocket="drawerPocket"
       :categories="userCategories"
@@ -6981,12 +6987,10 @@ onUnmounted(() => {
             <span
               class="quick-icon-box"
               :class="{ 'has-native-icon': Boolean(x.icon) }"
-              ><img
+              ><ItemIcon
                 v-if="x.icon"
-                :src="x.icon"
+                :icon="x.icon"
                 :alt="x.name"
-                class="quick-icon"
-                draggable="false"
               /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
                 v-else-if="makeIcon(x) === '文件夹'" /><AppWindow
                 v-else-if="makeIcon(x) === '应用'" /><NotebookPen

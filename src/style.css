@@ -1975,6 +1975,12 @@ button:focus-visible {
     height 0.14s ease,
     border-radius 0.14s ease;
 }
+/* Tool icons declared as `lucide:<name>` are drawn at a fixed share of the
+   chip, whatever the tile size. */
+.app-icon {
+  --item-icon-size: calc(var(--tile-icon) - 12px);
+  --item-icon-lucide: calc(var(--tile-icon) - 16px);
+}
 .app-icon svg {
   width: var(--tile-svg-icon);
   height: var(--tile-svg-icon);
@@ -4812,33 +4818,40 @@ body[data-theme="dark"] .u013-sw {
 
 /* ===== 收纳格 / 工具 tile + 商店入口 ===== */
 .item-tile.is-pocket .app-icon {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--paper)), color-mix(in srgb, var(--accent2) 18%, var(--paper)));
+  /* The 2×2 preview is the whole icon: drop the chip background and let the
+     thumbnails fill the tile, the way an iOS folder shows its contents. */
+  background: transparent;
+  border-color: transparent;
 }
 .pocket-thumb {
   display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  width: 32px;
-  height: 32px;
-  padding: 3px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 3px;
+  /* Sized to the chip so the tile keeps room for its label. */
+  width: calc(var(--tile-icon) - 6px);
+  height: calc(var(--tile-icon) - 6px);
+  padding: 0;
+  border-radius: calc(var(--tile-radius) * 0.5);
+  background: color-mix(in srgb, var(--paper) 50%, transparent);
 }
 .pocket-thumb i {
   display: grid;
   place-items: center;
-  border-radius: 4px;
-  background: var(--paper);
+  border-radius: calc(var(--tile-radius) * 0.4);
+  background: color-mix(in srgb, var(--ink) 12%, var(--paper));
   overflow: hidden;
   font-style: normal;
 }
 .pocket-thumb img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  border-radius: inherit;
 }
 .pocket-thumb b {
-  font-size: 9px;
+  font-size: 0.82em;
+  font-weight: 700;
   color: var(--accent);
 }
 .item-tile.is-pocket::after {
