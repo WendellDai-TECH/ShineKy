@@ -351,9 +351,27 @@ pub fn open_tool_window(app: AppHandle, target: String) -> Result<(), String> {
     // The `ext` window is declared in tauri.conf.json (so CSP, capabilities
     // and IPC are wired exactly like the other windows) and reused for every
     // tool; switching tools re-targets it instead of stacking windows.
-    let win = app
-        .get_webview_window("ext")
-        .ok_or("工具窗口未配置")?;
+    let win = match app.get_webview_window("ext") {
+        Some(w) => w,
+        None => {
+            // Normally the window only hides on close, but if it was destroyed
+            // (e.g. by an older build) rebuild it from the same config.
+            let w = tauri::WebviewWindowBuilder::new(
+                &app,
+                "ext",
+                tauri::WebviewUrl::App("ext.html".into()),
+            )
+            .title("ShineKy 工具")
+            .inner_size(960.0, 680.0)
+            .min_inner_size(520.0, 400.0)
+            .resizable(true)
+            .center()
+            .build()
+            .map_err(|e| format!("无法创建工具窗口：{e}"))?;
+            crate::attach_tool_window_handlers(&w, &app);
+            w
+        }
+    };
     let _ = win.show();
     let _ = win.set_focus();
     let _ = win.set_title(&format!(
