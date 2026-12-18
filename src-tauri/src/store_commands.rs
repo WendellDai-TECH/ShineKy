@@ -14,6 +14,17 @@ pub const CATALOG_URL: &str = "https://wendelldai-tech.github.io/ShineKy/store/c
 pub const CATALOG_URL_MIRROR: &str = "https://shineky.pages.dev/store/catalog.json";
 /// Bump when the cached catalog must be re-fetched (v2 added per-package `tools`).
 const MIN_CATALOG_VERSION: u32 = 2;
+/// How long a cached catalog stays authoritative. Without this a stale cache
+/// keeps pointing at package files that were replaced or removed upstream,
+/// which surfaces as a 404 or a hash mismatch on download.
+const CATALOG_TTL: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
+/// Age of the cached catalog, or `None` when there is no usable cache.
+fn catalog_age() -> Option<std::time::Duration> {
+    let path = Store::data_dir().ok()?.join("store").join("catalog.json");
+    let modified = std::fs::metadata(&path).ok()?.modified().ok()?;
+    modified.elapsed().ok()
+}
 
 #[derive(Debug, Serialize, Clone)]
 pub struct DownloadProgress {
@@ -35,7 +46,8 @@ pub fn store_installed(state: State<'_, Store>) -> Result<Vec<InstalledPackage>,
 pub fn store_fetch_catalog(force: Option<bool>) -> Result<Catalog, String> {
     if !force.unwrap_or(false) {
         if let Ok(c) = extensions::load_catalog() {
-            if c.version >= MIN_CATALOG_VERSION && !c.packages.is_empty() {
+            let fresh = catalog_age().is_some_and(|age| age < CATALOG_TTL);
+            if fresh && c.version >= MIN_CATALOG_VERSION && !c.packages.is_empty() {
                 return Ok(c);
             }
         }
@@ -98,6 +110,46 @@ pub async fn store_download(
     sha256: Option<String>,
     size: Option<u64>,
 ) -> Result<String, String> {
+    download_package(&app, &id, &version, &url, sha256.as_deref(), size).or_else(|first| {
+        // The catalog may be stale: the package was republished under a new
+        // version (or removed), so the URL we were given is gone. Refresh once
+        // and retry against whatever the catalog says now.
+        let should_retry = first.contains("404") || first.contains("哈希不匹配");
+        if !should_retry {
+            return Err(first);
+        }
+        let catalog = store_fetch_catalog(Some(true))?;
+        let entry = catalog
+            .packages
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| format!("商店里已没有「{id}」"))?;
+        let Some(entry_url) = entry.url.as_deref() else {
+            return Err(first);
+        };
+        if entry.version == version && entry_url == url {
+            // Same target, so the failure is real and not stale metadata.
+            return Err(first);
+        }
+        download_package(
+            &app,
+            &id,
+            &entry.version,
+            entry_url,
+            entry.sha256.as_deref(),
+            entry.size,
+        )
+    })
+}
+
+fn download_package(
+    app: &AppHandle,
+    id: &str,
+    version: &str,
+    url: &str,
+    sha256: Option<&str>,
+    size: Option<u64>,
+) -> Result<String, String> {
     let dir = Store::data_dir()?.join("store").join("downloads");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = dir.join(format!("{id}-{version}.skpack"));
@@ -105,7 +157,7 @@ pub async fn store_download(
         let _ = app.emit(
             "store-progress",
             DownloadProgress {
-                package: id.clone(),
+                package: id.to_string(),
                 stage: stage.into(),
                 downloaded: d,
                 total: t,

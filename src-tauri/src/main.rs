@@ -3889,6 +3889,7 @@ fn main() {
             store_commands::open_tool_window,
             store_commands::take_tool_target,
             pockets::pocket_create,
+            pockets::pocket_create_at,
             pockets::pocket_list,
             pockets::pocket_entries,
             pockets::pocket_add,

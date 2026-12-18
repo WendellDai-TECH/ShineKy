@@ -105,6 +105,15 @@ import type {
 } from "./types";
 import logo from "./assets/logo.png";
 import { version as APP_VERSION } from "../package.json";
+import {
+  cellTranslate,
+  insertionIndex,
+  nextPressPhase,
+  placeholderRect,
+  shiftMap,
+  type GridMetrics,
+  type PressPhase,
+} from "./useGridDrag";
 const defaultUserCategories = [
   "常用收藏",
   "常用办公",
@@ -237,6 +246,11 @@ type CategoryTransition =
   | "iris"
   | "dissolve"
   | "stroke";
+/**
+ * Hover effect for a tile. Mutually exclusive, like the category transition:
+ * a tile can glow under the cursor, slide its border out, or do nothing.
+ */
+type TileHoverEffect = "none" | "spotlight" | "edge-slide" | "spin-border";
 type CategoryPrefsResolved = Required<Omit<CategoryPrefs, "background">> & {
   background: string | null;
 };
@@ -434,7 +448,7 @@ function syncItemGridTileOffsets() {
 function flushGridSpotlight() {
   spotlightRaf = 0;
   const grid = itemGridRef.value;
-  if (!grid || !spotlightActive || !cursorSpotlight.value) return;
+  if (!grid || !spotlightActive || tileHoverEffect.value !== "spotlight") return;
   const rect = grid.getBoundingClientRect();
   // Card borders are positioned relative to the grid.
   grid.style.setProperty("--gx", `${(spotlightClientX - rect.left).toFixed(1)}px`);
@@ -451,7 +465,7 @@ function flushGridSpotlight() {
 }
 
 function onContentPointerMove(e: PointerEvent) {
-  if (!cursorSpotlight.value) return;
+  if (tileHoverEffect.value !== "spotlight") return;
   spotlightClientX = e.clientX;
   spotlightClientY = e.clientY;
   spotlightActive = true;
@@ -460,10 +474,16 @@ function onContentPointerMove(e: PointerEvent) {
   }
 }
 
-function setCursorSpotlight(enabled: boolean) {
-  cursorSpotlight.value = enabled;
-  void api.settingsSet("cursor_spotlight", String(enabled));
-  if (!enabled) onContentPointerLeave();
+/**
+ * Pick the hover effect. The two legacy boolean keys are written as well so
+ * an older build reading the same settings still understands the choice.
+ */
+function setTileHoverEffect(effect: TileHoverEffect) {
+  tileHoverEffect.value = effect;
+  void api.settingsSet("tile_hover_effect", effect);
+  void api.settingsSet("cursor_spotlight", String(effect === "spotlight"));
+  void api.settingsSet("card_edge_slide", String(effect === "edge-slide"));
+  if (effect !== "spotlight") onContentPointerLeave();
 }
 function setMainAutoHideOnBlur(enabled: boolean) {
   mainAutoHideOnBlur.value = enabled;
@@ -1099,8 +1119,30 @@ const draggingItemPos = ref({ x: 0, y: 0 });
 const draggingItemTargetIndex = ref<number | null>(null);
 const draggingItemOverId = ref<number | null>(null);
 const draggingItemOverIndex = ref<number | null>(null);
-let dragCandidate: { item: LauncherItem; startX: number; startY: number } | null =
-  null;
+const dragCandidate = ref<{
+  item: LauncherItem;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  /** `performance.now()` when the pointer went down, for the hold timer. */
+  startedAt: number;
+} | null>(null);
+/** Where the pointer sits inside the dragged tile, and the tile's footprint. */
+const dragGrabOffset = { x: 0, y: 0 };
+const dragTileSize = { w: 0, h: 0 };
+/**
+ * Collect-target debounce. Hovering an icon only turns it into a folder
+ * preview after a short dwell, so passing over a row does not flicker every
+ * tile into a folder on the way.
+ */
+const COLLECT_DWELL_MS = 260;
+let collectDwellTimer = 0;
+let collectDwellId: number | null = null;
+/** The tile currently inside the collect zone (may still be dwelling). */
+const dragCollectPendingId = ref<number | null>(null);
+/** How far outside a tile the pointer may sit and still count as over it. */
+const GAP_SLACK = 10;
 let suppressNextItemClick = false;
 let suppressClickTimer = 0;
 const reorderingCategory = ref<{
@@ -1215,7 +1257,7 @@ const initialTheme = ref<UiTheme>("system"),
   skin = ref("极光蓝"),
   corner = ref(65),
   windowOpacity = ref(100),
-  cursorSpotlight = ref(true),
+  tileHoverEffect = ref<TileHoverEffect>("spotlight"),
   mainAutoHideOnBlur = ref(false),
   frostedGlass = ref(false),
   gridIconSize = ref(40),
@@ -1316,11 +1358,88 @@ function pocketEntriesOf(x: LauncherItem) {
   const id = Number(x.target.replace("pocket://", ""));
   return pockets.value.find((p) => p.id === id)?.entries ?? [];
 }
+/**
+ * The nine preview slots of a folder tile, padded with empty placeholders so a
+ * folder with only two entries still renders a full 3×3 block.
+ */
+function pocketPreviewSlots(x: LauncherItem): (LauncherItem | null)[] {
+  const entries = pocketEntriesOf(x).slice(0, 9);
+  return Array.from({ length: 9 }, (_, i) => entries[i] ?? null);
+}
+/**
+ * Icon for a folder preview cell. Tools use their own manifest icon just
+ * like they do outside, so a folder shows what it actually contains.
+ */
+function pocketPreviewIcon(p: LauncherItem): string | null {
+  return tileIcon(p);
+}
 function isPocket(x: LauncherItem) {
   return x.kind === "收纳格";
 }
 function isTool(x: LauncherItem) {
   return x.kind === "工具" && x.target.startsWith("skext://");
+}
+/**
+ * The icon a tile should show. A user-set or manifest-declared icon wins over
+ * the icon extracted from the file itself; tool manifests declare theirs in
+ * `custom_icon`, so reading only `icon` would hide every tool icon.
+ */
+function tileIcon(x: LauncherItem): string | null {
+  return x.custom_icon || x.icon || null;
+}
+/**
+ * True once the dragged icon has dwelt on this (non-pocket) tile long enough
+ * to confirm a collect. Until then the tile keeps its normal look, so passing
+ * over a row does not flash every tile into a folder preview.
+ */
+function isPocketPreviewTarget(x: LauncherItem): boolean {
+  return (
+    Boolean(draggingItem.value) &&
+    draggingItem.value?.id !== x.id &&
+    dragOverCollectId.value === x.id &&
+    !isPocket(x)
+  );
+}
+/**
+ * Translate a tile to the slot it occupies while the dragged one is out of
+ * the flow. The shift is measured against the dragged tile's own position so
+ * it works for the grid, list and cover layouts alike.
+ */
+function tileShiftStyle(x: LauncherItem, index: number): Record<string, string> {
+  // The dragged tile follows the pointer instead of staying in its slot.
+  if (draggingItem.value?.id === x.id) {
+    return {
+      // Keeps its slot in the grid so nothing slides into the gap; the
+      // floating copy that follows the pointer is drawn separately.
+      visibility: "hidden",
+    };
+  }
+  const display = dragDisplayIndex.value.get(x.id);
+  if (display === undefined) {
+    return {};
+  }
+  if (display === index) return {};
+  const m = gridMetrics.value;
+  if (!m) return {};
+  // Decompose into row/column steps: both indices are real grid slots, so
+  // their column difference is what moves a tile sideways and the rows
+  // follow. A plain `delta % cols` would send a leftward move to the
+  // previous row instead of one slot left.
+  const { x: dx, y: dy } = cellTranslate(m, index, display);
+  if (!dx && !dy) return {};
+  return {
+    transform: `translate(${dx}px, ${dy}px)`,
+    transition: "transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1)",
+    zIndex: "2",
+  };
+}
+/**
+ * What the preview folder shows while hovering: the target icon and the icon
+ * being dragged, i.e. exactly what the folder will contain once dropped.
+ */
+function pocketPreviewEntries(x: LauncherItem): LauncherItem[] {
+  const dragged = draggingItem.value;
+  return dragged && dragged.id !== x.id ? [x, dragged] : [x];
 }
 async function openPocket(x: LauncherItem) {
   const id = Number(x.target.replace("pocket://", ""));
@@ -2405,9 +2524,11 @@ function hitTestUserCategoryIndex(clientX: number, clientY: number): number | nu
 }
 function hitTestPocketTile(clientX: number, clientY: number): number | null {
   const tiles = document.querySelectorAll<HTMLElement>(".item-grid button.item-tile[data-pocket-id]");
+  // Same slack as the tile hit test, so dropping into a folder is forgiving.
+  const SNAP = 8;
   for (const tile of tiles) {
     const r = tile.getBoundingClientRect();
-    if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+    if (clientX >= r.left - SNAP && clientX <= r.right + SNAP && clientY >= r.top - SNAP && clientY <= r.bottom + SNAP) {
       const id = Number(tile.dataset.pocketId);
       if (Number.isFinite(id)) return id;
     }
@@ -2422,13 +2543,16 @@ function hitTestItemTile(
   const tiles = document.querySelectorAll<HTMLElement>(
     ".item-grid button.item-tile[data-item-id]",
   );
+  // Drop targets get a little slack so the user does not have to hit the
+  // tile dead centre. The inset grows the box by a few pixels on each side.
+  const SNAP = 8;
   for (let i = 0; i < tiles.length; i += 1) {
     const rect = tiles[i].getBoundingClientRect();
     if (
-      clientX >= rect.left &&
-      clientX <= rect.right &&
-      clientY >= rect.top &&
-      clientY <= rect.bottom
+      clientX >= rect.left - SNAP &&
+      clientX <= rect.right + SNAP &&
+      clientY >= rect.top - SNAP &&
+      clientY <= rect.bottom + SNAP
     ) {
       const id = Number(tiles[i].dataset.itemId);
       if (Number.isFinite(id)) return { id, index: i };
@@ -2469,6 +2593,73 @@ const draggingItemSourceIndex = computed(() => {
   if (!draggingItem.value) return -1;
   return sortedItems.value.findIndex((x) => x.id === draggingItem.value?.id);
 });
+/**
+ * Geometry of the item grid, measured when a drag starts. Keeping it in a ref
+ * means the placeholder, the shift and the hit test all agree on where the
+ * cells are instead of each measuring the DOM separately.
+ */
+const gridMetrics = ref<GridMetrics | null>(null);
+function measureGrid(): GridMetrics | null {
+  const grid = itemGridRef.value;
+  const first = grid?.querySelector<HTMLElement>(".item-tile");
+  if (!grid || !first) return null;
+  const gridRect = grid.getBoundingClientRect();
+  const tileW = first.offsetWidth;
+  const tileH = first.offsetHeight;
+  const styles = getComputedStyle(first);
+  const gap = parseFloat(styles.getPropertyValue("--cat-card-gap")) || 6;
+  const cols = Math.max(1, Math.floor((grid.clientWidth + gap) / (tileW + gap)));
+  return {
+    cols,
+    stepX: tileW + gap,
+    stepY: tileH + gap,
+    left: gridRect.left,
+    top: gridRect.top,
+    // The grid is padded 4px and pulled out by -4px, so cell 0 starts 4px
+    // inside the border box.
+    inset: 4,
+    cellW: tileW,
+    cellH: tileH,
+  };
+}
+/**
+ * Live drop index while dragging: where the dragged element would land if the
+ * pointer were released now. Elements between the source and this index shift
+ * by one slot to make room, which is what makes the grid feel like it yields.
+ */
+const dragDropIndex = ref<number | null>(null);
+/** Set while the pointer is inside a tile's "collect me" zone. */
+const dragOverCollectId = ref<number | null>(null);
+/** Index each tile is displayed at after the shift, for the transform. */
+const dragDisplayIndex = computed(() => {
+  const map = new Map<number, number>();
+  const list = sortedItems.value;
+  const from = draggingItemSourceIndex.value;
+  const to = dragDropIndex.value;
+  if (from < 0 || to === null) return map;
+  // The dragged tile keeps its slot (it is only hidden), so the neighbours
+  // shift by one cell between the source and the insertion point.
+  const shift = shiftMap({ from, to, count: list.length });
+  list.forEach((item, i) => map.set(item.id, shift[i]));
+  return map;
+});
+/**
+ * Where the empty slot that the dragged tile will land in is drawn. It is the
+ * gap the other tiles have made, so the user sees exactly what will happen
+ * before releasing.
+ */
+const dragPlaceholderStyle = computed((): Record<string, string> => {
+  const index = dragDropIndex.value;
+  const m = gridMetrics.value;
+  if (index === null || !m) return {};
+  const rect = placeholderRect(m, index);
+  return {
+    left: `${m.inset + rect.left}px`,
+    top: `${m.inset + rect.top}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+  };
+});
 const draggingItemOverName = computed(() => {
   if (draggingItemOverId.value === null) return "";
   return (
@@ -2499,24 +2690,103 @@ function cleanupItemDragListeners() {
 function onItemPointerDown(x: LauncherItem, event: PointerEvent) {
   if (event.button !== 0) return;
   if (isQuickWindow || screen.value !== "home") return;
-  dragCandidate = {
+  dragCandidate.value = {
     item: x,
     startX: event.clientX,
     startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    startedAt: performance.now(),
   };
+  dragPhase.value = "pressing";
+  // Seed the hint position so the tooltip is already in the right place when
+  // the hold elapses, rather than flashing in from the corner.
+  draggingItemPos.value = { x: event.clientX, y: event.clientY };
+  // The hold only *arms* the press; the icon is not lifted until the pointer
+  // actually moves, so a long press that ends without movement is a click.
+  window.clearTimeout(dragHoldTimer);
+  dragHoldTimer = window.setTimeout(() => {
+    if (!dragCandidate.value) return;
+    dragPhase.value = nextPressPhase(
+      dragPhase.value,
+      { elapsedMs: DRAG_HOLD_MS, distancePx: 0 },
+      DRAG_THRESHOLDS,
+    ) ?? "pressing";
+  }, DRAG_HOLD_MS);
   window.addEventListener("pointermove", onItemPointerMove);
   window.addEventListener("pointerup", onItemPointerUp);
   window.addEventListener("pointercancel", onItemPointerCancel);
 }
+/** How long a press must be held before it can turn into a drag. */
+const DRAG_HOLD_MS = 550;
+/** Movement (px) that counts as "the user is dragging", not a sloppy click. */
+const DRAG_SLOP_PX = 8;
+const DRAG_THRESHOLDS = { holdMs: DRAG_HOLD_MS, slopPx: DRAG_SLOP_PX };
+let dragHoldTimer = 0;
+/** The tile being pressed, in its current press phase. */
+const dragPhase = ref<PressPhase>("pressing");
+/**
+ * The item the drag hint describes. While the press is merely armed the tile
+ * has not been lifted yet, but the hint is already useful, so it shows from
+ * the moment the hold elapses rather than only once the pointer moves.
+ */
+const dragHintItem = computed(
+  () =>
+    draggingItem.value ??
+    (dragPhase.value === "armed" ? (dragCandidate.value?.item ?? null) : null),
+);
+/** Lift the icon off the grid and start following the pointer. */
+function startDrag() {
+  if (!dragCandidate.value || draggingItem.value) return;
+  // Remember where inside the tile the press landed and how big the tile is,
+  // so the fixed-position copy keeps its grip point and its footprint.
+  const el = itemGridRef.value?.querySelector<HTMLElement>(
+    `.item-tile[data-item-id="${dragCandidate.value.item.id}"]`,
+  );
+  const rect = el?.getBoundingClientRect();
+  dragGrabOffset.x = rect ? dragCandidate.value.lastX - rect.left : 0;
+  dragGrabOffset.y = rect ? dragCandidate.value.lastY - rect.top : 0;
+  dragTileSize.w = rect?.width ?? 0;
+  dragTileSize.h = rect?.height ?? 0;
+  gridMetrics.value = measureGrid();
+  dragPhase.value = "dragging";
+  draggingItem.value = dragCandidate.value.item;
+  draggingItemPos.value = { x: dragCandidate.value.lastX, y: dragCandidate.value.lastY };
+}
+/** End the press without dropping anything (cancelled or a plain click). */
+function endPress() {
+  window.clearTimeout(dragHoldTimer);
+  cleanupItemDragListeners();
+  dragCandidate.value = null;
+  dragPhase.value = "pressing";
+}
 function onItemPointerMove(event: PointerEvent) {
-  if (!dragCandidate) return;
+  if (!dragCandidate.value) return;
+  dragCandidate.value.lastX = event.clientX;
+  dragCandidate.value.lastY = event.clientY;
+  const dist = Math.hypot(
+    event.clientX - dragCandidate.value.startX,
+    event.clientY - dragCandidate.value.startY,
+  );
   if (!draggingItem.value) {
-    const dist = Math.hypot(
-      event.clientX - dragCandidate.startX,
-      event.clientY - dragCandidate.startY,
+    const next = nextPressPhase(
+      dragPhase.value,
+      { elapsedMs: performance.now() - dragCandidate.value.startedAt, distancePx: dist },
+      DRAG_THRESHOLDS,
     );
-    if (dist < 6) return;
-    draggingItem.value = dragCandidate.item;
+    // null means the gesture was cancelled (moved before the hold elapsed).
+    if (next === null) {
+      endPress();
+      return;
+    }
+    dragPhase.value = next;
+    // Keep the hint glued to the pointer while armed, so it does not lag
+    // behind when the drag finally starts.
+    if (next === "armed") {
+      draggingItemPos.value = { x: event.clientX, y: event.clientY };
+    }
+    if (next === "dragging") startDrag();
+    return;
   }
   draggingItemPos.value = { x: event.clientX, y: event.clientY };
   const catIdx = hitTestUserCategoryIndex(
@@ -2527,61 +2797,262 @@ function onItemPointerMove(event: PointerEvent) {
   if (catIdx !== null) {
     draggingItemOverId.value = null;
     draggingItemOverIndex.value = null;
-  } else if (hitTestPocketTile(event.clientX, event.clientY) !== null) {
-    draggingItemOverId.value = null;
-    draggingItemOverIndex.value = null;
+    dragDropIndex.value = null;
+    cancelCollectDwell();
   } else {
-    const tileHit = hitTestItemTile(event.clientX, event.clientY);
-    draggingItemOverId.value = tileHit ? tileHit.id : null;
-    draggingItemOverIndex.value = tileHit ? tileHit.index : null;
+    updateDragTarget(event.clientX, event.clientY);
   }
+}
+
+/**
+ * Decide what the pointer is over: a gap between tiles (sort there) or the
+ * centre of a tile (collect into it). A folder's whole body is a collect zone;
+ * for a plain icon only the middle counts, so the edges still sort.
+ */
+/**
+ * Decide what the pointer is over and update the preview.
+ *
+ * Everything here is computed from the grid's *original* cell layout, never
+ * from the DOM. Reading tile rectangles back would create a feedback loop:
+ * the placeholder moves → neighbours shift → a different tile is under the
+ * pointer → a different placeholder → neighbours shift back. That loop is
+ * what made tiles oscillate between their normal look and the folder preview.
+ */
+function updateDragTarget(clientX: number, clientY: number) {
+  const active = draggingItem.value;
+  draggingItemOverId.value = null;
+  draggingItemOverIndex.value = null;
+  if (!active) {
+    dragDropIndex.value = null;
+    return;
+  }
+  const m = gridMetrics.value ?? measureGrid();
+  if (!m) return;
+  gridMetrics.value = m;
+  const list = sortedItems.value;
+  const from = draggingItemSourceIndex.value;
+  if (from < 0 || list.length === 0) {
+    dragDropIndex.value = null;
+    return;
+  }
+  const clamp = (value: number, min: number, max: number) =>
+    value < min ? min : value > max ? max : value;
+
+  // Pointer position in grid units. Col/row may be fractional and are not
+  // clamped yet, so "how far into the cell" is available for hysteresis.
+  const gx = (clientX - m.left - m.inset) / m.stepX;
+  const gy = (clientY - m.top - m.inset) / m.stepY;
+  const col = Math.floor(gx);
+  const row = Math.floor(gy);
+  // Outside the grid on any side: nothing to sort against, so the tile goes
+  // back to its slot on release. Only the far right/bottom edges extend, so
+  // dropping past the last tile still reads as "append to the end".
+  const inGrid =
+    gx >= -GAP_SLACK / m.stepX &&
+    gy >= -GAP_SLACK / m.stepY &&
+    gx <= m.cols + GAP_SLACK / m.stepX &&
+    gy * m.cols <= list.length + m.cols;
+  if (!inGrid) {
+    cancelCollectDwell();
+    dragDropIndex.value = null;
+    return;
+  }
+  const c = clamp(Math.floor(gx), 0, m.cols - 1);
+  const cellIndex = row * m.cols + c;
+  const offset = { x: gx - c, y: gy - row };
+
+  // A confirmed collect latches for as long as the pointer stays anywhere in
+  // that cell. Without this, the next frame would fall through to the sort
+  // branch, clear the preview and move the neighbours back, and the tile
+  // would flip between its normal look and the folder preview every frame.
+  if (dragOverCollectId.value !== null) {
+    const latched = list[cellIndex];
+    if (latched && latched.id === dragOverCollectId.value) {
+      draggingItemOverId.value = latched.id;
+      draggingItemOverIndex.value = cellIndex;
+      return;
+    }
+  }
+
+  // --- Collect zone -------------------------------------------------------
+  // Which tile *originally* sits in this cell? The dragged tile keeps its
+  // cell (it is only hidden), so this lookup is stable no matter how the
+  // neighbours are currently shifted.
+  const under = list[cellIndex];
+  if (under && under.id !== active.id) {
+    // The cell's inner box in viewport coordinates, derived from the metrics
+    // rather than measured from a (possibly translated) element.
+    const cx = m.left + m.inset + c * m.stepX;
+    const cy = m.top + m.inset + row * m.stepY;
+    const nx = (clientX - cx) / m.cellW;
+    const ny = (clientY - cy) / m.cellH;
+    const inCore = nx > 0.25 && nx < 0.75 && ny > 0.25 && ny < 0.75;
+    // Once the folder preview is up it latches for the whole cell, so drifting
+    // out of the core does not flicker the preview away.
+    const holding =
+      dragOverCollectId.value === under.id &&
+      nx > 0.12 && nx < 0.88 && ny > 0.12 && ny < 0.88;
+    const canCollect =
+      !isPocket(active) && (isPocket(under) || inCore || holding);
+    if (canCollect) {
+      // Sorting must not run while a collect is pending or latched, otherwise
+      // the neighbours shift and the tile under the pointer keeps changing,
+      // which is exactly the icon ↔ folder oscillation.
+      dragDropIndex.value = null;
+      draggingItemOverIndex.value = null;
+      startCollectDwell(under.id);
+      draggingItemOverId.value = under.id;
+      return;
+    }
+  }
+  cancelCollectDwell();
+
+  // --- Sort ---------------------------------------------------------------
+  // The insertion point comes from the cell under the pointer, with
+  // hysteresis on the within-cell position so the preview does not flip
+  // sides while the pointer sits near a cell's middle.
+  // Past the last tile the cell index runs off the end of the list; clamp so
+  // the answer stays a valid gap (0..length).
+  const to = insertionIndex(
+    offset,
+    clamp(cellIndex, 0, list.length - 1),
+    dragDropIndex.value,
+    from,
+  );
+  // Dropping back into the source's own gap is a no-op.
+  dragDropIndex.value = to === from ? null : to;
+  if (dragDropIndex.value === null) return;
+  // The hovered tile is the one the gap sits in front of, in *display* terms,
+  // so the hint names the neighbour the user is actually pointing at.
+  const hovered = list[dragDropIndex.value];
+  if (hovered) {
+    draggingItemOverId.value = hovered.id;
+    draggingItemOverIndex.value = dragDropIndex.value;
+  }
+}
+
+/** Begin (or keep) the dwell that turns `id` into a folder preview. */
+function startCollectDwell(id: number) {
+  if (dragOverCollectId.value === id) return;
+  // Already dwelling over this tile: let the timer run.
+  if (dragCollectPendingId.value === id && collectDwellTimer) return;
+  cancelCollectDwell();
+  dragCollectPendingId.value = id;
+  collectDwellId = id;
+  collectDwellTimer = window.setTimeout(() => {
+    if (collectDwellId !== id) return;
+    dragOverCollectId.value = id;
+    // Once the preview is up, sorting must not fight it.
+    dragDropIndex.value = null;
+    collectDwellTimer = 0;
+  }, COLLECT_DWELL_MS);
+}
+
+/** Drop any pending dwell without triggering the preview. */
+function cancelCollectDwell() {
+  if (collectDwellTimer) {
+    window.clearTimeout(collectDwellTimer);
+    collectDwellTimer = 0;
+  }
+  collectDwellId = null;
+  dragCollectPendingId.value = null;
+  dragOverCollectId.value = null;
 }
 function onItemPointerUp(event: PointerEvent) {
   cleanupItemDragListeners();
+  window.clearTimeout(dragHoldTimer);
+  // A press that never reached the dragging phase is a click: leave the
+  // click handler alone so it launches the item. Only a real drag suppresses
+  // the click, which is what makes a long press without movement harmless.
+  const wasDrag = dragPhase.value === "dragging";
+  dragCandidate.value = null;
+  dragPhase.value = "pressing";
+  // Snapshot before clearing: a dwell that had not elapsed yet must not
+  // collect, so only an already-confirmed preview counts.
+  const collectId = dragOverCollectId.value;
+  cancelCollectDwell();
   const active = draggingItem.value;
   const targetIdx = active
     ? hitTestUserCategoryIndex(event.clientX, event.clientY)
     : null;
-  const tileHit =
-    active && targetIdx === null
-      ? hitTestItemTile(event.clientX, event.clientY)
-      : null;
-  dragCandidate = null;
+  const dropIndex = dragDropIndex.value;
   draggingItem.value = null;
   draggingItemTargetIndex.value = null;
   draggingItemOverId.value = null;
   draggingItemOverIndex.value = null;
-  if (active) {
+  dragDropIndex.value = null;
+  if (active && wasDrag) {
     suppressNextItemClick = true;
     window.clearTimeout(suppressClickTimer);
     suppressClickTimer = window.setTimeout(() => {
       suppressNextItemClick = false;
     }, 100);
-    const pocketHit = targetIdx === null ? hitTestPocketTile(event.clientX, event.clientY) : null;
-    if (pocketHit !== null && !isPocket(active)) {
-      void api
-        .pocketAdd(pocketHit, active.id)
-        .then(reload)
-        .catch(notifyError);
+    // 1. Collect: released inside a tile's core.
+    if (collectId !== null) {
+      const target = sortedItems.value.find((x) => x.id === collectId);
+      if (target && !isPocket(active)) {
+        if (isPocket(target)) {
+          void api.pocketAdd(collectId, active.id).then(reload).catch(notifyError);
+        } else {
+          void createPocketFromDrop(target, active);
+        }
+        return;
+      }
+    }
+    // 2. Sort: released on a gap.
+    if (dropIndex !== null) {
+      void dropItemAt(active, dropIndex);
       return;
     }
+    // 3. Blank area: fall through and just cancel.
     if (targetIdx !== null) {
       const targetCategory = userCategories.value[targetIdx];
       if (targetCategory && targetCategory !== active.category) {
         void moveItemToCategory(active, targetCategory);
       }
-    } else if (tileHit && tileHit.id !== active.id) {
-      void reorderItemInCurrentCategory(active, tileHit.id);
     }
+  }
+}
+
+/** Move the dragged item to `index` in the current category's order. */
+async function dropItemAt(item: LauncherItem, index: number) {
+  if (categories.value[selected.value] === "最近使用") return;
+  const current = sortedItems.value.filter((x) => x.id !== item.id);
+  const clamped = Math.max(0, Math.min(index, current.length));
+  current.splice(clamped, 0, item);
+  if (sort.value !== "manual") sort.value = "manual";
+  try {
+    await api.reorderItems(current.map((x) => x.id));
+    await reload();
+  } catch (e) {
+    notifyError(e);
+  }
+}
+
+/** Turn a dropped-on icon plus the dragged icon into a new pocket. */
+async function createPocketFromDrop(target: LauncherItem, dragged: LauncherItem) {
+  try {
+    const category = categories.value[selected.value] ?? target.category;
+    const name = t.value.pocket_default_name;
+    await api.pocketCreateAt(name, category, [target.id, dragged.id], target.id);
+    await reload();
+    toast(formatMessage(t.value.pocket_created, { name }));
+  } catch (e) {
+    notifyError(e);
   }
 }
 function onItemPointerCancel() {
   cleanupItemDragListeners();
-  dragCandidate = null;
+  window.clearTimeout(dragHoldTimer);
+  cancelCollectDwell();
+  dragCandidate.value = null;
+  dragPhase.value = "pressing";
   draggingItem.value = null;
   draggingItemTargetIndex.value = null;
   draggingItemOverId.value = null;
   draggingItemOverIndex.value = null;
+  dragDropIndex.value = null;
+  dragOverCollectId.value = null;
 }
 function open(x: LauncherItem) {
   triggerLaunch(x);
@@ -3492,6 +3963,7 @@ function applyTheme() {
   document.body.dataset.theme = dark ? "dark" : "light";
   document.body.dataset.skin = skinNames[k] || "极光蓝";
   document.body.classList.toggle("frosted", frostedGlass.value);
+  document.body.dataset.tileHover = tileHoverEffect.value;
   document.documentElement.style.setProperty("--accent", themeColors[k][0]);
   document.documentElement.style.setProperty("--accent2", themeColors[k][1]);
   document.documentElement.style.setProperty(
@@ -4541,7 +5013,19 @@ async function syncSettings() {
   const op = Number(conf.opacity);
   if (Number.isFinite(op) && op >= 35 && op <= 100) windowOpacity.value = op;
   frostedGlass.value = conf.frost === "true";
-  cursorSpotlight.value = conf.cursor_spotlight !== "false";
+  // Prefer the new single key; fall back to the two legacy booleans so an
+  // existing install keeps whatever it had before the setting was merged.
+  tileHoverEffect.value =
+    conf.tile_hover_effect === "none" ||
+    conf.tile_hover_effect === "spotlight" ||
+    conf.tile_hover_effect === "edge-slide" ||
+    conf.tile_hover_effect === "spin-border"
+      ? conf.tile_hover_effect
+      : conf.card_edge_slide === "true"
+        ? "edge-slide"
+        : conf.cursor_spotlight === "false"
+          ? "none"
+          : "spotlight";
   mainAutoHideOnBlur.value = conf.main_auto_hide_on_blur === "true";
   const iconSz = Number(conf.grid_icon_size);
   if (Number.isFinite(iconSz) && iconSz >= 28 && iconSz <= 76) {
@@ -4690,6 +5174,10 @@ onMounted(async () => {
       .then((un) => (unlistenPocket = un))
       .catch(() => {});
     void refreshInstalled();
+    // Warm the store catalog in the background so the first visit to the
+    // store does not have to wait, and so a stale cache is refreshed by the
+    // TTL without the user asking for it.
+    void api.storeFetchCatalog(false).catch(() => {});
   }
   if (isDialogPanelWindow) {
     try {
@@ -4697,6 +5185,11 @@ onMounted(async () => {
     } catch {
       // Settings are optional for the panel; keep going.
     }
+    // The panel window is a dedicated surface: it returns before the shared
+    // `appReady = true` below, so mark it ready here once the theme has been
+    // applied. Otherwise the root `v-if="appReady"` never renders and the
+    // docked panel stays blank.
+    appReady.value = true;
     await setupDialogPanelListeners();
     return;
   }
@@ -5432,6 +5925,12 @@ onUnmounted(() => {
               class="item-grid"
               :class="{ list: layout === 'list', cover: layout === 'cover' }"
             >
+              <div
+                v-if="dragDropIndex !== null"
+                class="drag-placeholder"
+                :style="dragPlaceholderStyle"
+                aria-hidden="true"
+              />
               <button
                 v-for="(x, itemIdx) in sortedItems"
                 :key="x.id"
@@ -5439,6 +5938,7 @@ onUnmounted(() => {
                 :data-item-id="x.id"
                 :data-pocket-id="isPocket(x) ? x.target.replace('pocket://', '') : undefined"
                 :data-kind="makeIcon(x)"
+                :data-display-index="dragDisplayIndex.get(x.id) ?? itemIdx"
                 :data-cover="
                   x.cover_image
                     ? 'custom'
@@ -5447,8 +5947,9 @@ onUnmounted(() => {
                       : 'classic'
                 "
                 :style="
-                  layout === 'cover'
-                    ? {
+                  {
+                    ...(layout === 'cover'
+                      ? {
                         '--cover-h': String(coverHue(x.id)),
                         '--cover-h2': String((coverHue(x.id) + 42) % 360),
                         '--cover-h3': String((coverHue(x.id) + 180) % 360),
@@ -5458,23 +5959,44 @@ onUnmounted(() => {
                         '--cover-classic-dark':
                           coverClassicStopsForCurrent.dark,
                       }
-                    : undefined
+                      : {}),
+                    ...tileShiftStyle(x, itemIdx),
+                  }
                 "
                 :class="{
                   'is-pocket': isPocket(x),
+                  // An existing folder lights up when the dragged icon is over
+                  // it, so it is clear the drop will go inside.
+                  'is-pocket-receiving':
+                    Boolean(draggingItem) &&
+                    draggingItem?.id !== x.id &&
+                    dragOverCollectId === x.id &&
+                    isPocket(x),
+                  // Dragging an icon onto a plain tile turns that tile into a
+                  // folder preview once the dwell confirms, so the user can see
+                  // where the drop lands without every passed tile flashing.
+                  'is-pocket-preview':
+                    Boolean(draggingItem) &&
+                    draggingItem?.id !== x.id &&
+                    dragOverCollectId === x.id &&
+                    !isPocket(x),
                   'is-tool': isTool(x),
                   selected: selectedItemId === x.id,
                   launching: launchingItemId === x.id,
                   'dragging-source': draggingItem?.id === x.id,
+                  'drag-armed':
+                    dragPhase === 'armed' && dragCandidate?.item.id === x.id,
                   'item-reorder-before':
                     Boolean(draggingItem) &&
                     draggingItem?.id !== x.id &&
                     draggingItemOverId === x.id &&
+                    !isPocket(x) &&
                     draggingItemSourceIndex > itemIdx,
                   'item-reorder-after':
                     Boolean(draggingItem) &&
                     draggingItem?.id !== x.id &&
                     draggingItemOverId === x.id &&
+                    !isPocket(x) &&
                     draggingItemSourceIndex >= 0 &&
                     draggingItemSourceIndex < itemIdx,
                 }"
@@ -5519,21 +6041,33 @@ onUnmounted(() => {
                 />
                 <span
                   class="app-icon"
-                  :class="{ 'has-native-icon': Boolean(x.icon) }"
+                  :class="{ 'has-native-icon': Boolean(tileIcon(x)) }"
+                  ><span
+                    v-if="isPocketPreviewTarget(x)"
+                    class="pocket-thumb is-preview"
+                    ><i v-for="p in pocketPreviewEntries(x)" :key="p.id"
+                      ><ItemIcon v-if="tileIcon(p)" :icon="tileIcon(p)" /><b v-else>{{ p.name.charAt(0) }}</b></i
+                    ></span
                   ><ItemIcon
-                    v-if="x.icon"
-                    :icon="x.icon"
+                    v-else-if="tileIcon(x)"
+                    :icon="tileIcon(x)"
                     :alt="x.name"
                   /><span v-else-if="isPocket(x)" class="pocket-thumb"
-                    ><i v-for="p in pocketEntriesOf(x).slice(0, 4)" :key="p.id" :data-preview-id="p.id"
-                      ><ItemIcon v-if="p.icon" :icon="p.icon" /><b v-else>{{ p.name.charAt(0) }}</b></i
+                    ><i
+                      v-for="(p, slot) in pocketPreviewSlots(x)"
+                      :key="p?.id ?? `empty-${slot}`"
+                      :data-preview-id="p?.id"
+                      :class="{ 'is-empty': !p }"
+                      ><template v-if="p"
+                        ><ItemIcon v-if="pocketPreviewIcon(p)" :icon="pocketPreviewIcon(p)" /><Package v-else-if="isTool(p)" /><Globe v-else-if="makeIcon(p) === '网址'" /><Folder v-else-if="makeIcon(p) === '文件夹'" /><AppWindow v-else-if="makeIcon(p) === '应用'" /><NotebookPen v-else-if="makeIcon(p) === '图片'" /><Files v-else /></template
+                      ></i
                     ></span
                   ><Package v-else-if="isTool(x)" class="tool-glyph" /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
                     v-else-if="makeIcon(x) === '文件夹'" /><AppWindow
                     v-else-if="makeIcon(x) === '应用'" /><NotebookPen
                     v-else-if="makeIcon(x) === '图片'" /><Files
                     v-else /><ArrowUpRight
-                    v-if="makeIcon(x) === '网址' && !x.icon"
+                    v-if="makeIcon(x) === '网址' && !tileIcon(x)"
                     class="external" /></span
                 ><strong>{{ x.name }}</strong
                 ><span v-if="layout !== 'grid'" class="item-path">{{
@@ -5590,7 +6124,7 @@ onUnmounted(() => {
           "
         >
           <Settings /></button
-        ><span class="version">{{ t.version_local }}</span>
+        ><span class="version">{{ formatMessage(t.version_local, { version: APP_VERSION }) }}</span>
         <button
           v-if="updateInfo?.has_update"
           type="button"
@@ -5854,16 +6388,29 @@ onUnmounted(() => {
               </div>
               <div class="setting-row">
                 <span class="stack-cell"
-                  >{{ t.cursor_spotlight
-                  }}<small>{{ t.cursor_spotlight_desc }}</small></span
+                  >{{ t.tile_hover_label
+                  }}<small>{{ t.tile_hover_desc }}</small></span
                 >
-                <SpringSwitch
-                  :checked="cursorSpotlight"
-                  :on-label="t.on"
-                  :off-label="t.off"
-                  :aria-label="t.cursor_spotlight"
-                  @toggle="setCursorSpotlight"
-                />
+               </div>
+               <div class="setting-row">
+                 <div class="transition-pick-grid is-full">
+                   <button
+                     v-for="opt in [
+                       { v: 'none', label: t.tile_hover_none, tip: t.tile_hover_none_tip },
+                       { v: 'spotlight', label: t.cursor_spotlight, tip: t.cursor_spotlight_desc },
+                       { v: 'edge-slide', label: t.card_edge_slide, tip: t.card_edge_slide_desc },
+                        { v: 'spin-border', label: t.tile_hover_spin, tip: t.tile_hover_spin_tip },
+                     ]"
+                     :key="opt.v"
+                     type="button"
+                     class="transition-pick"
+                     :class="{ active: tileHoverEffect === opt.v }"
+                     :title="opt.tip"
+                     @click="setTileHoverEffect(opt.v as TileHoverEffect)"
+                   >
+                     {{ opt.label }}
+                   </button>
+                 </div>
               </div>
               <div class="setting-row">
                 <span>{{ t.custom_titlebar }}</span><span>{{ t.custom_titlebar_desc }}</span>
@@ -6986,10 +7533,10 @@ onUnmounted(() => {
           >
             <span
               class="quick-icon-box"
-              :class="{ 'has-native-icon': Boolean(x.icon) }"
+              :class="{ 'has-native-icon': Boolean(tileIcon(x)) }"
               ><ItemIcon
-                v-if="x.icon"
-                :icon="x.icon"
+                v-if="tileIcon(x)"
+                :icon="tileIcon(x)"
                 :alt="x.name"
               /><Globe v-else-if="makeIcon(x) === '网址'" /><Folder
                 v-else-if="makeIcon(x) === '文件夹'" /><AppWindow
@@ -8825,19 +9372,19 @@ onUnmounted(() => {
       </section>
     </div>
     <div
-      v-if="draggingItem"
+      v-if="dragHintItem"
       class="drag-ghost"
       :style="{
         left: draggingItemPos.x + 14 + 'px',
         top: draggingItemPos.y + 14 + 'px',
       }"
     >
-      <strong>{{ draggingItem.name }}</strong>
+      <strong>{{ dragHintItem.name }}</strong>
       <span
         v-if="
           draggingItemTargetIndex !== null &&
           userCategories[draggingItemTargetIndex] &&
-          userCategories[draggingItemTargetIndex] !== draggingItem.category
+          userCategories[draggingItemTargetIndex] !== dragHintItem.category
         "
       >
         {{ formatMessage(t.move_to, { name: translateCategory(userCategories[draggingItemTargetIndex]) }) }}
@@ -8845,13 +9392,41 @@ onUnmounted(() => {
       <span
         v-else-if="
           draggingItemOverId !== null &&
-          draggingItemOverId !== draggingItem.id &&
+          draggingItemOverId !== dragHintItem.id &&
           draggingItemOverName
         "
       >
         {{ formatMessage(draggingItemOverIndex !== null && draggingItemSourceIndex > draggingItemOverIndex ? t.move_before : t.move_after, { name: draggingItemOverName }) }}
       </span>
       <span v-else>{{ t.drag_reorder_hint }}</span>
+    </div>
+    <!-- Floating copy of the dragged tile: the real one stays in the grid
+         (hidden) so its slot is preserved, this one follows the pointer. -->
+    <div
+      v-if="draggingItem"
+      class="drag-float"
+      :style="{
+        left: draggingItemPos.x - dragGrabOffset.x + 'px',
+        top: draggingItemPos.y - dragGrabOffset.y + 'px',
+        width: dragTileSize.w + 'px',
+        height: dragTileSize.h + 'px',
+      }"
+    >
+      <span class="app-icon drag-float-icon" :class="{ 'is-pocket-block': isPocket(draggingItem) }">
+        <span v-if="isPocket(draggingItem)" class="pocket-thumb"
+          ><i v-for="(p, slot) in pocketPreviewSlots(draggingItem)" :key="p?.id ?? `empty-${slot}`" :class="{ 'is-empty': !p }"
+            ><template v-if="p"
+              ><ItemIcon v-if="pocketPreviewIcon(p)" :icon="pocketPreviewIcon(p)" /><Package v-else-if="isTool(p)" /><Globe v-else-if="makeIcon(p) === '网址'" /><Folder v-else-if="makeIcon(p) === '文件夹'" /><AppWindow v-else-if="makeIcon(p) === '应用'" /><NotebookPen v-else-if="makeIcon(p) === '图片'" /><Files v-else /></template
+            ></i
+          ></span
+        ><ItemIcon v-else-if="tileIcon(draggingItem)" :icon="tileIcon(draggingItem)" :alt="draggingItem.name" />
+        <Package v-else-if="isTool(draggingItem)" class="tool-glyph" />
+        <Globe v-else-if="makeIcon(draggingItem) === '网址'" />
+        <Folder v-else-if="makeIcon(draggingItem) === '文件夹'" />
+        <AppWindow v-else-if="makeIcon(draggingItem) === '应用'" />
+        <Files v-else />
+      </span>
+      <strong>{{ draggingItem.name }}</strong>
     </div>
     <div
       v-if="reorderingCategory"

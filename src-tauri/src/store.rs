@@ -418,6 +418,48 @@ impl Store {
         tx.commit().map_err(|e| format!("提交排序事务失败：{e}"))?;
         Ok(())
     }
+    /// Move `id` so that it sits where `anchor` currently is, shifting the
+    /// anchor and everything after it one slot down. Used when dropping an
+    /// icon onto another one turns them into a folder, so the folder appears
+    /// where the target icon was instead of at the front of the list.
+    pub fn move_item_to_anchor(&self, id: i64, anchor: i64) -> Result<(), String> {
+        if id == anchor {
+            return Ok(());
+        }
+        let mut c = self.lock()?;
+        let mut order: Vec<i64> = {
+            let mut q = c
+                .prepare(
+                    "SELECT id FROM item ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, created_at DESC, id DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = q
+                .query_map([], |r| r.get::<_, i64>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            rows
+        };
+        order.retain(|x| *x != id);
+        let at = order
+            .iter()
+            .position(|x| *x == anchor)
+            .map(|p| p + 1)
+            .unwrap_or(order.len());
+        order.insert(at, id);
+        let tx = c
+            .transaction()
+            .map_err(|e| format!("开始排序事务失败：{e}"))?;
+        for (idx, item) in order.iter().enumerate() {
+            tx.execute(
+                "UPDATE item SET sort_order=?1 WHERE id=?2",
+                params![(idx as i64) + 1, item],
+            )
+            .map_err(|e| format!("保存项目排序失败：{e}"))?;
+        }
+        tx.commit().map_err(|e| format!("提交排序事务失败：{e}"))?;
+        Ok(())
+    }
     pub fn add(
         &self,
         name: &str,

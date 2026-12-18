@@ -538,6 +538,17 @@ export const api = {
   async pocketCreate(name: string, category: string, itemIds: number[]): Promise<Pocket> {
     return isTauri() ? invoke<Pocket>("pocket_create", { name, category, itemIds }) : { id: 0, name, category, entries: [] };
   },
+  /** Create a pocket that takes `anchor`'s sort slot (drop-onto-icon). */
+  async pocketCreateAt(
+    name: string,
+    category: string,
+    itemIds: number[],
+    anchor: number | null,
+  ): Promise<Pocket> {
+    return isTauri()
+      ? invoke<Pocket>("pocket_create_at", { name, category, itemIds, anchor })
+      : { id: 0, name, category, entries: [] };
+  },
   async pocketAdd(pocketId: number, itemId: number, position?: number | null): Promise<LauncherItem[]> {
     return isTauri() ? invoke<LauncherItem[]>("pocket_add", { pocketId, itemId, position }) : [];
   },

@@ -24,7 +24,8 @@ function ze(e) {
         id: t.id,
         name: t.name,
         description: t.description,
-        keywords: t.keywords
+        keywords: t.keywords,
+        ...t.icon ? { icon: t.icon } : {}
       }))
     },
     tools: e.tools

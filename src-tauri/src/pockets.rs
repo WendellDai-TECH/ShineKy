@@ -43,6 +43,18 @@ pub fn pocket_create(
     pocket_create_in(&state, &name, &category, &item_ids)
 }
 
+/// Create a pocket that takes the sort slot of `anchor`.
+#[tauri::command]
+pub fn pocket_create_at(
+    name: String,
+    category: String,
+    item_ids: Vec<i64>,
+    anchor: Option<i64>,
+    state: State<'_, Store>,
+) -> Result<Pocket, String> {
+    pocket_create_at_in(&state, &name, &category, &item_ids, anchor)
+}
+
 /// Store-level implementation of [`pocket_create`] (usable without a Tauri
 /// `State`, e.g. from tests and from the store's "place tools" command).
 pub fn pocket_create_in(
@@ -50,6 +62,18 @@ pub fn pocket_create_in(
     name: &str,
     category: &str,
     item_ids: &[i64],
+) -> Result<Pocket, String> {
+    pocket_create_at_in(state, name, category, item_ids, None)
+}
+
+/// Same as [`pocket_create_in`], but the new pocket takes the sort position of
+/// `anchor` (the icon that was dropped onto) instead of the front of the list.
+pub fn pocket_create_at_in(
+    state: &Store,
+    name: &str,
+    category: &str,
+    item_ids: &[i64],
+    anchor: Option<i64>,
 ) -> Result<Pocket, String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 {
@@ -74,6 +98,9 @@ pub fn pocket_create_in(
     for id in item_ids {
         state.pocket_add(pocket.id, *id, order)?;
         order += 1;
+    }
+    if let Some(anchor_id) = anchor {
+        let _ = state.move_item_to_anchor(pocket.id, anchor_id);
     }
     pocket_by_id_in(state, pocket.id)
 }
@@ -249,8 +276,19 @@ fn ensure_pocket(id: i64, state: &Store) -> Result<store::Item, String> {
 pub fn pocket_by_id_in(state: &Store, id: i64) -> Result<Pocket, String> {
     let item = state.by_id(id)?.ok_or("收纳格已不存在")?;
     let items = state.list()?;
+    // Members are loaded straight from the store, so unlike `list_items`
+    // their `icon` is still empty. Resolve it here too, otherwise an icon
+    // that looks right on the board turns into a generic glyph once it is
+    // put into a folder.
+    let mut entries = state.pocket_entries(id)?;
+    for entry in &mut entries {
+        entry.icon = entry
+            .custom_icon
+            .clone()
+            .or_else(|| crate::icon::resolve_item_icon(&entry.kind, &entry.target));
+    }
     Ok(Pocket {
-        entries: state.pocket_entries(id)?,
+        entries,
         id: item.id,
         name: item.name,
         category: item.category,

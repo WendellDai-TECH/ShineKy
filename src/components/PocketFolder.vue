@@ -318,7 +318,7 @@ watch(search, () => (activeIndex.value = 0));
               @drop.prevent="onReorderDrop(x)"
             >
               <span class="pf-icon">
-                <ItemIcon v-if="x.icon" :icon="x.icon" />
+                <ItemIcon v-if="x.custom_icon || x.icon" :icon="x.custom_icon || x.icon" />
                 <FolderOpen v-else-if="x.kind === '文件夹'" />
                 <span v-else class="pf-letter">{{ x.name.charAt(0).toUpperCase() }}</span>
               </span>

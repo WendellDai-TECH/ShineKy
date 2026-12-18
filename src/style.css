@@ -1786,6 +1786,19 @@ body[data-theme="dark"] .primary-button.liquid-glass-btn:hover {
   margin: -4px;
   isolation: isolate;
 }
+/* The empty slot a dragged tile will land in: a dashed outline that shows
+   where the drop would go before the user releases. */
+.item-grid .drag-placeholder {
+  position: absolute;
+  z-index: 0;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 75%, transparent);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+  transition:
+    left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
 .item-tile {
   position: relative;
   z-index: 1;
@@ -1842,6 +1855,81 @@ body[data-theme="dark"] .primary-button.liquid-glass-btn:hover {
   transition: opacity 0.24s ease;
   pointer-events: none;
   z-index: 2;
+}
+/* From Uiverse.io by xopc333 - https://uiverse.io/xopc333/soft-shrimp-30
+   MIT License, Copyright (c) xopc333
+
+   Hover effect: the four border lines grow out from the corners until they
+   meet, then shrink back when the pointer leaves. Painted with four
+   background layers, so it costs no extra elements. */
+body[data-tile-hover="edge-slide"] .item-grid:not(.cover):not(.list) .item-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 0 / 0 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 0 / 0 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 0 100% / 0 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 100% / 0 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 0 0 / 2px 0 no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 0 / 2px 0 no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 0 100% / 2px 0 no-repeat,
+    linear-gradient(var(--accent), var(--accent)) 100% 100% / 2px 0 no-repeat;
+  transition: background-size 0.5s cubic-bezier(0.4, 0, 0.2, 1) 0.05s;
+  z-index: 2;
+}
+body[data-tile-hover="edge-slide"] .item-grid:not(.cover):not(.list) .item-tile:hover::after,
+body[data-tile-hover="edge-slide"] .item-grid:not(.cover):not(.list) .item-tile:focus-visible::after {
+  background-size:
+    51% 2px,
+    51% 2px,
+    51% 2px,
+    51% 2px,
+    2px 51%,
+    2px 51%,
+    2px 51%,
+    2px 51%;
+}
+
+/* From Uiverse.io by bhaveshxrawat - https://uiverse.io/bhaveshxrawat/dangerous-quail-58
+   MIT License, Copyright (c) bhaveshxrawat (Bhavesh Rawat)
+
+   Hover effect: a gradient bar sweeps around the card. The bar is painted as
+   the element's own background and the centre is masked out, so only the rim
+   shows the moving light — same look as the original's rotating `::before`
+   with an inset `::after` cover, without needing a second element. */
+body[data-tile-hover="spin-border"] .item-grid:not(.cover):not(.list) .item-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 2px;
+  background: linear-gradient(
+    var(--band-angle, 0deg),
+    transparent 0deg,
+    transparent 40deg,
+    var(--accent2) 110deg,
+    var(--accent) 180deg,
+    var(--accent2) 250deg,
+    transparent 320deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 2;
+}
+body[data-tile-hover="spin-border"] .item-grid:not(.cover):not(.list) .item-tile:hover::after,
+body[data-tile-hover="spin-border"] .item-grid:not(.cover):not(.list) .item-tile:focus-visible::after {
+  opacity: 1;
+  animation: tile-border-angle 3s linear infinite;
 }
 .item-tile:hover,
 .item-tile:focus-visible {
@@ -2923,9 +3011,86 @@ body[data-theme="dark"] .cover-liquid-glass {
 .item-tile {
   user-select: none;
 }
-.item-tile.dragging-source {
-  opacity: 0.45;
-  transform: scale(0.96);
+/* While dragging, every other tile glides to the slot it now occupies. */
+.item-grid .item-tile {
+  transition:
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.25s ease,
+    border-color 0.25s ease;
+}
+/* Armed (held long enough to drag, not yet moved): the whole card takes on
+   exactly the look it has while being dragged — the same rotating border,
+   the same lifted shadow — so there is no visual jump when the drag starts.
+   The tile keeps its place in the grid, so releasing here is still a click. */
+.item-grid .item-tile.drag-armed {
+  z-index: 30;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: 0 18px 38px rgba(8, 16, 34, 0.45) !important;
+}
+.item-grid .item-tile.drag-armed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: 13px;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--band-angle, 0deg),
+    transparent 0deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 60deg,
+    color-mix(in srgb, var(--accent) 45%, #fff) 110deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 170deg,
+    transparent 230deg,
+    transparent 360deg
+  );
+  /* Same ring geometry and the same gradient stops as `.drag-float`, so the
+     border a tile shows when it is armed lines up exactly with the one it
+     shows while being dragged. */
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: tile-border-angle 2.4s linear infinite;
+  pointer-events: none;
+}
+/* The icon chip becomes the tile's surface, the same way `.drag-float::after`
+   is the surface of the lifted copy. */
+.item-grid .item-tile.drag-armed .app-icon {
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border-color: transparent;
+  backdrop-filter: blur(6px);
+}
+/* Icon and label sit under the band; the band's centre is masked out, so
+   they stay fully visible while only the rim glows. */
+.item-grid .item-tile.drag-armed > .app-icon,
+.item-grid .item-tile.drag-armed > strong {
+  position: relative;
+  z-index: 1;
+}
+/* A folder's card has `box-shadow: none !important`; re-assert the lift so a
+   held folder looks lifted too. */
+.item-grid .item-tile.is-pocket.drag-armed {
+  box-shadow: 0 18px 38px rgba(8, 16, 34, 0.45) !important;
+}
+/* A folder's block is transparent by design, so its surface comes from the
+   3×3 preview itself. */
+.item-grid .item-tile.is-pocket.drag-armed .pocket-thumb {
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  backdrop-filter: blur(6px);
+}
+/* The lifted element: slightly larger, raised and shadowed so it reads as
+   being picked up rather than merely selected. Declared after the base
+   transition so its own timing wins. */
+.item-grid .item-tile.dragging-source {
+  opacity: 0.92;
+  box-shadow:
+    0 14px 30px rgba(8, 16, 34, 0.42),
+    0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+  z-index: 30;
+  transition:
+    box-shadow 0.16s ease;
 }
 .item-tile.item-reorder-before {
   box-shadow: inset 3px 0 0 var(--accent) !important;
@@ -2943,7 +3108,8 @@ body[data-theme="dark"] .cover-liquid-glass {
 }
 .drag-ghost {
   position: fixed;
-  z-index: 40;
+  /* Above the pocket layer (120) so a drag never disappears under it. */
+  z-index: 200;
   pointer-events: none;
   display: flex;
   flex-direction: column;
@@ -2956,6 +3122,93 @@ body[data-theme="dark"] .cover-liquid-glass {
   color: var(--ink);
   box-shadow: 0 10px 26px #0b163033;
   font-size: 12px;
+}
+/* From Uiverse.io by ElSombrero2 - https://uiverse.io/ElSombrero2/tricky-robin-67
+   MIT License, Copyright (c) ElSombrero2 (Rakotondrasoa Nirilala)
+
+   Animated border for a lifted tile. A conic band rotates behind the tile
+   and the tile's own surface covers its centre, so only the 2px rim shows
+   the moving light. It appears while the tile is lifted (armed or dragging)
+   and is gone again once it is put back down. */
+/* Animatable angle for the rotating border band. Registered so the gradient
+   can be animated instead of the element, which would spin the mask too. */
+@property --band-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes tile-border-angle {
+  to {
+    --band-angle: 360deg;
+  }
+}
+.drag-float {
+  position: fixed;
+  z-index: 210;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tile-gap);
+  padding: 7px 6px;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  isolation: isolate;
+  overflow: hidden;
+  box-shadow: 0 18px 38px rgba(8, 16, 34, 0.45);
+}
+/* The rotating light band, oversized so its ends never show inside the
+   rounded corners while it turns. */
+.drag-float::before {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  z-index: -2;
+  background: conic-gradient(
+    from var(--band-angle, 0deg),
+    transparent 0deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 60deg,
+    color-mix(in srgb, var(--accent) 45%, #fff) 110deg,
+    color-mix(in srgb, var(--accent) 55%, transparent) 170deg,
+    transparent 230deg,
+    transparent 360deg
+  );
+  animation: tile-border-angle 2.4s linear infinite;
+}
+/* The tile surface, inset by the rim width so the band shows as a border. */
+.drag-float::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  backdrop-filter: blur(6px);
+}
+/* The tile copy that follows the pointer while the real tile holds its slot. */
+.drag-float-icon {
+  --item-icon-size: calc(var(--tile-icon) - 12px);
+  --item-icon-lucide: calc(var(--tile-icon) - 16px);
+}
+/* A dragged folder keeps its full 3×3 block, sized like it is on the board,
+   so the lifted copy looks identical to the tile it came from. */
+.drag-float .app-icon.is-pocket-block {
+  width: 100%;
+  height: calc(var(--tile-height) - 28px);
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+.drag-float strong {
+  max-width: 100%;
+  font-size: var(--tile-font);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .drag-ghost strong {
   overflow: hidden;
@@ -4817,31 +5070,51 @@ body[data-theme="dark"] .u013-sw {
 }
 
 /* ===== 收纳格 / 工具 tile + 商店入口 ===== */
+/* A folder tile uses exactly the same geometry as a plain icon tile: same
+   card, same chip size, same radius, same label position. Only the content
+   of the chip differs (a 3×3 preview instead of one icon). */
 .item-tile.is-pocket .app-icon {
-  /* The 2×2 preview is the whole icon: drop the chip background and let the
-     thumbnails fill the tile, the way an iOS folder shows its contents. */
-  background: transparent;
-  border-color: transparent;
+  /* Keep the chip's own background and border so it reads like its
+     neighbours; the preview is drawn inside it. */
+  padding: 3px;
 }
 .pocket-thumb {
   display: inline-grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
   gap: 3px;
-  /* Sized to the chip so the tile keeps room for its label. */
-  width: calc(var(--tile-icon) - 6px);
-  height: calc(var(--tile-icon) - 6px);
-  padding: 0;
-  border-radius: calc(var(--tile-radius) * 0.5);
-  background: color-mix(in srgb, var(--paper) 50%, transparent);
+  /* Fill the chip; the chip's padding supplies the air around the previews. */
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--tile-radius) * 0.7);
+  background: color-mix(in srgb, var(--paper) 55%, transparent);
 }
 .pocket-thumb i {
   display: grid;
   place-items: center;
   border-radius: calc(var(--tile-radius) * 0.4);
-  background: color-mix(in srgb, var(--ink) 12%, var(--paper));
+  /* Transparent, like the tile outside: the folder is a window onto the
+     icons, not a grid of grey chips. */
+  background: transparent;
   overflow: hidden;
   font-style: normal;
+  /* A preview cell is a ninth of the folder block, so the icon has to be
+     sized for the cell rather than inheriting the chip's larger metrics.
+     Slightly under 100% leaves air between neighbours. */
+  --item-icon-size: 92%;
+  --item-icon-lucide: 92%;
+}
+/* Fallback glyphs (folder, app window, file…) fill the cell like real icons
+   do, so a folder of mixed items still reads as a uniform grid. */
+.pocket-thumb i svg {
+  width: var(--item-icon-lucide);
+  height: var(--item-icon-lucide);
+  color: var(--accent);
+  stroke-width: 1.7;
+}
+/* Unused slots only hold the grid in place; they paint nothing. */
+.pocket-thumb i.is-empty {
+  background: transparent;
 }
 .pocket-thumb img {
   width: 100%;
@@ -4849,21 +5122,41 @@ body[data-theme="dark"] .u013-sw {
   object-fit: cover;
   border-radius: inherit;
 }
+/* While an icon is dragged over a plain tile, that tile previews the folder
+   it would become: same 2×2 layout as a real pocket, so the two read alike. */
+.item-tile.is-pocket-preview .app-icon {
+  background: color-mix(in srgb, var(--paper) 50%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+/* An existing folder signals that it will accept the drop. */
+.item-tile.is-pocket-receiving .app-icon {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.item-tile.is-pocket-receiving .pocket-thumb {
+  transform: scale(1.06);
+  transition: transform 0.16s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.item-tile.is-pocket-preview .pocket-thumb {
+  width: 100%;
+  height: 100%;
+  animation: pocket-preview-pop 0.18s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+@keyframes pocket-preview-pop {
+  from {
+    transform: scale(0.86);
+    opacity: 0.4;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
 .pocket-thumb b {
   font-size: 0.82em;
   font-weight: 700;
   color: var(--accent);
-}
-.item-tile.is-pocket::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 4px;
-  width: 14px;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 35%, transparent);
-  transform: translateX(-50%);
 }
 .tool-glyph {
   color: var(--accent);
