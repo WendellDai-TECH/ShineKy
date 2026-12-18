@@ -21,3 +21,4 @@ docs/
 /ShineKy-v*-windows-x64*
 /SHA256SUMS.txt
 /release-stage*/
+/release/*.exe
