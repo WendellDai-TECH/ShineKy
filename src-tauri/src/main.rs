@@ -3707,6 +3707,54 @@ fn main() {
                 menu::{Menu, MenuItem},
                 tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
             };
+            // Guard against a build that still points at the Vite dev server.
+            //
+            // `tauri build` replaces `devUrl` with the embedded `frontendDist`,
+            // but a bare `cargo build --release` leaves `devUrl` in place, so
+            // the app opens `http://127.0.0.1:1420` and shows "connection
+            // refused" on a machine that is not running Vite.
+            //
+            // A refused connection never fires a page-load event, so the only
+            // reliable signal is time: poll the webview's URL for ~10s and, if
+            // it never reaches the bundled origin, navigate there by absolute
+            // URL. A healthy build returns on the first poll and never
+            // redirects.
+            //
+            // This cannot rescue a build that has no embedded frontend at all
+            // (a bare `cargo build --release`); `scripts/verify-bundle.mjs`
+            // exists to stop that from shipping. It covers the other case: a
+            // correctly bundled build whose window was pointed somewhere else.
+            //
+            // Only the release path is guarded: in a real dev build the dev
+            // server is the intended target.
+            #[cfg(not(debug_assertions))]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    for _ in 0..40 {
+                        std::thread::sleep(std::time::Duration::from_millis(250));
+                        let Some(main) = handle.get_webview_window("main") else {
+                            return;
+                        };
+                        let url = main.url().map(|u| u.to_string()).unwrap_or_default();
+                        let embedded = url.starts_with("tauri://")
+                            || url.starts_with("http://tauri.localhost")
+                            || url.starts_with("https://tauri.localhost");
+                        if embedded {
+                            return;
+                        }
+                    }
+                    let Some(main) = handle.get_webview_window("main") else {
+                        return;
+                    };
+                    eprintln!("shineky: bundled assets did not load in time; redirecting to the embedded origin");
+                    // Absolute, because a relative URL would resolve against the
+                    // very devUrl we are trying to escape.
+                    let _ = main.eval(
+                        "window.location.replace('http://tauri.localhost/index.html');",
+                    );
+                });
+            }
             #[cfg(windows)]
             {
                 // Hide the main window when it loses focus, if the user turned

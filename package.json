@@ -13,7 +13,8 @@
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vue-tsc --noEmit && vite build",
     "tauri": "tauri",
-    "desktop": "tauri build --no-bundle"
+    "desktop": "tauri build --no-bundle && node scripts/verify-bundle.mjs src-tauri/target/release/shineky.exe",
+    "verify:bundle": "node scripts/verify-bundle.mjs src-tauri/target/release/shineky.exe"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

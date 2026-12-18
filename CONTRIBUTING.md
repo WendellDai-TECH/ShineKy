@@ -24,6 +24,12 @@ If your change affects native Windows shell behavior, tray/hotkeys, or desktop p
 npm run desktop
 ```
 
+Never build a release with a bare `cargo build --release`: Tauri only swaps
+`devUrl` for the embedded frontend during `tauri build`, so a bare cargo build
+ships an executable that tries to reach the Vite dev server. `npm run desktop`
+runs `scripts/verify-bundle.mjs` afterwards and fails if the frontend is
+missing. The full checklist lives in [RELEASING.md](RELEASING.md).
+
 ## Guidelines
 
 - Keep all user file operations non-destructive. Removing a launcher record or icon directory must never move or delete original files on disk.
