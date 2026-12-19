@@ -955,20 +955,20 @@
         </div>
         <h1 data-i18n="hero_title">按 Alt+Space，双窗协同闪启一切</h1>
         <p class="hero-sub" data-i18n="hero_sub">
-          基于 Tauri 2、Rust 与 Vue 3 构建的轻量 Windows 快速启动器。串联分类启动板、Everything 全盘检索、网络搜索、可见终端，以及资源管理器选中即按双击 Space 弹出的多格式文件预览。
+          基于 Tauri 2、Rust 与 Vue 3 构建的轻量 Windows 快速启动器。串联分类启动板、Everything 全盘检索、网络搜索与可见终端；在资源管理器选中文件后双击 Space，即可像 macOS Quick Look 一样秒开预览——覆盖 112 种格式，不启动关联程序、不改文件。
         </p>
         <div class="cta-row">
           <a
             id="primaryDownload"
             class="btn-primary"
-            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64-portable.zip"
+            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.5/ShineKy-v0.2.5-windows-x64.exe"
             data-i18n="cta_zip"
-            >下载免安装压缩包 v0.2.0</a
+            >下载免安装版 v0.2.5</a
           >
           <a
             id="exeDownload"
             class="btn-secondary"
-            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64.exe"
+            href="https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.5/ShineKy-v0.2.5-windows-x64.exe"
             data-i18n="cta_exe"
             >单文件直下 (.exe)</a
           >
@@ -994,7 +994,7 @@
           </div>
         </div>
         <div class="hero-meta" id="releaseMeta" data-i18n="hero_meta">
-          最新版本 v0.2.0 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0
+          最新版本 v0.2.5 · Windows 10 / 11 (x64) · 复用系统 WebView2 · GNU GPL-3.0
         </div>
         <div class="demo-stage">
           <div class="demo-toolbar">
@@ -1177,7 +1177,7 @@
         </div>
         <div class="metrics">
           <div class="metric-card">
-            <strong>29.6 MB</strong>
+          <strong>39.3 MB</strong>
             <span data-i18n="m_size">免安装压缩包体积</span>
           </div>
           <div class="metric-card">
@@ -1197,7 +1197,7 @@
             <span data-i18n="m_tests">Rust 自动化单元测试</span>
           </div>
           <div class="metric-card">
-            <strong>11+</strong>
+          <strong>112</strong>
             <span data-i18n="m_preview">可预览文件与内容类型</span>
           </div>
           <div class="metric-card">
@@ -1281,16 +1281,14 @@
             </p>
           </article>
           <article class="card">
-            <h3 data-i18n="f10_t">全局快捷文件预览</h3>
+            <h3 data-i18n="f10_t">类 macOS Quick Look 全局预览</h3>
             <p data-i18n="f10_d">
-              在资源管理器或桌面选中文件/文件夹后默认双击 Space（可改为任意组合键或双击键），弹出独立预览窗；失焦自动隐藏，图钉可固定置顶。
-            </p>
+              在资源管理器或桌面选中文件/文件夹后默认双击 Space（可改为任意组合键或双击键），像 macOS 的 Quick Look 一样秒开独立预览窗——不启动关联程序、不修改文件。支持 112 种格式 / 12 大类；失焦自动隐藏，图钉可固定置顶。</p>
           </article>
           <article class="card">
-            <h3 data-i18n="f11_t">PDF / Office / CSV / 压缩包预览</h3>
+            <h3 data-i18n="f11_t">112 种格式：Office / PDF / 代码 / 压缩包</h3>
             <p data-i18n="f11_d">
-              内置图片、文本代码、Markdown、PDF、音视频、字体与文件夹渲染；docx/xlsx/pptx 本地解析，CSV 按 Excel 网格展示，ZIP/7z 以详细信息列表浏览，不发网络请求、不依赖 Office。
-            </p>
+              图片 10 种、代码 40 种（语法高亮）、文本 16 种、Markdown、PDF、Office 12 种（docx/xlsx/pptx 及宏/模板变体）、CSV 类 Excel 网格、压缩包 9 种（ZIP 原生，7z/rar/tar 经本机 7-Zip）、字体 5 种、音频 8 种、视频 5 种、文件夹与二进制信息。全程本地解析，不发网络请求、不依赖 Office。</p>
           </article>
           <article class="card">
             <h3 data-i18n="f12_t">安全隔离与多窗协同</h3>
@@ -1477,8 +1475,8 @@
           badge: "开源 · 免费 · 免安装 · GNU GPL-3.0",
           hero_title: "按 Alt+Space，双窗协同闪启一切",
           hero_sub:
-            "基于 Tauri 2、Rust 与 Vue 3 构建的轻量 Windows 快速启动器。串联分类启动板、Everything 全盘检索、网络搜索、可见终端，以及资源管理器选中即按双击 Space 弹出的多格式文件预览。",
-          cta_zip: "下载免安装压缩包 {tag}",
+            "基于 Tauri 2、Rust 与 Vue 3 构建的轻量 Windows 快速启动器。串联分类启动板、Everything 全盘检索、网络搜索与可见终端；在资源管理器选中文件后双击 Space，即可像 macOS Quick Look 一样秒开预览——覆盖 112 种格式，不启动关联程序、不改文件。",
+          cta_zip: "下载免安装版 {tag}",
           cta_exe: "单文件直下 (.exe)",
           cta_source: "查看 {source} 源码",
           source_label: "下载通道",
@@ -1545,10 +1543,10 @@
           f8_d: "数据保存在 %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db，自动平滑迁移旧表；移除记录绝不删除硬盘原文件，自定义 %环境变量% 与恢复前自动快照保护本机数据。代码以 GNU GPL-3.0 开源，零遥测、零登录账号。",
           f9_t: "7 种界面语言，跟随系统",
           f9_d: "内置简体中文、English、日本語、한국어、Deutsch、Español、Français，默认跟随系统语言，也可在设置中手动固定；项目名称、分类与路径等个人数据保持原样不翻译。",
-          f10_t: "全局快捷文件预览",
-          f10_d: "在资源管理器或桌面选中文件/文件夹后默认双击 Space（可改为任意组合键或双击键），弹出独立预览窗；失焦自动隐藏，图钉可固定置顶。",
-          f11_t: "PDF / Office / CSV / 压缩包预览",
-          f11_d: "内置图片、文本代码、Markdown、PDF、音视频、字体与文件夹渲染；docx/xlsx/pptx 本地解析，CSV 按 Excel 网格展示，ZIP/7z 以详细信息列表浏览，不发网络请求、不依赖 Office。",
+          f10_t: "类 macOS Quick Look 全局预览",
+          f10_d: "在资源管理器或桌面选中文件/文件夹后默认双击 Space（可改为任意组合键或双击键），像 macOS 的 Quick Look 一样秒开独立预览窗——不启动关联程序、不修改文件。支持 112 种格式 / 12 大类；失焦自动隐藏，图钉可固定置顶。",
+          f11_t: "112 种格式：Office / PDF / 代码 / 压缩包",
+          f11_d: "图片 10 种、代码 40 种（语法高亮）、文本 16 种、Markdown、PDF、Office 12 种（docx/xlsx/pptx 及宏/模板变体）、CSV 类 Excel 网格、压缩包 9 种（ZIP 原生，7z/rar/tar 经本机 7-Zip）、字体 5 种、音频 8 种、视频 5 种、文件夹与二进制信息。全程本地解析，不发网络请求、不依赖 Office。",
           f12_t: "安全隔离与多窗协同",
           f12_d: "每个预览窗拥有独立只读资源白名单、可执行扩展名拒绝列表与范围请求支持；固定窗口不替换内容，继续预览自动新建窗口，聚焦按 Esc 即释放。",
           sc_title: "快捷键与使用说明",
@@ -1599,8 +1597,8 @@
           badge: "オープンソース · 無料 · ポータブル · GNU GPL-3.0",
           hero_title: "Alt+Space で、すべてを素早く起動。",
           hero_sub:
-            "Tauri 2、Rust、Vue 3 で構築された軽量 Windows クイックランチャー。カテゴリボード、Everything IPC、ウェブ検索、ターミナルに加え、エクスプローラーの選択項目を Space 2 回で開く多形式ファイルプレビューを搭載。",
-          cta_zip: "ポータブル ZIP {tag} をダウンロード",
+            "Tauri 2、Rust、Vue 3 で構築された軽量 Windows クイックランチャー。カテゴリボード、Everything IPC、ウェブ検索、ターミナルに加え、エクスプローラーで選んだファイルを Space 2 回で macOS の Quick Look のように即プレビュー——112 形式対応、アプリを起動せずファイルも変更しません。",
+          cta_zip: "ポータブル版 {tag} をダウンロード",
           cta_exe: "単体 EXE をダウンロード",
           cta_source: "{source} のソースコードを見る",
           source_label: "ダウンロード元",
@@ -1667,10 +1665,10 @@
           f8_d: "データは %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db に保存され、旧テーブルを自動移行します。項目を削除しても元ファイルは削除せず、カスタム %環境変数% と復元前の自動スナップショットでデータを保護します。GNU GPL-3.0 で公開、テレメトリなし、アカウント不要。",
           f9_t: "7 言語対応、システム連動",
           f9_d: "簡体字中国語、English、日本語、한국어、Deutsch、Español、Français を内蔵。既定ではシステム言語に従い、設定で固定も可能。項目名・カテゴリ・パスなどの個人データは翻訳されません。",
-          f10_t: "グローバル即時ファイルプレビュー",
-          f10_d: "エクスプローラーやデスクトップでファイル/フォルダーを選び Space を 2 回押す（任意の組合せキー・ダブルタップに変更可）と独立プレビュー窓が開き、フォーカス喪失で自動非表示、ピンで最前面固定できます。",
-          f11_t: "PDF・Office・CSV・アーカイブ対応",
-          f11_d: "画像、コードハイライト、Markdown、PDF、音声/動画、フォント、フォルダーを内蔵表示。docx/xlsx/pptx をローカル解析し、CSV は Excel 風グリッド、ZIP/7z は詳細リストで閲覧。Office 不要・ネットワーク不要です。",
+          f10_t: "Quick Look-style Global Preview",
+          f10_d: "Select a file or folder in Explorer or on the desktop and double-tap Space (recordable to any chord or double-tap key) to open an instant preview window the way macOS Quick Look does — no launch, no file changes. 112 formats across 12 categories; auto-hide on blur, pin to keep on top.",
+          f11_t: "112 形式対応：Office・PDF・コード・アーカイブ",
+          f11_d: "画像 10 種、コード 40 種（シンタックスハイライト）、テキスト 16 種、Markdown、PDF、Office 12 種（docx/xlsx/pptx とマクロ/テンプレート変種）、CSV は Excel 風グリッド、アーカイブ 9 種（ZIP はネイティブ、7z/rar/tar はローカル 7-Zip）、フォント 5 種、音声 8 種、動画 5 種、フォルダーとバイナリ情報。すべてローカル解析で、ネットワーク不要・Office 不要。",
           f12_t: "安全なマルチウィンドウ分離",
           f12_d: "各プレビュー窓は読み取り専用の個別許可リスト、実行拡張子の拒否、範囲リクエストに対応。固定窓は内容を保持し、追加プレビューは新しい窓で開き、Esc で解放します。",
           sc_title: "ショートカットと使い方",
@@ -1721,8 +1719,8 @@
           badge: "오픈소스 · 무료 · 포터블 · GNU GPL-3.0",
           hero_title: "Alt+Space 한 번으로 모든 것을 빠르게.",
           hero_sub:
-            "Tauri 2, Rust, Vue 3로 구축한 가벼운 Windows 빠른 실행 도구입니다. 카테고리 보드, Everything IPC, 웹 검색, 터미널에 더해 탐색기 선택 항목을 Space 두 번으로 여는 다중 형식 파일 미리보기를 제공합니다.",
-          cta_zip: "포터블 ZIP {tag} 다운로드",
+            "Tauri 2, Rust, Vue 3로 구축된 가벼운 Windows 퀵 런처입니다. 카테고리 보드, Everything IPC, 웹 검색, 터미널에 더해 탐색기에서 파일을 선택하고 Space를 두 번 누르면 macOS Quick Look처럼 즉시 미리보기 — 112개 형식 지원, 프로그램을 실행하지 않고 파일도 수정하지 않습니다.",
+          cta_zip: "포터블 버전 {tag} 다운로드",
           cta_exe: "단일 EXE 다운로드",
           cta_source: "{source} 소스 코드 보기",
           source_label: "다운로드 채널",
@@ -1789,10 +1787,10 @@
           f8_d: "데이터는 %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db에 저장되며 이전 테이블을 자동 마이그레이션합니다. 항목을 제거해도 원본 파일은 삭제하지 않으며, 사용자 지정 %환경변수%와 복원 전 자동 스냅샷으로 데이터를 보호합니다. GNU GPL-3.0 오픈소스, 텔레메트리 없음, 계정 불필요.",
           f9_t: "7개 언어 지원, 시스템 연동",
           f9_d: "简体中文、English、日本語、한국어、Deutsch、Español、Français를 내장하며 기본적으로 시스템 언어를 따르고 설정에서 고정할 수 있습니다. 항목 이름, 카테고리, 경로 등 개인 데이터는 번역되지 않습니다.",
-          f10_t: "전역 즉시 파일 미리보기",
-          f10_d: "탐색기나 바탕 화면에서 파일/폴더를 선택하고 Space를 두 번 누르면(임의 조합키·더블 탭으로 변경 가능) 독립 미리보기 창이 열리며, 포커스 상실 시 자동 숨김과 고정 최상위 표시를 지원합니다.",
-          f11_t: "PDF·Office·CSV·압축 파일 미리보기",
-          f11_d: "이미지, 코드 강조, Markdown, PDF, 오디오/비디오, 글꼴, 폴더를 내장 렌더링합니다. docx/xlsx/pptx는 로컬에서 분석하고 CSV는 Excel 스타일 표, ZIP/7z는 상세 목록으로 보여 주며 Office 설치나 네트워크가 필요 없습니다.",
+          f10_t: "Quick Look 風グローバルプレビュー",
+          f10_d: "エクスプローラーやデスクトップでファイル/フォルダーを選び Space を 2 回押す（任意の組合せキー・ダブルタップに変更可）と、macOS の Quick Look のように独立プレビュー窓が即座に開きます。関連アプリを起動せず、ファイルも変更しません。112 形式・12 カテゴリに対応。フォーカス喪失で自動非表示、ピンで最前面固定。",
+          f11_t: "112개 형식: Office / PDF / 코드 / 압축 파일",
+          f11_d: "이미지 10종, 코드 40종(구문 강조), 텍스트 16종, Markdown, PDF, Office 12종(docx/xlsx/pptx 및 매크로/템플릿 변형), CSV Excel 스타일 표, 압축 파일 9종(ZIP 네이티브, 7z/rar/tar은 로컬 7-Zip), 글꼴 5종, 오디오 8종, 동영상 5종, 폴더 및 바이너리 정보. 전부 로컬에서 분석하며 네트워크나 Office가 필요 없습니다.",
           f12_t: "격리된 다중 창 미리보기",
           f12_d: "각 미리보기 창은 읽기 전용 자산 허용 목록, 실행 파일 확장자 거부, 바이트 범위 요청을 지원합니다. 고정 창은 내용을 유지하고 추가 미리보기는 새 창에서 열리며 Esc로 해제합니다.",
           sc_title: "단축키와 사용 방법",
@@ -1843,8 +1841,8 @@
           badge: "Open Source · Kostenlos · Portable · GNU GPL-3.0",
           hero_title: "Alt+Space drücken. Alles sauber starten.",
           hero_sub:
-            "Ein leichtgewichtiger, lokaler Windows-Schnellstarter mit Tauri 2, Rust und Vue 3. Kombiniert Kategorie-Board, Everything-IPC, Websuche und Terminal mit einer Multiformat-Dateivorschau per doppeltem Leertaste auf die Explorer-Auswahl.",
-          cta_zip: "Portables ZIP {tag} herunterladen",
+            "Leichter Windows-Schnellstarter auf Basis von Tauri 2, Rust und Vue 3. Verbindet Kategorie-Boards, Everything-IPC, Websuche und Terminal; eine im Explorer ausgewählte Datei öffnet per doppeltem Space wie bei macOS Quick Look sofort in der Vorschau — 112 Formate, kein Programmstart, keine Dateiänderung.",
+          cta_zip: "Portable Build {tag} herunterladen",
           cta_exe: "Einzelne EXE herunterladen",
           cta_source: "{source}-Quellcode ansehen",
           source_label: "Download-Kanal",
@@ -1911,10 +1909,10 @@
           f8_d: "Daten liegen in %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db mit automatischer Migration alter Tabellen; Entfernen löscht nie Originaldateien, eigene %Variablen% und Snapshots vor der Wiederherstellung schützen lokale Daten. Open Source unter GNU GPL-3.0, ohne Telemetrie, ohne Konto.",
           f9_t: "7 Oberflächensprachen, systemnah",
           f9_d: "简体中文, English, 日本語, 한국어, Deutsch, Español und Français sind integriert, folgen standardmäßig der Systemsprache und lassen sich in den Einstellungen festlegen. Persönliche Daten wie Eintragsnamen, Kategorien und Pfade werden nie übersetzt.",
-          f10_t: "Globale Sofort-Dateivorschau",
-          f10_d: "Datei oder Ordner im Explorer bzw. Desktop auswählen und Space zweimal drücken (beliebige Tastenkombination oder Doppeltipp aufnehmbar) öffnet ein eigenständiges Vorschaufenster mit Auto-Ausblenden bei Fokusverlust und Anheft-Schalter für Always-on-top.",
-          f11_t: "PDF-, Office-, CSV- und Archivvorschau",
-          f11_d: "Integrierte Darstellung für Bilder, hervorgehobenen Text/Code, Markdown, PDF, Audio/Video, Schriftarten und Ordner; lokale docx/xlsx/pptx-Analyse, Excel-artige CSV-Raster und ZIP/7z-Detailisten mit Ordnernavigation – ohne Office und ohne Netzwerk.",
+          f10_t: "Quick Look 스타일 전역 미리보기",
+          f10_d: "탐색기나 바탕 화면에서 파일/폴더를 선택하고 Space를 두 번 누르면(임의 조합키·더블 탭으로 변경 가능) macOS Quick Look처럼 독립 미리보기 창이 즉시 열립니다. 프로그램을 실행하지 않고 파일도 수정하지 않습니다. 112개 형식 / 12개 카테고리 지원. 포커스 상실 시 자동 숨김, 고정 최상위 표시.",
+          f11_t: "112 Formate: Office / PDF / Code / Archive",
+          f11_d: "Bilder 10, Code 40 (mit Syntaxhervorhebung), Text 16, Markdown, PDF, Office 12 (docx/xlsx/pptx samt Makro-/Template-Varianten), CSV als Excel-artiges Raster, Archive 9 (ZIP nativ, 7z/rar/tar über ein lokales 7-Zip), Schriften 5, Audio 8, Video 5, Ordner und Binärdatei-Infos. Vollständig lokale Analyse, kein Netzwerk, kein Office nötig.",
           f12_t: "Isolierte Mehrfenster-Vorschau",
           f12_d: "Jedes Vorschaufenster besitzt eine schreibgeschützte Asset-Allowlist, eine Sperrliste für ausführbare Endungen und Byte-Range-Unterstützung; angeheftete Fenster behalten ihren Inhalt, weitere Vorschauen öffnen in neuen Fenstern und Esc löst das fokussierte Fenster.",
           sc_title: "Tastenkürzel & Verwendung",
@@ -1965,8 +1963,8 @@
           badge: "Código abierto · Gratis · Portable · GNU GPL-3.0",
           hero_title: "Pulsa Alt+Space. Lanza todo con limpieza.",
           hero_sub:
-            "Un lanzador rápido de Windows, ligero y local, construido con Tauri 2, Rust y Vue 3. Combina tablero por categorías, Everything IPC, motores web y terminal con vista previa multiformato al pulsar dos veces Espacio sobre la selección del Explorador.",
-          cta_zip: "Descargar ZIP portable {tag}",
+            "Lanceur Windows léger construit avec Tauri 2, Rust et Vue 3. Relie les tableaux de catégories, la recherche Everything, le web et le terminal ; un fichier sélectionné dans l’Explorateur s’ouvre en aperçu par double Espace comme le Quick Look de macOS — 112 formats, sans lancer de programme ni modifier le fichier.",
+          cta_zip: "Descargar versión portable {tag}",
           cta_exe: "Descargar EXE individual",
           cta_source: "Ver código fuente en {source}",
           source_label: "Canal de descarga",
@@ -2033,10 +2031,10 @@
           f8_d: "Los datos se guardan en %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db con migración automática de tablas antiguas; quitar entradas nunca elimina archivos originales, y las %variables% personalizadas y las instantáneas previas protegen sus datos. Código abierto bajo GNU GPL-3.0, sin telemetría ni cuenta.",
           f9_t: "7 idiomas de interfaz, según el sistema",
           f9_d: "简体中文, English, 日本語, 한국어, Deutsch, Español y Français integrados; siguen el idioma del sistema por defecto y pueden fijarse en Configuración. Los datos personales como nombres de elementos, categorías y rutas nunca se traducen.",
-          f10_t: "Vista previa global instantánea",
-          f10_d: "Selecciona un archivo o carpeta en el Explorador o escritorio y pulsa Espacio dos veces (o graba cualquier combinación / doble pulsación) para abrir una ventana independiente, con ocultación automática al perder foco y botón de fijar siempre encima.",
-          f11_t: "Vistas PDF, Office, CSV y archivos comprimidos",
-          f11_d: "Renderizadores integrados para imágenes, texto/código resaltado, Markdown, PDF, audio/vídeo, fuentes y carpetas; análisis local de docx/xlsx/pptx, tablas CSV estilo Excel y listas detalladas ZIP/7z con navegación de carpetas, sin Office ni red.",
+          f10_t: "Quick Look-artige globale Vorschau",
+          f10_d: "Datei oder Ordner im Explorer bzw. auf dem Desktop auswählen und Space zweimal drücken (auf jede Kombination oder Doppeltipp umlegbar) öffnet sofort ein eigenständiges Vorschaufenster wie bei macOS Quick Look — kein Programmstart, keine Dateiänderung. 112 Formate in 12 Kategorien; Auto-Ausblenden bei Fokusverlust, Anheften für Always-on-top.",
+          f11_t: "112 formatos: Office / PDF / código / archivos comprimidos",
+          f11_d: "Imágenes 10, código 40 (con resaltado de sintaxis), texto 16, Markdown, PDF, Office 12 (docx/xlsx/pptx y variantes macro/plantilla), CSV como cuadrícula tipo Excel, archivos comprimidos 9 (ZIP nativo, 7z/rar/tar mediante 7-Zip local), fuentes 5, audio 8, vídeo 5, carpetas e información binaria. Todo analizado localmente, sin red ni Office.",
           f12_t: "Vista previa aislada en varias ventanas",
           f12_d: "Cada ventana tiene su propia lista blanca de recursos de solo lectura, lista de extensiones ejecutables bloqueadas y soporte de rangos; las ventanas fijadas conservan su contenido, las nuevas vistas abren otra ventana y Esc libera la enfocada.",
           sc_title: "Atajos y uso",
@@ -2087,8 +2085,8 @@
           badge: "Open source · Gratuit · Portable · GNU GPL-3.0",
           hero_title: "Alt+Space. Lancez tout, proprement.",
           hero_sub:
-            "Un lanceur rapide Windows léger et local, construit avec Tauri 2, Rust et Vue 3. Associe tableau par catégories, Everything IPC, moteurs web et terminal à un aperçu multifichier ouvert par double appui sur Espace dans l'Explorateur.",
-          cta_zip: "Télécharger le ZIP portable {tag}",
+            "Lanzador rápido de Windows ligero construido con Tauri 2, Rust y Vue 3. Conecta tableros de categorías, Everything, búsqueda web y terminal; un archivo seleccionado en el Explorador se abre en vista previa con doble Espacio como el Quick Look de macOS — 112 formatos, sin iniciar programas ni modificar el archivo.",
+          cta_zip: "Télécharger la version portable {tag}",
           cta_exe: "Télécharger l'EXE seul",
           cta_source: "Voir le code source sur {source}",
           source_label: "Canal de téléchargement",
@@ -2155,10 +2153,10 @@
           f8_d: "Les données sont stockées dans %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db avec migration automatique des anciennes tables ; retirer une entrée ne supprime jamais les fichiers d'origine, et les %variables% personnalisées ainsi que les instantanés avant restauration protègent vos données. Open source sous GNU GPL-3.0, sans télémétrie ni compte.",
           f9_t: "7 langues d'interface, selon le système",
           f9_d: "简体中文, English, 日本語, 한국어, Deutsch, Español et Français sont intégrées, suivent par défaut la langue du système et peuvent être fixées dans les paramètres. Les données personnelles telles que noms d'éléments, catégories et chemins ne sont jamais traduites.",
-          f10_t: "Aperçu instantané global de fichiers",
-          f10_d: "Sélectionnez un fichier ou dossier dans l'Explorateur ou sur le Bureau puis appuyez deux fois sur Espace (ou enregistrez n'importe quel raccourci / double appui) pour ouvrir une fenêtre d'aperçu indépendante, avec masquage automatique à la perte de focus et bouton d'épinglage au premier plan.",
-          f11_t: "Aperçus PDF, Office, CSV et archives",
-          f11_d: "Rendu intégré pour images, texte/code coloré, Markdown, PDF, audio/vidéo, polices et dossiers ; analyse locale docx/xlsx/pptx, grilles CSV façon Excel et listes détaillées ZIP/7z avec navigation par dossiers, sans Office ni réseau.",
+          f10_t: "Aperçu global façon Quick Look",
+          f10_d: "Sélectionnez un fichier ou un dossier dans l'Explorateur ou sur le Bureau et appuyez deux fois sur Espace (enregistrable sur toute combinaison ou double-touche) pour ouvrir instantanément une fenêtre d'aperçu comme le Quick Look de macOS — sans lancer de programme ni modifier le fichier. 112 formats en 12 catégories ; masquage automatique en cas de perte de focus, épingle pour garder au-dessus.",
+          f11_t: "112 formats : Office / PDF / code / archives",
+          f11_d: "Images 10, code 40 (avec coloration syntaxique), texte 16, Markdown, PDF, Office 12 (docx/xlsx/pptx et variantes macro/modèle), CSV en grille type Excel, archives 9 (ZIP natif, 7z/rar/tar via 7-Zip local), polices 5, audio 8, vidéo 5, dossiers et informations binaires. Analyse entièrement locale, sans réseau ni Office.",
           f12_t: "Aperçu isolé multi-fenêtres",
           f12_d: "Chaque fenêtre dispose de sa propre liste blanche en lecture seule, d'une liste d'extensions exécutables refusées et du support des plages d'octets ; les fenêtres épinglées gardent leur contenu, les aperçus suivants s'ouvrent dans de nouvelles fenêtres et Échap libère celle qui a le focus.",
           sc_title: "Raccourcis et utilisation",
@@ -2209,8 +2207,8 @@
           badge: "Open Source · Free · Portable · GNU GPL-3.0",
           hero_title: "Press Alt+Space. Launch Everything Cleanly.",
           hero_sub:
-            "A lightweight, local-first Windows quick launcher built with Tauri 2, Rust, and Vue 3. Combine a categorized board, Everything IPC indexing, web engines and a visible terminal with instant multi-format file previews triggered by double-tapping Space on an Explorer selection.",
-          cta_zip: "Download Portable ZIP {tag}",
+            "A lightweight Windows quick launcher built with Tauri 2, Rust and Vue 3. It ties together category boards, Everything search, web search and a terminal; select a file in Explorer and double-tap Space to preview it like macOS Quick Look — 112 formats, no launch, no file changes.",
+          cta_zip: "Download Portable Build {tag}",
           cta_exe: "Direct Single EXE",
           cta_source: "View {source} Source",
           source_label: "Download Channel",
@@ -2278,10 +2276,10 @@
           f8_d: "Data lives in %LOCALAPPDATA%\\\\ShineKy\\\\shineky.db with automatic legacy table migration; removing an entry never deletes the original file, and custom %VARS% plus pre-restore snapshots protect local data. Open source under GNU GPL-3.0, zero telemetry, no account.",
           f9_t: "7 interface languages, system-aware",
           f9_d: "Built-in 简体中文, English, 日本語, 한국어, Deutsch, Español and Français follow the OS language by default and can be pinned in Settings. Personal data such as item names, categories and paths is never translated.",
-          f10_t: "Global Instant File Preview",
-          f10_d: "Select a file or folder in Explorer or the desktop and double-tap Space (or record any chord / double-tap key) to open a standalone preview window, with auto-hide on blur and a pin-to-top toggle.",
-          f11_t: "PDF, Office, CSV & Archive Previews",
-          f11_d: "Built-in renderers for images, highlighted text/code, Markdown, PDF, audio/video, fonts and folders; local docx/xlsx/pptx parsing, Excel-style CSV grids and ZIP/7z detail lists with folder navigation — no Office install and no network calls.",
+          f10_t: "Vista previa global estilo Quick Look",
+          f10_d: "Selecciona un archivo o carpeta en el Explorador o en el escritorio y pulsa Espacio dos veces (configurable a cualquier combinación o doble pulsación) para abrir al instante una ventana de vista previa como el Quick Look de macOS — sin iniciar programas ni modificar el archivo. 112 formatos en 12 categorías; ocultación automática al perder el foco, chincheta para mantener encima.",
+          f11_t: "112 formats: Office / PDF / code / archives",
+          f11_d: "Images 10, code 40 (syntax highlighting), text 16, Markdown, PDF, Office 12 (docx/xlsx/pptx plus macro and template variants), Excel-style CSV grids, archives 9 (native ZIP; 7z/rar/tar via a local 7-Zip), fonts 5, audio 8, video 5, folders and binary file info. Everything parsed locally, no network, no Office required.",
           f12_t: "Isolated Multi-Window Preview",
           f12_d: "Each preview window has a read-only asset allow-list, executable-extension deny list and byte-range support; pinned windows keep their content while further previews open in new windows and Esc releases the focused one.",
           sc_title: "Shortcuts & Controls",
@@ -2356,7 +2354,7 @@
           { title: "ShineKy GitHub", meta: "网址 · github.com/WendellDai-TECH/ShineKy" },
         ],
         everything: [
-          { title: "ShineKy-v0.2.0-windows-x64-portable.zip", meta: "E:\\Downloads\\ · 29.6 MB" },
+          { title: "ShineKy-0.2.5-windows-x64.exe", meta: "E:\\Downloads\\ · 39.3 MB" },
           { title: "2026-Q4-Architecture.pdf", meta: "D:\\Workspace\\Docs\\" },
           { title: "Cargo.toml", meta: "E:\\Workspace\\ShineKy\\src-tauri\\" },
         ],
@@ -2391,16 +2389,16 @@
       let activeDlSource = "gitee";
       const downloadChannels = {
         gitee: {
-          tag: "v0.2.0",
+          tag: "v0.2.5",
           repo: "https://gitee.com/SmartVision/ShineKy",
-          zip: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64-portable.zip",
-          exe: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64.exe",
+          zip: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.5/ShineKy-v0.2.5-windows-x64.exe",
+          zip: "https://gitee.com/SmartVision/ShineKy/releases/download/v0.2.5/ShineKy-0.2.5-windows-x64.exe",
         },
         github: {
-          tag: "v0.2.0",
+          tag: "v0.2.5",
           repo: "https://github.com/WendellDai-TECH/ShineKy",
-          zip: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64-portable.zip",
-          exe: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.0/ShineKy-v0.2.0-windows-x64.exe",
+          zip: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.5/ShineKy-v0.2.5-windows-x64.exe",
+          zip: "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.5/ShineKy-0.2.5-windows-x64.exe",
         },
       };
       function applyDownloadChannel() {
@@ -2565,13 +2563,15 @@
       applyLang();
       function pickReleaseAssets(assets) {
         const list = Array.isArray(assets) ? assets : [];
-        const zip =
-          list.find((a) => {
-            const n = (a.name || "").toLowerCase();
-            return n.endsWith(".zip") && (n.includes("portable") || n.includes("windows"));
-          }) || list.find((a) => (a.name || "").toLowerCase().endsWith(".zip"));
+        // Only a real portable build counts as the zip download. Gitee adds
+        // an auto-generated `<tag>.zip` source archive to every release, and
+        // picking that would hand users the source instead of the app.
+        const zip = list.find((a) => {
+          const n = (a.name || "").toLowerCase();
+          return n.endsWith(".zip") && (n.includes("portable") || n.includes("windows"));
+        });
         const exe = list.find((a) => (a.name || "").toLowerCase().endsWith(".exe"));
-        return { zip, exe };
+        return { zip: zip || exe, exe };
       }
       fetch("https://gitee.com/api/v5/repos/SmartVision/ShineKy/releases?per_page=8&direction=desc")
         .then((r) => (r.ok ? r.json() : null))

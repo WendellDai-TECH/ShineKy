@@ -8,7 +8,7 @@
 
 <p><strong>A lightweight, local-first Windows quick launcher built with Tauri 2, Rust, and Vue 3</strong></p>
 
-<p>Press <code>Alt+Space</code> to search apps, files, folders, URLs, Everything index, web engines, and terminal commands, or manage categorized visual boards from a single portable Windows executable. Select a file in Explorer or on the desktop and tap <code>Space</code> twice to open an instant preview window for images, documents, spreadsheets, archives and media.
+<p>Press <code>Alt+Space</code> to search apps, files, folders, URLs, Everything index, web engines, and terminal commands, or manage categorized visual boards from a single portable Windows executable. Select a file in Explorer or on the desktop and tap <code>Space</code> twice to preview it the way macOS Quick Look does — <strong>no launch, no file association</strong> — across <strong>112 file formats</strong> in 12 categories: images, code, Markdown, PDF, the whole Office family, archives, fonts, audio and video.
 
 <p>The interface ships in <strong>简体中文, English, 日本語, 한국어, Deutsch, Español and Français</strong>. It follows the OS language by default and can be pinned in Settings → General; personal data such as item names, categories and paths is never translated.</p></p>
 
@@ -42,7 +42,7 @@
 - **Local-first and private** All launcher entries, category orders, custom icons, and preferences stay in `%LOCALAPPDATA%\ShineKy\shineky.db` (SQLite WAL mode) with automatic schema migration and zero telemetry.
 - **Safe non-destructive management** Removing an item deletes only the launcher entry inside ShineKy while keeping the original file or folder untouched on disk. Restoring a backup automatically saves a pre-restore safety snapshot first.
 - **Dual-window workflow** Switch smoothly between the full categorized launcher board and the floating Quick Search bar. Both windows stay mutually exclusive and toggle cleanly via global hotkeys or system tray.
-- **Instant file preview** Select a file or folder in Explorer or on the desktop and double-tap `Space` (fully customizable to any chord or double-tap key). The standalone preview window supports images, highlighted text/code, Markdown, PDF, Office (`docx`/`xlsx`/`pptx`), Excel-style CSV grids, archive detail lists, fonts, audio/video and folders, with content-aware sizing, a pin-to-top mode and isolated multi-window previews.
+- **Instant file preview (macOS Quick Look style)** Select a file or folder in Explorer or on the desktop and double-tap `Space` (fully customizable to any chord or double-tap key). The standalone preview window renders **112 formats** — images (10), code (40, with syntax highlighting), text (16), Markdown, PDF, Office (12: `docx`/`xlsx`/`pptx` plus macro, template and binary variants), Excel-style CSV grids, archives (9, detail listing), fonts (5, glyph specimen), audio (8), video (5), folders and binary file info. Wheel/`+`/`-` zoom, content-aware sizing, a pin-to-top mode and isolated multi-window previews.
 - **Millisecond Everything IPC search** Connects directly to a running [Everything](https://www.voidtools.com/) service over the native `WM_COPYDATA` IPC protocol with zero external CLI dependencies, supporting `/all`, `/f`, and `/fo` filters.
 - **Deep Windows shell integration** Extracts clean 48×48 icons (without shortcut arrow overlays) from `.exe`, `.dll`, `.lnk`, and associated document apps, plus Run as Administrator, Open With, native Explorer context menus, and desktop shortcut creation.
 - **Rich offline icon customization** Choose from embedded executable icons, system folder icons, website title & Favicon fetching, custom text badges, 360 offline Lobe Icons, 40,800 offline WithIcons (1,200 icons × 34 styles with on-demand Brotli decompression), or your own local icon folders.
@@ -54,7 +54,7 @@
 | --- | --- |
 | **Collapsible Left Sidebar & Layouts** | Categorized navigation with click or hover switching, long-press drag reordering, plus independent Grid, List, and Cover layouts. Hold `Ctrl + Mouse Wheel` over the item board to resize grid icons smoothly. |
 | **Quick Search Hub (`Alt+Space`)** | Four dedicated tabs (`Launcher`, `Everything`, `Web`, `Terminal`) with customizable direct-open shortcuts (`Alt+1`–`Alt+4`), optional auto-hide on blur, and instant toggle between Quick Search and the full window. |
-| **Global Instant File Preview (default `Space` × 2)** | Trigger a customizable global hotkey with a file or folder selected in Explorer or on the desktop. The standalone preview window renders images, highlighted text/code, Markdown, PDF, Office (`docx`/`xlsx`/`pptx`), Excel-style CSV tables, archive details (native ZIP; 7z/RAR/TAR via a locally installed 7-Zip), fonts, audio/video and folders. Windows hug content size within 92% of the monitor work area; the pin button keeps a window always on top while further previews open in new windows; optional hide-on-blur and per-window asset allow-lists keep previews isolated and safe. |
+| **Global Instant File Preview (macOS Quick Look style, default `Space` × 2)** | Trigger a customizable global hotkey with a file or folder selected in Explorer or on the desktop. **112 formats across 12 categories**: images 10, code 40 (syntax highlighting), text 16, Markdown, PDF, Office 12 (`docx`/`xlsx`/`pptx` plus macro/template/binary variants), Excel-style CSV tables, archives 9 (native ZIP; 7z/RAR/TAR/GZ listed read-only via a local 7-Zip), fonts 5 (glyph specimen), audio 8, video 5, folders and binary file info. Windows hug content size within 92% of the monitor work area; the pin button keeps a window always on top while further previews open in new windows; optional hide-on-blur and per-window asset allow-lists keep previews isolated and safe. |
 | **Everything Local Search** | Queries local disks directly through Everything's native IPC when Everything is running, supports `F3` expansion up to 100 results, Enter to open, and right-click to reveal in Explorer. |
 | **Web Search & Custom Browsers** | Built-in Google, Bing, Baidu, and GitHub engines with prefix triggers (such as `bd keyword`, `g keyword`, `gh keyword`), custom engine management, and automatic Chrome / Edge detection. |
 | **Visible Terminal Execution** | Launches commands in a visible CMD or PowerShell window (`CREATE_NEW_CONSOLE`), with configurable keep-open toggle and persistent command history. |
@@ -63,6 +63,27 @@
 | **Themes & Acrylic Frosted Glass** | Five color skins (Aurora Blue, Emerald Mist, Sunset Coral, Violet Dusk, Ink Slate), Light / Dark / System modes, adjustable corner radius, window opacity, and Windows Acrylic blur. |
 | **Icon Picker & Built-in Libraries** | Supports multi-icon EXE/DLL extraction, website Favicon/title fetching, text badge generator, 360 offline Lobe Icons, 40,800 offline WithIcons (34 styles), and read-only recursive Local Icon Library Directories with automatic PNG downscaling. |
 | **Environment Variables & Backups** | Define custom `%VAR%` placeholders expanded only at launch/inspection time while keeping raw paths in SQLite. Export and merge-restore JSON backups with automatic pre-restore snapshots. |
+
+### Preview format support (112 formats / 12 categories)
+
+Like macOS Quick Look: select a file, hit `Space` twice, and it opens without launching anything or touching the file.
+
+| Category | Count | Formats |
+|---|---|---|
+| Images | 10 | `png` `jpg` `jpeg` `gif` `webp` `bmp` `ico` `svg` `avif` `jfif` |
+| Code | 40 | `js` `mjs` `cjs` `ts` `tsx` `jsx` `vue` `rs` `py` `go` `java` `kt` `c` `h` `cpp` `hpp` `cs` `css` `scss` `less` `sql` `sh` `bat` `ps1` `json` `xml` `yaml` `yml` `toml` `php` `rb` `swift` `m` `dart` `lua` `r` `scala` `gradle` `cmake` `proto`, with syntax highlighting |
+| Text | 16 | `txt` `log` `csv` `tsv` `ini` `cfg` `conf` `env` `gitignore` `editorconfig` `srt` `vtt` `ass` `ssa` `nfo` `me` |
+| Web / Markdown | 3 | `html` `htm` (as highlighted source), `md` `markdown` (rendered, raw HTML disabled) |
+| PDF | 1 | `pdf` (built-in WebView2 viewer) |
+| Office | 12 | `docx` `docm` `dotx` `xlsx` `xlsm` `xltx` `xlsb` `xls` `pptx` `pptm` `potx` `ppsx` |
+| Spreadsheets | 1 | `csv` (Excel-style grid with formula results and column typing) |
+| Archives | 9 | `zip` (parsed natively in Rust), `7z` `rar` `tar` `gz` `tgz` `bz2` `xz` `zst` (read-only listing via a local 7-Zip) |
+| Fonts | 5 | `ttf` `otf` `woff` `woff2` `ttc` (glyph specimen rendering) |
+| Audio | 8 | `mp3` `wav` `flac` `ogg` `m4a` `aac` `opus` `wma` |
+| Video | 5 | `mp4` `webm` `mov` `mkv` `m4v` |
+| Other | — | Folders (file listing), binaries (file info for `exe` `dll` `so` `dylib` and similar), extensionless files (content-sniffed as text or binary) |
+
+> Archives are listed, never extracted to disk; the `7z` / `rar` / `tar` family needs 7-Zip installed locally.
 
 ## Shortcuts
 
