@@ -3691,11 +3691,15 @@ fn restore(app: &tauri::AppHandle) {
 #[cfg(windows)]
 fn force_foreground(window: &tauri::WebviewWindow) {
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, keybd_event,
     };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
+    };
+
+    const VK_SHIFT: u8 = 0x10;
+    const KEYEVENTF_KEYUP: u32 = 0x0002;
 
     let Ok(hwnd) = window.hwnd() else {
         let _ = window.set_focus();
@@ -3704,20 +3708,48 @@ fn force_foreground(window: &tauri::WebviewWindow) {
     let hwnd = hwnd.0 as HWND;
     unsafe {
         let fg = GetForegroundWindow();
-        // Attach to the current foreground thread's input queue so Windows
-        // allows a background process to bring its window to the front.
-        if !fg.is_null() && fg != hwnd {
-            let fg_thread = GetWindowThreadProcessId(fg, std::ptr::null_mut());
-            let cur_thread = GetCurrentThreadId();
-            if fg_thread != 0 && fg_thread != cur_thread {
-                let _ = GetAsyncKeyState(0x10);
-                if AttachThreadInput(cur_thread, fg_thread, 1) != 0 {
-                    let _ = SetForegroundWindow(hwnd);
-                    let _ = AttachThreadInput(cur_thread, fg_thread, 0);
-                }
+        if fg == hwnd {
+            return;
+        }
+        let window_thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let fg_thread = if fg.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(fg, std::ptr::null_mut())
+        };
+        // Attach the window's own thread (not the caller's — that was the
+        // original bug) to the foreground thread so the request is allowed.
+        if window_thread != 0 && fg_thread != 0 && window_thread != fg_thread {
+            if windows_sys::Win32::System::Threading::AttachThreadInput(
+                window_thread,
+                fg_thread,
+                1,
+            ) != 0
+            {
+                let _ = BringWindowToTop(hwnd);
+                let _ = SetForegroundWindow(hwnd);
+                let _ = windows_sys::Win32::System::Threading::AttachThreadInput(
+                    window_thread,
+                    fg_thread,
+                    0,
+                );
             }
         }
-        let _ = SetForegroundWindow(hwnd);
+        // A background process may only take the foreground after receiving
+        // the last input event; a released Shift press satisfies that cheaply.
+        let _ = GetAsyncKeyState(VK_SHIFT as i32);
+        keybd_event(VK_SHIFT, 0, 0, 0);
+        keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
+        let _ = BringWindowToTop(hwnd);
+        if SetForegroundWindow(hwnd) == 0 {
+            // Still refused: a momentary always-on-top lifts the window above
+            // whatever holds the foreground, and clearing the flag right after
+            // leaves it in place without pinning it.
+            let was_on_top = window.is_always_on_top().unwrap_or(false);
+            let _ = window.set_always_on_top(true);
+            let _ = window.set_always_on_top(was_on_top);
+            let _ = SetForegroundWindow(hwnd);
+        }
     }
     let _ = window.set_focus();
 }
