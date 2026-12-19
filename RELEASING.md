@@ -187,44 +187,115 @@ Invoke-WebRequest -Uri "https://gitee.com/api/v5/repos/SmartVision/ShineKy/relea
 | GitHub Release 资产 | 字节数与本地一致 |
 | Gitee Release 资产 | 字节数与本地一致 |
 | 下载后启动 | `tauri.localhost`，不是 `127.0.0.1:1420` |
+| 两个官网 | 都已是新版本内容（见 9.1「核对官网」） |
 
-## 9.1 官网同步（GitHub Pages + Cloudflare Pages）
+## 9.1 官网部署（GitHub Pages + Cloudflare Pages）
 
-官网源码在仓库的 `site/` 目录，有两份部署，**互相独立**：
+官网是纯静态站，源码在仓库 `site/`（`index.html` + `logo.png` + `.nojekyll`），
+同一份产物部署到两个平台，**互相独立、各自缓存**：
 
 | 部署 | 地址 | 更新方式 |
 |---|---|---|
-| GitHub Pages | `https://wendelldai-tech.github.io/ShineKy/` | 推送 `site/**` 后由 `.github/workflows/pages.yml` 自动部署 |
-| Cloudflare Pages | `https://shineky.pages.dev/` | 同一个 workflow 的 `deploy-cloudflare` job 镜像部署，**需要先配置 secret** |
+| GitHub Pages | `https://wendelldai-tech.github.io/ShineKy/` | `.github/workflows/pages.yml` 的 `deploy` job |
+| Cloudflare Pages | `https://shineky.pages.dev/` | 同一 workflow 的 `deploy-cloudflare` job（项目 `shineky`，生产分支 `main`） |
 
-Cloudflare 那一路是可选的。仓库没有配 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`
-两个 secret 时，job 会显式跳过并在 Actions 摘要里留 notice，**不会**静默假装成功。
-如果 `shineky.pages.dev` 一直是旧内容，先看最近的 "Deploy GitHub Pages" run 里
-这一步的输出。
+### 触发条件
 
-一次性配置（之后每次推 `site/**` 都会自动同步）：
-
-1. Cloudflare 控制台 → My Profile → API Tokens → Create Token，用
-   "Edit Cloudflare Workers" 模板，Account Resources 选中账号；
-2. 复制 Account ID（控制台首页右侧，或任意域名的 Overview 页）；
-3. GitHub 仓库 → Settings → Secrets and variables → Actions → New repository secret，
-   分别添加 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`；
-4. 手动触发一次 `pages.yml`（Actions → Deploy GitHub Pages → Run workflow）验证。
-
-本机手动部署（不想走 CI 时）：
-
-```powershell
-npx wrangler login
-npx wrangler pages deploy site --project-name=shineky --branch=main
+```yaml
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
 ```
 
-发版后核对官网：
+只改 Rust / Vue 代码**不会**触发官网部署，也不需要——官网内容只和 `site/` 有关。
+发版时如果同时改了官网（版本号、下载链接、更新说明），把 `site/` 一起提交即可，
+推送后自动跑；想单独刷新官网，用 `gh workflow run pages.yml --ref main`。
+
+### 自动部署（日常走这条）
+
+推送 `site/**` 到 `main` 后，`pages.yml` 两个 job 并行跑：
 
 ```powershell
-$r = Invoke-WebRequest 'https://wendelldai-tech.github.io/ShineKy/' -UseBasicParsing
-$c = Invoke-WebRequest 'https://shineky.pages.dev/' -UseBasicParsing
-# 两边都应包含当前版本号，且与 site/index.html 的内容一致
+gh run list --workflow pages.yml --limit 3
+gh run view <run-id> --json jobs
 ```
+
+两个 job 都应 `success`。重点看 `deploy-cloudflare` 的步骤：
+`Check Cloudflare Pages secrets` → `Checkout` → `Deploy to Cloudflare Pages` 三步
+必须都是 `success`；如果后两步是 `skipped`，说明 secret 没配上（见下）。
+
+### 一次性配置 Cloudflare Secret
+
+两个 secret 已于 2026-12-19 配置到 GitHub 仓库，**正常情况下不需要再做**。
+
+1. Cloudflare 控制台 → My Profile → **API Tokens** → Create Token，
+   模板选 **Edit Cloudflare Workers**（它包含 Pages 读写权限），Account Resources
+   选中目标账号 → Create → 复制 token（`cfat_` 开头，只显示一次）。
+2. Account ID 在 Cloudflare 控制台首页右侧，或任意域名的 Overview 页右下角。
+   本项目的是 `34c08f9d44806247f722b4bb7f624e3a`。
+3. 写入 GitHub 仓库 Secrets（`gh secret set` 从 stdin 读值，不经过命令行参数，
+   不会留在 PowerShell 历史里）：
+
+```powershell
+$env:GH_TOKEN = Get-StoredToken "git:https://github.com"
+$repo = "WendellDai-TECH/ShineKy"
+"<cfat_...>"    | gh secret set CLOUDFLARE_API_TOKEN --repo $repo
+"<account-id>"  | gh secret set CLOUDFLARE_ACCOUNT_ID --repo $repo
+gh secret list --repo $repo      # 应列出这两个名字
+```
+
+4. 手动触发一次验证：`gh workflow run pages.yml --repo $repo --ref main`。
+
+> **不要用 `CLOUDFLARE_API_TOKEN=xxx` 这种命令行前缀方式传 token**，
+> 它会进入 shell 历史。也不要把 token 写进任何文件或提交。
+
+### 手动部署（CI 不可用时）
+
+本机没登录 wrangler 也能部署，用环境变量注入（只对当前 PowerShell 进程有效）：
+
+```powershell
+$env:CLOUDFLARE_ACCOUNT_ID = "34c08f9d44806247f722b4bb7f624e3a"
+$env:CLOUDFLARE_API_TOKEN  = "<cfat_...>"
+$env:WRANGLER_HIDE_BANNER  = "true"      # 只接受 "true"/"false"，写 1 会报错
+npx --yes wrangler pages deploy site --project-name=shineky --branch=main --commit-dirty=true
+```
+
+输出末尾会给出本次部署的预览地址（`https://<hash>.shineky.pages.dev`），
+生产域名 `shineky.pages.dev` 同时生效。
+
+**验证 token 时注意**：`/user/tokens/verify` 对只有 Pages 权限的 token 会返回
+`Invalid API Token`（code 1000），这是**误报**——它需要 User → API Tokens → Read
+权限。真正该测的是项目接口：
+
+```powershell
+curl.exe -sS -H "Authorization: Bearer $env:CLOUDFLARE_API_TOKEN" `
+  "https://api.cloudflare.com/client/v4/accounts/$env:CLOUDFLARE_ACCOUNT_ID/pages/projects/shineky"
+```
+
+返回 `"success": true` 且 `name: shineky` 即正常。
+
+### 核对官网
+
+```powershell
+$gh = (curl.exe -sS --max-time 30 -H "Cache-Control: no-cache" 'https://wendelldai-tech.github.io/ShineKy/') -join "`n"
+# pages.dev 国内直连常超时，走本机代理 7897
+$cf = (curl.exe -sS --max-time 30 -x http://127.0.0.1:7897 -H "Cache-Control: no-cache" 'https://shineky.pages.dev/') -join "`n"
+"GH  len=$($gh.Length)  v025=" + ([regex]::Matches($gh, '0\.2\.5')).Count
+"CF  len=$($cf.Length)  v025=" + ([regex]::Matches($cf, '0\.2\.5')).Count
+```
+
+两边长度应一致（差几十字节以内属正常），版本号出现次数应相同。
+若 Cloudflare 明显偏小或没有新版本号 → 它没有同步，
+去 `gh run list --workflow pages.yml` 看 `deploy-cloudflare` 是否被跳过。
+
+### 历史：为什么曾经不同步
+
+2026-12-14 官网首次上线时 Cloudflare 是本机手动部署的，当时 GitHub Secrets
+**没有**配 Cloudflare 凭据，workflow 里的检查步骤会输出 `configured=false` 并跳过。
+之后多次推送 `site/` 只更新了 GitHub Pages，`shineky.pages.dev` 一直停留在旧版本，
+直到 2026-12-19 配好 secret 才打通。现在两份部署都由同一次推送驱动。
 
 ## 附：运行时兜底
 
