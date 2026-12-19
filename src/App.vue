@@ -4573,7 +4573,16 @@ function recordShortcut(event: KeyboardEvent) {
   // A modifier or Space pressed twice within 420ms is recorded as
   // "Double <Key>", which lets an action be triggered by tapping it twice
   // instead of holding a chord.
-  if (["Alt", "Control", "Shift", "Meta", " "].includes(event.key)) {
+  // Space is special: on its own it is a "Double Space" candidate, but with
+  // a modifier held it is an ordinary key, so `Alt+Space` must reach the
+  // chord path below instead of being swallowed as a bare tap.
+  const isBareSpace =
+    event.code === "Space" &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.metaKey;
+  if (["Alt", "Control", "Shift", "Meta"].includes(event.key) || isBareSpace) {
     const now = performance.now();
     if (event.repeat) return true;
     if (modifierTapKey === event.key && now - modifierTapAt < 420) {

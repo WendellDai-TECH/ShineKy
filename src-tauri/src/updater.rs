@@ -1349,6 +1349,25 @@ mod tests {
     use super::*;
     use std::cmp::Ordering;
 
+    /// `0.2.4` -> `0.2.5`. Used to build fixtures that are always newer than
+    /// the running version, so a release does not break this test suite.
+    fn bump_patch(version: &str) -> String {
+        let mut parts: Vec<u32> = version
+            .split('.')
+            .map(|part| part.parse().unwrap_or(0))
+            .collect();
+        if parts.len() < 3 {
+            parts.resize(3, 0);
+        }
+        let last = parts.len() - 1;
+        parts[last] += 1;
+        parts
+            .iter()
+            .map(|part| part.to_string())
+            .collect::<Vec<_>>()
+            .join(".")
+    }
+
     #[test]
     fn compares_semver_versions_accurately() {
         assert_eq!(compare_semver("v0.1.0", "0.1.0"), Ordering::Equal);
@@ -1395,28 +1414,34 @@ f71f0e99a0b3b2c81c21015e212839be1489cb3980b6098ec9927ea3824199f0 *ShineKy-v0.1.0
         );
         assert!(find_expected_sha256(sums, "missing.exe").is_none());
 
-        let sample = br###"[
-          {
-            "tag_name": "v0.2.4",
-            "name": "ShineKy v0.2.4 (Portable)",
+        // Build the fixture version from the running one, so this test does
+        // not need editing on every release: a "latest" that equals the
+        // current version is by definition not an update.
+        let next = bump_patch(CURRENT_VERSION);
+        let sample = format!(
+            r###"[
+          {{
+            "tag_name": "v{next}",
+            "name": "ShineKy v{next} (Portable)",
             "body": "## What's New\n- Online updater",
-            "html_url": "https://github.com/WendellDai-TECH/ShineKy/releases/tag/v0.2.4",
+            "html_url": "https://github.com/WendellDai-TECH/ShineKy/releases/tag/v{next}",
             "published_at": "2026-12-15T08:00:00Z",
             "draft": false,
             "prerelease": false,
             "assets": [
-              {"name": "ShineKy-v0.2.4-windows-x64.exe", "size": 37000000, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.4/ShineKy-v0.2.4-windows-x64.exe"},
-              {"name": "SHA256SUMS.txt", "size": 200, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.4/SHA256SUMS.txt"}
+              {{"name": "ShineKy-v{next}-windows-x64.exe", "size": 37000000, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v{next}/ShineKy-v{next}-windows-x64.exe"}},
+              {{"name": "SHA256SUMS.txt", "size": 200, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v{next}/SHA256SUMS.txt"}}
             ]
-          }
-        ]"###;
-        let parsed = parse_releases_json(sample, "github", 120).unwrap();
+          }}
+        ]"###
+        );
+        let parsed = parse_releases_json(sample.as_bytes(), "github", 120).unwrap();
         assert_eq!(parsed.source, "github");
-        assert_eq!(parsed.latest_version, "0.2.4");
+        assert_eq!(parsed.latest_version, next);
         assert!(parsed.has_update);
         assert_eq!(
             parsed.exe_asset.as_ref().map(|a| a.name.as_str()),
-            Some("ShineKy-v0.2.4-windows-x64.exe")
+            Some(format!("ShineKy-v{next}-windows-x64.exe").as_str())
         );
         assert!(parsed.sha256_url.is_some());
         assert_eq!(parsed.releases.len(), 1);
