@@ -3865,11 +3865,25 @@ const dialogPanelMessage = ref("");
 const dialogPanelBusy = ref(false);
 const dialogPanelSelectedIndex = ref(0);
 const dialogQuickFolders = ref<string[]>([]);
+/**
+ * Folders found by the Everything-backed whole-disk search. Filled in as the
+ * user types; cleared when the query is emptied.
+ */
+const dialogSearchedFolders = ref<string[]>([]);
+let dialogFolderSearchTimer = 0;
+let dialogFolderSearchSeq = 0;
 const dialogPanelCandidates = computed(() => {
   const q = dialogPanelPath.value.trim().toLowerCase();
   const seen = new Set<string>();
   const base: string[] = [];
-  for (const list of [dialogFavorites.value, dialogRecent.value, dialogQuickFolders.value]) {
+  for (const list of [
+    dialogFavorites.value,
+    dialogRecent.value,
+    dialogQuickFolders.value,
+    // Whole-disk results go last so pinned/recent folders keep winning when
+    // they match too.
+    dialogSearchedFolders.value,
+  ]) {
     for (const raw of list) {
       const norm = raw.trim().replace(/[\\/]+$/, "");
       if (!norm) continue;
@@ -3898,6 +3912,44 @@ async function refreshDialogQuickFolders() {
     // Keep existing candidates if query fails.
   }
 }
+/**
+ * Search the whole disk for folders matching the current query.
+ *
+ * The panel's built-in candidates only cover open Explorer windows, launcher
+ * folder items and three profile subfolders, so anything else on disk was
+ * invisible. Everything closes that gap; when it is not running the panel
+ * falls back to the built-in list, which is still correct, just narrower.
+ */
+async function runDialogFolderSearch(query: string) {
+  const trimmed = query.trim();
+  if (!trimmed) {
+    dialogSearchedFolders.value = [];
+    return;
+  }
+  const seq = ++dialogFolderSearchSeq;
+  try {
+    const folders = await api.searchDialogFolders(trimmed, 30);
+    // A slower reply must not overwrite the results of a newer query.
+    if (seq !== dialogFolderSearchSeq) return;
+    dialogSearchedFolders.value = folders;
+  } catch {
+    if (seq === dialogFolderSearchSeq) dialogSearchedFolders.value = [];
+  }
+  dialogPanelSelectedIndex.value = 0;
+}
+watch(dialogPanelPath, (value) => {
+  window.clearTimeout(dialogFolderSearchTimer);
+  const trimmed = value.trim();
+  if (!trimmed) {
+    dialogSearchedFolders.value = [];
+    return;
+  }
+  // Debounce: Everything is fast, but there is no reason to query on every
+  // keystroke of a path the user is still typing.
+  dialogFolderSearchTimer = window.setTimeout(() => {
+    void runDialogFolderSearch(trimmed);
+  }, 180);
+});
 async function performDialogJump(path: string) {
   if (!path.trim() || dialogPanelBusy.value) return;
   dialogPanelBusy.value = true;

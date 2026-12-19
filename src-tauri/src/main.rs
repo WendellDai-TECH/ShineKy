@@ -2174,6 +2174,46 @@ async fn search_everything(
         .map_err(|e| format!("Everything 查询线程异常：{e}"))
 }
 
+/// Folder-only search for the dialog-jump panel.
+///
+/// The panel's candidate list used to be built from three fixed sources
+/// (open Explorer windows, launcher folder items, three profile subfolders),
+/// so typing a name that only exists somewhere else on disk found nothing.
+/// This asks Everything for folders matching the query and returns their
+/// full paths, which the panel merges into its candidates.
+#[tauri::command]
+async fn search_dialog_folders(
+    query: String,
+    max_results: Option<u32>,
+) -> Result<Vec<String>, String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if trimmed.chars().count() > 200 || trimmed.chars().any(char::is_control) {
+        return Err("搜索词无效或过长".into());
+    }
+    let limit = max_results.unwrap_or(30).min(100);
+    let everything_query = format!("folder: {trimmed}");
+    let response =
+        tauri::async_runtime::spawn_blocking(move || everything::query(&everything_query, limit))
+            .await
+            .map_err(|e| format!("Everything 查询线程异常：{e}"))?;
+    if !response.available {
+        return Ok(Vec::new());
+    }
+    let mut folders: Vec<String> = response
+        .items
+        .into_iter()
+        .filter(|item| item.is_folder)
+        .map(|item| item.full_path)
+        .collect();
+    folders.sort_by_key(|path| path.chars().count());
+    folders.dedup();
+    folders.truncate(limit as usize);
+    Ok(folders)
+}
+
 #[tauri::command]
 fn open_local_path(path: String) -> Result<(), String> {
     let trimmed = path.trim();
@@ -3950,6 +3990,7 @@ fn main() {
             detect_browsers,
             open_web_url,
             search_everything,
+            search_dialog_folders,
             open_local_path,
             run_as_admin,
             open_with_dialog,

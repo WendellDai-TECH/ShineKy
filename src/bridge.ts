@@ -451,6 +451,11 @@ export const api = {
     if (!isTauri()) return [];
     return invoke<string[]>("list_dialog_quick_folders");
   },
+  /** Whole-disk folder search for the dialog-jump panel, backed by Everything. */
+  async searchDialogFolders(query: string, maxResults = 30): Promise<string[]> {
+    if (!isTauri()) return [];
+    return invoke<string[]>("search_dialog_folders", { query, maxResults });
+  },
   async jumpDialogToFolder(
     path: string,
     elevatedAllowed = false,
