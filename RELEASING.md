@@ -188,6 +188,44 @@ Invoke-WebRequest -Uri "https://gitee.com/api/v5/repos/SmartVision/ShineKy/relea
 | Gitee Release 资产 | 字节数与本地一致 |
 | 下载后启动 | `tauri.localhost`，不是 `127.0.0.1:1420` |
 
+## 9.1 官网同步（GitHub Pages + Cloudflare Pages）
+
+官网源码在仓库的 `site/` 目录，有两份部署，**互相独立**：
+
+| 部署 | 地址 | 更新方式 |
+|---|---|---|
+| GitHub Pages | `https://wendelldai-tech.github.io/ShineKy/` | 推送 `site/**` 后由 `.github/workflows/pages.yml` 自动部署 |
+| Cloudflare Pages | `https://shineky.pages.dev/` | 同一个 workflow 的 `deploy-cloudflare` job 镜像部署，**需要先配置 secret** |
+
+Cloudflare 那一路是可选的。仓库没有配 `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`
+两个 secret 时，job 会显式跳过并在 Actions 摘要里留 notice，**不会**静默假装成功。
+如果 `shineky.pages.dev` 一直是旧内容，先看最近的 "Deploy GitHub Pages" run 里
+这一步的输出。
+
+一次性配置（之后每次推 `site/**` 都会自动同步）：
+
+1. Cloudflare 控制台 → My Profile → API Tokens → Create Token，用
+   "Edit Cloudflare Workers" 模板，Account Resources 选中账号；
+2. 复制 Account ID（控制台首页右侧，或任意域名的 Overview 页）；
+3. GitHub 仓库 → Settings → Secrets and variables → Actions → New repository secret，
+   分别添加 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`；
+4. 手动触发一次 `pages.yml`（Actions → Deploy GitHub Pages → Run workflow）验证。
+
+本机手动部署（不想走 CI 时）：
+
+```powershell
+npx wrangler login
+npx wrangler pages deploy site --project-name=shineky --branch=main
+```
+
+发版后核对官网：
+
+```powershell
+$r = Invoke-WebRequest 'https://wendelldai-tech.github.io/ShineKy/' -UseBasicParsing
+$c = Invoke-WebRequest 'https://shineky.pages.dev/' -UseBasicParsing
+# 两边都应包含当前版本号，且与 site/index.html 的内容一致
+```
+
 ## 附：运行时兜底
 
 即使包发错了，`src-tauri/src/main.rs` 的 `setup` 里还有一道防线：
