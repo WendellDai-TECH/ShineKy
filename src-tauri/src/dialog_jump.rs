@@ -253,10 +253,7 @@ pub fn parse_recent_folders(raw: &str, now_ms: i64) -> Vec<RecentFolder> {
                 .and_then(|p| p.as_str())
                 .map(|p| p.trim().trim_end_matches(['\\', '/']).to_string())
                 .unwrap_or_default();
-            let at = item
-                .get("at")
-                .and_then(|a| a.as_i64())
-                .unwrap_or(now_ms);
+            let at = item.get("at").and_then(|a| a.as_i64()).unwrap_or(now_ms);
             if path.is_empty() {
                 None
             } else {
@@ -269,7 +266,10 @@ pub fn parse_recent_folders(raw: &str, now_ms: i64) -> Vec<RecentFolder> {
         }
         // Later entries lose to earlier ones for the same path, which is how
         // a duplicate introduced by an older build gets collapsed.
-        if !result.iter().any(|r| r.path.eq_ignore_ascii_case(&entry.path)) {
+        if !result
+            .iter()
+            .any(|r| r.path.eq_ignore_ascii_case(&entry.path))
+        {
             result.push(entry);
         }
     }
@@ -776,15 +776,15 @@ mod win {
     /// Path segments of the address bar, or `None` when the window has no
     /// address bar (i.e. the active tab is not a folder view).
     fn uia_breadcrumb_segments(hwnd: HWND) -> Option<Vec<String>> {
-        use windows::Win32::System::Variant::VARIANT;
         use windows::Win32::Foundation::HWND as WinHwnd;
         use windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
             COINIT_APARTMENTTHREADED,
         };
+        use windows::Win32::System::Variant::VARIANT;
         use windows::Win32::UI::Accessibility::{
-            CUIAutomation, IUIAutomation, TreeScope_Descendants,
-            UIA_ControlTypePropertyId, UIA_HyperlinkControlTypeId, UIA_ToolBarControlTypeId,
+            CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_ControlTypePropertyId,
+            UIA_HyperlinkControlTypeId, UIA_ToolBarControlTypeId,
         };
 
         // Every call pays for CoInitializeEx; the caller only invokes this on
@@ -794,9 +794,7 @@ mod win {
             let result = (|| {
                 let automation: IUIAutomation =
                     CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-                let root = automation
-                    .ElementFromHandle(WinHwnd(hwnd as *mut _))
-                    .ok()?;
+                let root = automation.ElementFromHandle(WinHwnd(hwnd as *mut _)).ok()?;
 
                 // Arke exposes two toolbars that both carry the breadcrumb
                 // ("命令栏" and "地址栏"); either one yields the same segments,

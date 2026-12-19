@@ -248,10 +248,7 @@ pub fn store_place_tools(
 }
 
 /// Store-level implementation of [`store_place_tools`].
-pub fn place_tools(
-    state: &Store,
-    req: &PlaceRequest,
-) -> Result<PlaceResult, String> {
+pub fn place_tools(state: &Store, req: &PlaceRequest) -> Result<PlaceResult, String> {
     let pkgs = extensions::list_installed(state)?;
     let pkg = pkgs
         .iter()
@@ -311,7 +308,11 @@ pub fn place_tools(
             icon.as_deref(),
             None,
         )?;
-        let _ = state.pocket_add(pocket.id, item.id, state.pocket_len(pocket.id).unwrap_or(0) as i64);
+        let _ = state.pocket_add(
+            pocket.id,
+            item.id,
+            state.pocket_len(pocket.id).unwrap_or(0) as i64,
+        );
         placed.push(item);
     }
     Ok(PlaceResult {
@@ -355,9 +356,7 @@ fn localize(v: &serde_json::Value) -> String {
 /// served from the package. Anything else is treated as inline SVG.
 fn icon_data_url(pkg: &str, version: &str, tool: &str, declared: Option<&str>) -> Option<String> {
     if let Some(spec) = declared.map(str::trim).filter(|s| !s.is_empty()) {
-        let is_name = spec
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-');
+        let is_name = spec.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
         if is_name {
             return Some(format!("lucide:{spec}"));
         }
@@ -430,14 +429,16 @@ pub async fn open_tool_window(app: AppHandle, target: String) -> Result<(), Stri
         .ok_or("无效的工具地址")?;
     let tool = tool.to_string();
     let pkg = pkg.to_string();
-    let label = format!(
-        "ext-{}-{}",
-        pkg.rsplit('.').next().unwrap_or("pkg"),
-        tool
-    )
-    .chars()
-    .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
-    .collect::<String>();
+    let label = format!("ext-{}-{}", pkg.rsplit('.').next().unwrap_or("pkg"), tool)
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>();
 
     if let Some(win) = app.get_webview_window(&label) {
         let _ = win.unminimize();
@@ -571,7 +572,10 @@ mod live_tests {
         }
         if let Some(expected) = &pkg.sha256 {
             use sha2::{Digest, Sha256};
-            let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+            let actual: String = Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
             assert_eq!(&actual, expected, "package sha256 mismatch");
         }
     }
@@ -617,8 +621,7 @@ mod place_tests {
     #[test]
     fn tool_icon_declared_in_manifest_is_used() {
         assert_eq!(
-            icon_data_url("app.test", "0.1.0", "base64-encode", Some("binary"))
-                .as_deref(),
+            icon_data_url("app.test", "0.1.0", "base64-encode", Some("binary")).as_deref(),
             Some("lucide:binary")
         );
         // An inline SVG is embedded as a data URL.
@@ -653,10 +656,14 @@ mod place_tests {
         )
         .unwrap();
         let members = store.pocket_entries(result.pocket).unwrap();
-        let by_target: std::collections::HashMap<_, _> =
-            members.iter().map(|m| (m.target.clone(), m.custom_icon.clone())).collect();
+        let by_target: std::collections::HashMap<_, _> = members
+            .iter()
+            .map(|m| (m.target.clone(), m.custom_icon.clone()))
+            .collect();
         assert_eq!(
-            by_target.get("skext://app.test.place#base64-encode").unwrap(),
+            by_target
+                .get("skext://app.test.place#base64-encode")
+                .unwrap(),
             &Some("lucide:icon-base64-encode".to_string()),
             "the declared icon must be stored on the placed item"
         );
@@ -689,7 +696,10 @@ mod place_tests {
             .into_iter()
             .find(|i| i.kind == "收纳格")
             .expect("a pocket must exist");
-        assert_eq!(pocket.name, "测试工具集", "pocket is named after the package");
+        assert_eq!(
+            pocket.name, "测试工具集",
+            "pocket is named after the package"
+        );
         assert_eq!(pocket.category, "开发工具");
         assert_eq!(pocket.target, format!("pocket://{}", pocket.id));
 
@@ -698,13 +708,20 @@ mod place_tests {
         targets.sort();
         assert_eq!(
             targets,
-            vec!["skext://app.test.place#a", "skext://app.test.place#b", "skext://app.test.place#c"]
+            vec![
+                "skext://app.test.place#a",
+                "skext://app.test.place#b",
+                "skext://app.test.place#c"
+            ]
         );
         // Members keep their category but are hidden from the flat grid.
         for m in &members {
             assert_eq!(m.category, "开发工具");
         }
-        assert_eq!(store.extension_placed_tools().unwrap()["app.test.place"].len(), 3);
+        assert_eq!(
+            store.extension_placed_tools().unwrap()["app.test.place"].len(),
+            3
+        );
     }
 
     #[test]
@@ -730,7 +747,15 @@ mod place_tests {
         )
         .unwrap();
         assert_eq!(r.placed, 0, "tools already in the pocket are skipped");
-        assert_eq!(store.list().unwrap().iter().filter(|i| i.kind == "收纳格").count(), 1);
+        assert_eq!(
+            store
+                .list()
+                .unwrap()
+                .iter()
+                .filter(|i| i.kind == "收纳格")
+                .count(),
+            1
+        );
         assert_eq!(store.pocket_entries(r.pocket).unwrap().len(), 2);
     }
 
@@ -746,7 +771,11 @@ mod place_tests {
             },
         )
         .unwrap();
-        assert_eq!(r.categories, vec!["开发工具", "常用收藏"], "blank entries dropped");
+        assert_eq!(
+            r.categories,
+            vec!["开发工具", "常用收藏"],
+            "blank entries dropped"
+        );
         let tiles: Vec<_> = store
             .list()
             .unwrap()
@@ -758,7 +787,10 @@ mod place_tests {
         let alias = tiles.iter().find(|i| i.id != r.pocket).unwrap();
         assert_eq!(owner.category, "开发工具");
         assert_eq!(alias.category, "常用收藏");
-        assert_eq!(alias.target, owner.target, "alias points at the same pocket");
+        assert_eq!(
+            alias.target, owner.target,
+            "alias points at the same pocket"
+        );
         assert_eq!(alias.name, owner.name);
 
         // pocket_list sees one pocket, with the extra category reported.
@@ -782,7 +814,9 @@ mod place_tests {
         .unwrap();
         let pocket_id = r.pocket;
         // The user also drops an unrelated item into that pocket.
-        let loose = store.add("记事本", "C:/Windows/notepad.exe", "文件", "开发工具").unwrap();
+        let loose = store
+            .add("记事本", "C:/Windows/notepad.exe", "文件", "开发工具")
+            .unwrap();
         store.pocket_add(pocket_id, loose.id, 0).unwrap();
 
         crate::extensions::uninstall(&store, "app.test.place").unwrap();
@@ -791,10 +825,28 @@ mod place_tests {
         let left = store.pocket_entries(pocket_id).unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].id, loose.id);
-        assert!(store.list().unwrap().iter().all(|i| !i.target.starts_with("skext://app.test.place")));
-        assert_eq!(store.extension_placed_tools().unwrap().get("app.test.place"), None);
+        assert!(store
+            .list()
+            .unwrap()
+            .iter()
+            .all(|i| !i.target.starts_with("skext://app.test.place")));
+        assert_eq!(
+            store
+                .extension_placed_tools()
+                .unwrap()
+                .get("app.test.place"),
+            None
+        );
         // The alias in 常用收藏 is still there (pocket still exists).
-        assert_eq!(store.list().unwrap().iter().filter(|i| i.kind == "收纳格").count(), 2);
+        assert_eq!(
+            store
+                .list()
+                .unwrap()
+                .iter()
+                .filter(|i| i.kind == "收纳格")
+                .count(),
+            2
+        );
 
         // Dissolving the pocket now takes the alias with it.
         crate::pockets::pocket_dissolve_in(&store, pocket_id, "keep").unwrap();
@@ -822,7 +874,15 @@ mod place_tests {
             .id;
         // Uninstall must also drop alias tiles pointing at the package pocket.
         crate::pockets::pocket_add_to_category_in(&store, owner, "常用收藏").unwrap();
-        assert_eq!(store.list().unwrap().iter().filter(|i| i.kind == "收纳格").count(), 2);
+        assert_eq!(
+            store
+                .list()
+                .unwrap()
+                .iter()
+                .filter(|i| i.kind == "收纳格")
+                .count(),
+            2
+        );
 
         crate::extensions::uninstall(&store, "app.test.place").unwrap();
 

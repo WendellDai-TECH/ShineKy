@@ -1160,7 +1160,9 @@ impl Store {
                     entry.extend(
                         items
                             .iter()
-                            .filter(|a| a.kind == "收纳格" && a.id != owner.id && a.target == owner.target)
+                            .filter(|a| {
+                                a.kind == "收纳格" && a.id != owner.id && a.target == owner.target
+                            })
                             .map(|a| a.category.clone()),
                     );
                 }

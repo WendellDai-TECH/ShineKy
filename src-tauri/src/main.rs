@@ -3389,7 +3389,6 @@ fn attach_preview_window_handlers(window: &tauri::WebviewWindow, app: &tauri::Ap
     });
 }
 
-
 /// Called from the low-level hook after the preview double-tap resolves.
 #[cfg(windows)]
 #[tauri::command]
@@ -3691,9 +3690,7 @@ fn restore(app: &tauri::AppHandle) {
 #[cfg(windows)]
 fn force_foreground(window: &tauri::WebviewWindow) {
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, keybd_event,
-    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, GetAsyncKeyState};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
     };
@@ -3720,11 +3717,8 @@ fn force_foreground(window: &tauri::WebviewWindow) {
         // Attach the window's own thread (not the caller's — that was the
         // original bug) to the foreground thread so the request is allowed.
         if window_thread != 0 && fg_thread != 0 && window_thread != fg_thread {
-            if windows_sys::Win32::System::Threading::AttachThreadInput(
-                window_thread,
-                fg_thread,
-                1,
-            ) != 0
+            if windows_sys::Win32::System::Threading::AttachThreadInput(window_thread, fg_thread, 1)
+                != 0
             {
                 let _ = BringWindowToTop(hwnd);
                 let _ = SetForegroundWindow(hwnd);

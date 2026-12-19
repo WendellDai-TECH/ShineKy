@@ -131,9 +131,7 @@ pub fn pocket_add_to_category_in(
     pocket_id: i64,
     category: &str,
 ) -> Result<store::Item, String> {
-    let owner = state
-        .by_id(pocket_id)?
-        .ok_or("收纳格已不存在")?;
+    let owner = state.by_id(pocket_id)?.ok_or("收纳格已不存在")?;
     if !is_pocket_owner(&owner) {
         return Err("该条目不是收纳格".into());
     }
@@ -236,11 +234,9 @@ pub fn pocket_dissolve_in(state: &Store, pocket_id: i64, mode: &str) -> Result<u
     }
     state.pocket_clear(pocket_id)?;
     // Alias tiles in other categories go with the pocket.
-    for alias in state
-        .list()?
-        .into_iter()
-        .filter(|i| i.kind == "收纳格" && i.id != pocket_id && i.target == format!("pocket://{pocket_id}"))
-    {
+    for alias in state.list()?.into_iter().filter(|i| {
+        i.kind == "收纳格" && i.id != pocket_id && i.target == format!("pocket://{pocket_id}")
+    }) {
         state.remove(alias.id)?;
     }
     state.remove(pocket_id)?;
