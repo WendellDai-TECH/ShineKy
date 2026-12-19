@@ -214,6 +214,106 @@ pub fn should_restore_filename(saved: &str) -> bool {
             .any(|c| matches!(c, '\\' | '/' | ':' | '*' | '?'))
 }
 
+/// One entry in the "recent folders" list: where, and when it was last used.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RecentFolder {
+    pub path: String,
+    /// Unix milliseconds of the last jump into this folder.
+    pub at: i64,
+}
+
+/// Parse the stored `dialog_recent` value.
+///
+/// The list used to be a plain array of paths with no timestamps, so the
+/// newest-first order was the only signal — and anything recorded by a path
+/// the user did not type (an auto-jump, for instance) never made it in at all.
+/// Both shapes are accepted here; a legacy entry is treated as "used at the
+/// moment it was read", which keeps the old order intact.
+pub fn parse_recent_folders(raw: &str, now_ms: i64) -> Vec<RecentFolder> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return Vec::new();
+    };
+    let Some(items) = value.as_array() else {
+        return Vec::new();
+    };
+    let mut result: Vec<RecentFolder> = Vec::new();
+    for item in items {
+        let entry = if let Some(path) = item.as_str() {
+            Some(RecentFolder {
+                path: path.trim().trim_end_matches(['\\', '/']).to_string(),
+                at: now_ms,
+            })
+        } else {
+            let path = item
+                .get("path")
+                .and_then(|p| p.as_str())
+                .map(|p| p.trim().trim_end_matches(['\\', '/']).to_string())
+                .unwrap_or_default();
+            let at = item
+                .get("at")
+                .and_then(|a| a.as_i64())
+                .unwrap_or(now_ms);
+            if path.is_empty() {
+                None
+            } else {
+                Some(RecentFolder { path, at })
+            }
+        };
+        let Some(entry) = entry else { continue };
+        if entry.path.is_empty() {
+            continue;
+        }
+        // Later entries lose to earlier ones for the same path, which is how
+        // a duplicate introduced by an older build gets collapsed.
+        if !result.iter().any(|r| r.path.eq_ignore_ascii_case(&entry.path)) {
+            result.push(entry);
+        }
+    }
+    // Newest first. A legacy list carries no timestamps, so its entries all
+    // share the read time and keep their original order.
+    result.sort_by(|a, b| b.at.cmp(&a.at));
+    result
+}
+
+/// Record a jump, newest first, capped at `limit`.
+///
+/// Called for every successful jump regardless of what triggered it — the
+/// panel's Enter key, a click, or an automatic jump on dialog open — so the
+/// list reflects what the user actually landed in rather than only what they
+/// typed.
+pub fn push_recent_folder(raw: &str, path: &str, now_ms: i64, limit: usize) -> String {
+    // Normalise the drive letter so `c:\A` and `C:\a` are the same entry;
+    // the rest of the path keeps the user's casing.
+    let trimmed = path.trim().trim_end_matches(['\\', '/']).to_string();
+    let normalized = if trimmed.len() >= 2 && trimmed.as_bytes()[1] == b':' {
+        let mut chars = trimmed.chars();
+        let drive = chars.next().unwrap_or_default().to_ascii_uppercase();
+        format!("{drive}{}", chars.as_str())
+    } else {
+        trimmed
+    };
+    let mut entries = parse_recent_folders(raw, now_ms);
+    entries.retain(|r| !r.path.eq_ignore_ascii_case(&normalized));
+    if !normalized.is_empty() {
+        entries.insert(
+            0,
+            RecentFolder {
+                path: normalized,
+                at: now_ms,
+            },
+        );
+    }
+    // Newest first by timestamp, so a clock that jumps backwards still leaves
+    // the list in a sensible order rather than trusting insertion order.
+    entries.sort_by(|a, b| b.at.cmp(&a.at));
+    entries.truncate(limit.max(1));
+    serde_json::to_string(&entries).unwrap_or_else(|_| "[]".into())
+}
+
 pub fn compute_panel_placement(
     dialog_rect: (i32, i32, i32, i32),
     work_area: (i32, i32, i32, i32),
@@ -444,12 +544,28 @@ mod win {
         Some((pid, tid))
     }
 
+    /// Window classes that behave like File Explorer for our purposes: the
+    /// user browses folders in them, and "jump to the folder I came from"
+    /// should work the same as it does in Explorer.
+    ///
+    /// Explorer itself is `CabinetWClass` / `ExploreWClass`. Third-party file
+    /// managers use their own classes — Arke (`ArkeWindow`) is the one that
+    /// prompted this list — so they are recognised explicitly; without this
+    /// the watcher never records the origin window and the auto-jump never
+    /// fires.
+    const EXPLORER_LIKE_CLASSES: &[&str] = &[
+        "CabinetWClass",
+        "ExploreWClass",
+        // Arke (GPUI-based file manager)
+        "ArkeWindow",
+    ];
+
     pub fn is_explorer_window(hwnd: HWND) -> bool {
         if hwnd.is_null() {
             return false;
         }
         let cls = class_name(hwnd);
-        cls == "CabinetWClass" || cls == "ExploreWClass"
+        EXPLORER_LIKE_CLASSES.contains(&cls.as_str())
     }
 
     pub fn is_transient_class(cls: &str) -> bool {
@@ -622,10 +738,131 @@ mod win {
         if hwnd.is_null() || !is_explorer_window(hwnd) {
             return None;
         }
+        // Arke and other GPUI-based managers draw their own UI, so Shell COM
+        // cannot read their address bar. They do expose a UIA tree, so the
+        // breadcrumb is read from there instead — exact, no guessing.
+        if let Some(folder) = third_party_manager_folder(hwnd) {
+            return Some(folder);
+        }
         collect_explorer_paths(&[hwnd as isize])
             .into_iter()
             .next()
             .map(|(_, path)| path)
+    }
+
+    /// Current folder of a third-party file manager, read from its address
+    /// bar through UI Automation.
+    ///
+    /// Arke (class `ArkeWindow`) is a GPUI app, so Shell COM cannot see its
+    /// address bar — but it does expose a UIA tree. Its address bar is a
+    /// breadcrumb: one hyperlink per path segment (`C:`, `PDOP_Build`, …),
+    /// which joins into the exact path.
+    ///
+    /// Only the *active* tab is reachable this way; the other tabs' content is
+    /// not in the tree. That matches how Explorer is read (active tab only).
+    /// A tab that is not a folder view — Arke's "home", settings, a preview —
+    /// has no breadcrumb, so this returns `None` rather than guessing.
+    fn third_party_manager_folder(hwnd: HWND) -> Option<String> {
+        if class_name(hwnd) != "ArkeWindow" {
+            return None;
+        }
+        let segments = uia_breadcrumb_segments(hwnd)?;
+        if segments.is_empty() {
+            return None;
+        }
+        Some(join_breadcrumb(&segments))
+    }
+
+    /// Path segments of the address bar, or `None` when the window has no
+    /// address bar (i.e. the active tab is not a folder view).
+    fn uia_breadcrumb_segments(hwnd: HWND) -> Option<Vec<String>> {
+        use windows::Win32::System::Variant::VARIANT;
+        use windows::Win32::Foundation::HWND as WinHwnd;
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED,
+        };
+        use windows::Win32::UI::Accessibility::{
+            CUIAutomation, IUIAutomation, TreeScope_Descendants,
+            UIA_ControlTypePropertyId, UIA_HyperlinkControlTypeId, UIA_ToolBarControlTypeId,
+        };
+
+        // Every call pays for CoInitializeEx; the caller only invokes this on
+        // a foreground change, so the cost is not on any hot path.
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let result = (|| {
+                let automation: IUIAutomation =
+                    CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+                let root = automation
+                    .ElementFromHandle(WinHwnd(hwnd as *mut _))
+                    .ok()?;
+
+                // Arke exposes two toolbars that both carry the breadcrumb
+                // ("命令栏" and "地址栏"); either one yields the same segments,
+                // so take the first that has hyperlinks.
+                let toolbar_cond = automation
+                    .CreatePropertyCondition(
+                        UIA_ControlTypePropertyId,
+                        &VARIANT::from(UIA_ToolBarControlTypeId.0 as i32),
+                    )
+                    .ok()?;
+                let toolbars = root.FindAll(TreeScope_Descendants, &toolbar_cond).ok()?;
+                let toolbar_count = toolbars.Length().ok()?;
+                for i in 0..toolbar_count {
+                    let bar = toolbars.GetElement(i).ok()?;
+                    let link_cond = automation
+                        .CreatePropertyCondition(
+                            UIA_ControlTypePropertyId,
+                            &VARIANT::from(UIA_HyperlinkControlTypeId.0 as i32),
+                        )
+                        .ok()?;
+                    let links = bar.FindAll(TreeScope_Descendants, &link_cond).ok()?;
+                    let link_count = links.Length().ok()?;
+                    let mut segments = Vec::new();
+                    for j in 0..link_count {
+                        let link = links.GetElement(j).ok()?;
+                        let name = link.CurrentName().ok()?.to_string();
+                        if !name.trim().is_empty() {
+                            segments.push(name);
+                        }
+                    }
+                    if !segments.is_empty() {
+                        return Some(segments);
+                    }
+                }
+                None
+            })();
+            CoUninitialize();
+            result
+        }
+    }
+
+    /// Join breadcrumb segments into a path.
+    ///
+    /// `["C:", "PDOP_Build"]` becomes `C:\PDOP_Build`; a bare `["C:"]` becomes
+    /// `C:\` (a drive root is a valid jump target, not a dead end).
+    fn join_breadcrumb(segments: &[String]) -> String {
+        let mut path = String::new();
+        for (index, segment) in segments.iter().enumerate() {
+            let segment = segment.trim();
+            if segment.is_empty() {
+                continue;
+            }
+            if index == 0 {
+                path.push_str(segment);
+                // A drive letter on its own means the root of that drive.
+                if segment.len() == 2 && segment.ends_with(':') {
+                    path.push('\\');
+                }
+            } else {
+                if !path.ends_with('\\') {
+                    path.push('\\');
+                }
+                path.push_str(segment);
+            }
+        }
+        path
     }
 
     /// Return open File Explorer folders ordered by window Z-order (most
@@ -644,7 +881,20 @@ mod win {
         }
         let mut seen = std::collections::HashSet::new();
         let mut result = Vec::new();
-        for (_, path) in collect_explorer_paths(&hwnds) {
+        // Explorer windows resolve through Shell COM, which reads the active
+        // tab's exact path. Third-party managers are not COM-accessible, so
+        // they fall back to their title and an Everything name lookup.
+        let by_com = collect_explorer_paths(&hwnds);
+        let mut resolved: Vec<String> = by_com.into_iter().map(|(_, path)| path).collect();
+        for hwnd in hwnds {
+            let hwnd = hwnd as HWND;
+            if third_party_manager_folder(hwnd).is_some() {
+                if let Some(path) = explorer_folder_for_window(hwnd) {
+                    resolved.push(path);
+                }
+            }
+        }
+        for path in resolved {
             let key = path.to_lowercase();
             if seen.insert(key) {
                 result.push(path);
@@ -1316,6 +1566,59 @@ pub fn jump(_path: &str, _elevated_allowed: bool) -> DialogResult {
 mod tests {
     use super::win::*;
     use super::Strategy;
+
+    #[test]
+    fn recent_folders_accept_the_legacy_plain_array() {
+        let raw = r#"["D:\\one\\", "E:\\two"]"#;
+        let parsed = super::parse_recent_folders(raw, 1000);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].path, r"D:\one");
+        assert_eq!(parsed[1].path, r"E:\two");
+        // A legacy entry has no timestamp, so it inherits the read time.
+        assert_eq!(parsed[0].at, 1000);
+    }
+
+    #[test]
+    fn recent_folders_are_sorted_by_last_use_not_insertion_order() {
+        // Inserted oldest-first on purpose; the sort must undo that.
+        let raw = r#"[
+            {"path": "C:\\old", "at": 100},
+            {"path": "C:\\new", "at": 900},
+            {"path": "C:\\mid", "at": 500}
+        ]"#;
+        let parsed = super::parse_recent_folders(raw, 0);
+        let paths: Vec<&str> = parsed.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, vec!["C:\\new", "C:\\mid", "C:\\old"]);
+    }
+
+    #[test]
+    fn pushing_a_recent_folder_moves_it_to_the_top_and_dedupes() {
+        let raw = r#"[
+            {"path": "C:\\a", "at": 100},
+            {"path": "C:\\b", "at": 200}
+        ]"#;
+        let next = super::push_recent_folder(raw, "c:\\A", 300, 10);
+        let parsed = super::parse_recent_folders(&next, 0);
+        let paths: Vec<&str> = parsed.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, vec!["C:\\A", "C:\\b"]);
+        assert_eq!(parsed[0].at, 300);
+    }
+
+    #[test]
+    fn pushing_honours_the_limit() {
+        let mut raw = String::from("[");
+        for i in 0..5 {
+            if i > 0 {
+                raw.push(',');
+            }
+            raw.push_str(&format!(r#"{{"path":"C:\\{i}","at":{i}}}"#));
+        }
+        raw.push(']');
+        let next = super::push_recent_folder(&raw, "C:\\new", 99, 3);
+        let parsed = super::parse_recent_folders(&next, 0);
+        assert_eq!(parsed.len(), 3);
+        assert_eq!(parsed[0].path, "C:\\new");
+    }
 
     #[test]
     fn classifies_standard_dialog_from_control_tree() {

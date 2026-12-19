@@ -957,6 +957,7 @@ fn open_dialog_panel(
             let res = dialog_jump::jump_to(target, &folder, cfg.elevated_helper);
             let _ = app.emit_to("dialog_panel", "dialog-jump-status", res.message);
             if res.ok {
+                record_recent_folder(&folder);
                 return Ok(());
             }
         }
@@ -1196,6 +1197,9 @@ fn start_dialog_watcher(app: tauri::AppHandle) {
                 if let Some(folder) = auto_jump_folder {
                     let res = dialog_jump::jump_to(fg, &folder, cfg.elevated_helper);
                     let _ = app.emit_to("dialog_panel", "dialog-jump-status", res.message);
+                    if res.ok {
+                        record_recent_folder(&folder);
+                    }
                 }
             }
 
@@ -3471,6 +3475,47 @@ fn get_dialog_info() -> serde_json::Value {
     }
     serde_json::to_value(dialog_jump::info()).unwrap_or(serde_json::Value::Null)
 }
+
+/// Remember a folder the user just jumped into.
+///
+/// Every successful jump goes through here, including the automatic ones, so
+/// the panel's "recent" list matches what actually happened instead of only
+/// what was typed into its search box. The list is capped by the configured
+/// `recentFolders` setting (default 10).
+#[cfg(windows)]
+fn record_recent_folder(path: &str) {
+    use tauri::Manager;
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let Some(app) = SHORTCUT_APP.get() else {
+        return;
+    };
+    let state = app.state::<store::Store>();
+    let settings = state.settings().ok();
+    let limit = settings
+        .as_ref()
+        .and_then(|map| map.get("dialog_jump").cloned())
+        .and_then(|raw| {
+            serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|value| value.get("recentFolders").and_then(|n| n.as_u64()))
+        })
+        .map(|n| (n as usize).clamp(1, 50))
+        .unwrap_or(10);
+    let raw = settings
+        .as_ref()
+        .and_then(|map| map.get("dialog_recent").cloned())
+        .unwrap_or_default();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let next = dialog_jump::push_recent_folder(&raw, trimmed, now_ms, limit);
+    let _ = state.setting("dialog_recent", &next);
+}
+
 #[tauri::command]
 fn jump_dialog_to_folder(path: String, elevated_allowed: bool) -> serde_json::Value {
     let valid = {
@@ -3504,6 +3549,15 @@ fn jump_dialog_to_folder(path: String, elevated_allowed: bool) -> serde_json::Va
     };
     #[cfg(not(windows))]
     let result = dialog_jump::jump(&path, elevated_allowed);
+    #[cfg(windows)]
+    if result.ok {
+        let applied = if result.applied_path.is_empty() {
+            path.clone()
+        } else {
+            result.applied_path.clone()
+        };
+        record_recent_folder(&applied);
+    }
     serde_json::to_value(result).unwrap_or(serde_json::Value::Null)
 }
 #[tauri::command]

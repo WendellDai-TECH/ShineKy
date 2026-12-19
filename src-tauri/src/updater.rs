@@ -1397,26 +1397,26 @@ f71f0e99a0b3b2c81c21015e212839be1489cb3980b6098ec9927ea3824199f0 *ShineKy-v0.1.0
 
         let sample = br###"[
           {
-            "tag_name": "v0.2.3",
-            "name": "ShineKy v0.2.3 (Portable)",
+            "tag_name": "v0.2.4",
+            "name": "ShineKy v0.2.4 (Portable)",
             "body": "## What's New\n- Online updater",
-            "html_url": "https://github.com/WendellDai-TECH/ShineKy/releases/tag/v0.2.3",
+            "html_url": "https://github.com/WendellDai-TECH/ShineKy/releases/tag/v0.2.4",
             "published_at": "2026-12-15T08:00:00Z",
             "draft": false,
             "prerelease": false,
             "assets": [
-              {"name": "ShineKy-v0.2.3-windows-x64.exe", "size": 37000000, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.3/ShineKy-v0.2.3-windows-x64.exe"},
-              {"name": "SHA256SUMS.txt", "size": 200, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.3/SHA256SUMS.txt"}
+              {"name": "ShineKy-v0.2.4-windows-x64.exe", "size": 37000000, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.4/ShineKy-v0.2.4-windows-x64.exe"},
+              {"name": "SHA256SUMS.txt", "size": 200, "browser_download_url": "https://github.com/WendellDai-TECH/ShineKy/releases/download/v0.2.4/SHA256SUMS.txt"}
             ]
           }
         ]"###;
         let parsed = parse_releases_json(sample, "github", 120).unwrap();
         assert_eq!(parsed.source, "github");
-        assert_eq!(parsed.latest_version, "0.2.3");
+        assert_eq!(parsed.latest_version, "0.2.4");
         assert!(parsed.has_update);
         assert_eq!(
             parsed.exe_asset.as_ref().map(|a| a.name.as_str()),
-            Some("ShineKy-v0.2.3-windows-x64.exe")
+            Some("ShineKy-v0.2.4-windows-x64.exe")
         );
         assert!(parsed.sha256_url.is_some());
         assert_eq!(parsed.releases.len(), 1);

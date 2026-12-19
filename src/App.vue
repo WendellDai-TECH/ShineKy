@@ -3756,7 +3756,16 @@ const defaultDialogJumpSettings: DialogJumpSettings = {
 };
 const dialogJumpSettings = ref<DialogJumpSettings>({ ...defaultDialogJumpSettings });
 const dialogFavorites = ref<string[]>([]);
+/**
+ * Recently used folders, newest first.
+ *
+ * Stored as `{ path, at }` pairs so the order reflects *when* a folder was
+ * last jumped into rather than the order entries happened to be appended in.
+ * The backend writes this on every successful jump, including the automatic
+ * ones, so an auto-jump shows up here too.
+ */
 const dialogRecent = ref<string[]>([]);
+const dialogRecentAt = ref<Map<string, number>>(new Map());
 const dialogJumpEnabled = computed({
   get: () => dialogJumpSettings.value.enabled,
   set: (v) => { dialogJumpSettings.value.enabled = v; saveDialogJumpSettings(); },
@@ -3959,9 +3968,16 @@ async function performDialogJump(path: string) {
     if (res.ok) {
       const applied = res.appliedPath || path;
       dialogPanelMessage.value = formatMessage(t.value.dp_applied, { path: applied });
-      dialogRecent.value = [applied, ...dialogRecent.value.filter((x) => x.toLowerCase() !== applied.toLowerCase())]
-        .slice(0, dialogJumpSettings.value.recentFolders);
-      void api.settingsSet("dialog_recent", JSON.stringify(dialogRecent.value));
+      // The backend records every successful jump (including the automatic
+      // ones, which never pass through here), so read the list back rather
+      // than writing our own copy — otherwise the two would fight.
+      const appliedKey = applied.trim().replace(/[\\/]+$/, "").toLowerCase();
+      const now = Date.now();
+      dialogRecent.value = [
+        applied,
+        ...dialogRecent.value.filter((x) => x.toLowerCase() !== appliedKey),
+      ].slice(0, dialogJumpSettings.value.recentFolders);
+      dialogRecentAt.value = new Map(dialogRecentAt.value).set(appliedKey, now);
       if (res.requiresConfirmation) {
         setTimeout(() => { dialogPanelMessage.value = t.value.dp_confirm_needed; }, 1500);
       }
@@ -5052,8 +5068,39 @@ async function syncSettings() {
     }
     const favs = JSON.parse(conf.dialog_favorites || "null") as string[] | null;
     if (Array.isArray(favs)) dialogFavorites.value = favs.filter((x) => typeof x === "string" && x);
-    const recent = JSON.parse(conf.dialog_recent || "null") as string[] | null;
-    if (Array.isArray(recent)) dialogRecent.value = recent.filter((x) => typeof x === "string" && x);
+    // `dialog_recent` is either a plain array of paths (written by older
+    // builds) or an array of `{ path, at }` pairs. Both are accepted, and the
+    // result is sorted newest-first so the panel reads top-down by recency.
+    const recentRaw = JSON.parse(conf.dialog_recent || "null") as unknown;
+    if (Array.isArray(recentRaw)) {
+      const now = Date.now();
+      const entries = recentRaw
+        .map((item) => {
+          if (typeof item === "string") {
+            return { path: item, at: now };
+          }
+          const record = item as { path?: unknown; at?: unknown } | null;
+          const path = typeof record?.path === "string" ? record.path : "";
+          const at = typeof record?.at === "number" ? record.at : now;
+          return { path, at };
+        })
+        .filter((entry) => entry.path.trim())
+        .sort((a, b) => b.at - a.at);
+      const seen = new Set<string>();
+      const paths: string[] = [];
+      const stamps = new Map<string, number>();
+      for (const entry of entries) {
+        const normalized = entry.path.trim().replace(/[\\/]+$/, "");
+        if (!normalized) continue;
+        const key = normalized.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        paths.push(normalized);
+        stamps.set(key, entry.at);
+      }
+      dialogRecent.value = paths;
+      dialogRecentAt.value = stamps;
+    }
     newRecentCount.value = String(dialogJumpSettings.value.recentFolders);
     newPanelRows.value = String(dialogJumpSettings.value.panelRows);
     newDefaultDir.value = dialogJumpSettings.value.defaultDir;
