@@ -3874,6 +3874,33 @@ fn main() {
                         "window.location.replace('http://tauri.localhost/index.html');",
                     );
                 });
+                // The window is created hidden and is normally revealed by the
+                // frontend once its first paint is ready. If that never happens
+                // (a frontend exception before `reveal_main_window`, or a failed
+                // asset load) the user would be left with a process that seems to
+                // do nothing. After a generous grace period, show whatever is
+                // there — a visible broken window is recoverable, an invisible
+                // one is not.
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    let start_hidden = handle
+                        .state::<store::Store>()
+                        .settings()
+                        .unwrap_or_default()
+                        .get("start_hidden")
+                        .map(|v| v == "true")
+                        .unwrap_or(false);
+                    if start_hidden {
+                        return;
+                    }
+                    if let Some(main) = handle.get_webview_window("main") {
+                        if !main.is_visible().unwrap_or(true) {
+                            eprintln!("shineky: main window was never revealed; showing it as a fallback");
+                            let _ = main.show();
+                        }
+                    }
+                });
             }
             #[cfg(windows)]
             {

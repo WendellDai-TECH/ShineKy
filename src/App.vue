@@ -5311,6 +5311,17 @@ onMounted(async () => {
     await invoke("hide_main_window");
   }
   appReady.value = true;
+  // The main window is created hidden (tauri.conf.json "visible": false) so
+  // the OS never shows a blank, not-yet-painted window while the WebView is
+  // still initialising — that is what Windows reports as "not responding"
+  // right after launch. Reveal it only now that the first paint is ready;
+  // when "start in tray" is on, it stays hidden until the user summons it.
+  if (desktop && !isQuickWindow && !isDialogPanelWindow && !startHidden.value) {
+    await nextTick();
+    void invoke("reveal_main_window").catch(() => {
+      void currentWindow.show().catch(() => {});
+    });
+  }
   if (!isQuickWindow) {
     api
       .getDataDir()

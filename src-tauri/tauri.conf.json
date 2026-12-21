@@ -27,6 +27,7 @@
         "minWidth": 620,
         "minHeight": 440,
         "center": true,
+        "visible": false,
         "decorations": false,
         "transparent": true,
         "shadow": false,
